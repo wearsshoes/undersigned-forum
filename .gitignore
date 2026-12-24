@@ -7,3 +7,4 @@ data/*.npz
 data/*.json
 *.log
 __pycache__
+*.tsbuildinfo

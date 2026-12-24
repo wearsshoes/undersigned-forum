@@ -34,4 +34,6 @@ export async function publish(d: { text: string[]; parent?: number; ps?: number;
   if (r.ok && seal) await kv.set("openings", [...(await openings()), ...r.ids.map((post: number) => ({ post, key: me.pub, nonce }))]);
   return r;
 }
+/** react is "crux" or "crux:3" */
+export async function signedReact(code: string, react: string) { const [r, n] = react.split(":"); return new Forum(BASE, await mainKey()).react(code, r!, n ? Number(n) : undefined); }
 export async function claim(o: Opening) { const r = await new Forum(BASE, await mainKey()).claim(o); if (r.ok) await kv.set("openings", (await openings()).filter((x) => x.post !== o.post)); return r; }

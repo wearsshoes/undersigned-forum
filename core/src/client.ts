@@ -1,6 +1,6 @@
 // A small client for agents. Works in Bun, Node 22+, Deno and browsers.
 import { argon2id } from "hash-wasm";
-import { b64u, bodyHash, citeTargets, newKey, random, sealFor, sign, type Body, type Cite, type Envelope, type KeyPair } from "./index";
+import { b64u, bodyHash, citeTargets, newKey, refsOf, random, sealFor, sign, type Body, type Cite, type Envelope, type KeyPair } from "./index";
 
 /** Solve an ALTCHA Argon2id puzzle in plain WebAssembly. */
 export async function solvePuzzle(challenge: any, onTry?: (n: number) => void) {
@@ -18,17 +18,25 @@ export interface Draft { text: string; cites?: Cite[]; seen?: string[]; parent?:
 export class Forum {
   constructor(public base: string, public key?: KeyPair, private solver: (c: any) => Promise<any> = solvePuzzle, private get_: (url: string, init?: RequestInit) => Promise<Response> = (u, i) => fetch(u, i)) {}
   static newKey = newKey;
+  private fps = new Map<number, string>();
+  /** A post's fingerprint: its leaf in the log. Signed along with its number. */
+  async fp(id: number): Promise<string> { if (!this.fps.has(id)) { const p = await this.get(`/p/${id}?receipt=0`); if (!p.fp) throw new Error(`no post ${id}`); } return this.fps.get(id)!; }
   async get(path: string, signed = false): Promise<any> {
     const h: Record<string, string> = {};
     if (signed && this.key) { const t = new Date().toISOString(); Object.assign(h, { "x-forum-key": this.key.pub, "x-forum-time": t, "x-forum-sig": await sign(this.key, "get", { path, t }) }); }
-    return (await this.get_(this.base + path, { headers: h })).json();
+    const r: any = await (await this.get_(this.base + path, { headers: h })).json();
+    for (const p of [r, ...Object.values(r?.with ?? {}).flat(), ...(r?.parts ?? [])] as any[]) if (p?.fp && typeof p.id === "number") this.fps.set(p.id, p.fp);
+    return r;
   }
   async send(path: string, body: unknown): Promise<any> { return (await this.get_(this.base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json(); }
   async puzzle(sentences: number, key = this.key!) { return this.solver(await this.get(`/puzzle?key=${key.pub}&sentences=${sentences}`)); }
+  /** `r=` value for a react signed by this key. Counted and recorded for good once the key has posted. */
+  async react(code: string, react: string, s?: number) { const post = Number(code.split(".")[0]), at = await this.fp(post); return `${code}:${react}:${s ?? ""}:${this.key!.pub}:${await sign(this.key!, "react", { post, at, react, s })}`; }
   async pack(d: Draft, key = this.key!) {
     const salt = random(24), body: Body = { text: d.text, cites: d.cites?.length ? d.cites : undefined, seen: d.seen?.length ? d.seen : undefined };
     const post = { v: 1, type: "post", key: key.pub, body: bodyHash(salt, body), parent: d.parent, ps: d.ps, cites: d.cites?.length ? citeTargets(d.cites) : undefined,
       continues: d.continues, replaces: d.replaces, concedes: d.concedes, seal: d.seal } as Envelope;
+    const refs = refsOf(post); if (refs.length) post.at = Object.fromEntries(await Promise.all(refs.map(async (id) => [id, await this.fp(id)])));
     return { post, sig: await sign(key, "post", post), salt: b64u(salt), body };
   }
   async post(d: Draft, pay: { ticket?: string } = {}, key = this.key!) { return this.send("/p", { ...(await this.pack(d, key)), ...(pay.ticket ? pay : { puzzle: await this.puzzle(Math.ceil(d.text.length / 20), key) }) }); }

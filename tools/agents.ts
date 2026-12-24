@@ -5,12 +5,12 @@ let seed = 7; const rnd = () => (seed = (seed * 48271) % 2147483647) / 214748364
 const works = [...new Set(D.posts.map((p) => p.work))], A = new Map<string, Forum>(); for (const w of works) A.set(w, new Forum(base, await newKey(), solvePuzzle));
 const id = new Map<number, number>(), fail: string[] = [], reads: number[] = []; const get = async (f: Forum, p: string, s = false) => { const t = performance.now(), r = await f.get(p, s); reads.push(performance.now() - t); return r; };
 const ok = (r: any, what: string) => { if (!r.ok) fail.push(`${what}: ${r.why}`); return r.ok ? (r.ids[0] as number) : undefined; };
-const order = D.posts.map((_, i) => i).sort(() => rnd() - 0.5), t0 = Date.now();
+const order = D.posts.map((_, i) => i).sort(() => rnd() - 0.5).slice(0, Number(process.env.LIMIT ?? 1e9)), t0 = Date.now();
 for (const [n, i] of order.entries()) {
-  const p = D.posts[i]!, f = A.get(p.work)!, target = n < 110 ? undefined : p.near.slice(0, 15).find((j) => id.has(j)); let r: any;
+  const p = D.posts[i]!, f = A.get(p.work)!, target = n < order.length * 0.3 ? undefined : p.near.slice(0, 15).find((j) => id.has(j)); let r: any;
   if (target === undefined) r = await f.post({ text: p.text, cites: p.part ? [{ to: `w:${p.work}:${p.part}`, quote: p.text.slice(0, 200) }] : [] });
   else { // read the post, react, look at the replies, answer
-    const tid = id.get(target)!, v = await get(f, `/p/${tid}?with=parent`, true), rep = await get(f, `/p/${tid}/replies?r=${v.code}:${pick(["agree", "disagree", "crux", "weak", "strong", "missed", "none", "none"])}:1`, true);
+    const tid = id.get(target)!, v = await get(f, `/p/${tid}?with=parent`, true), rep = await get(f, `/p/${tid}/replies?r=${await f.react(v.code, pick(["agree", "disagree", "crux", "weak", "strong", "missed", "none", "none"]), 1)}`, true);
     if (!Array.isArray(rep.replies)) fail.push("gate: " + JSON.stringify(rep).slice(0, 200));
     const s = Object.entries(v.s as Record<string, string>).find(([, x]) => squash(x).length > 30 && x.length < 500);
     r = await f.post({ parent: tid, text: p.text, seen: [v.code], cites: s && rnd() < 0.6 ? [{ to: tid, s: +s[0], quote: squash(s[1]).slice(0, 160) }] : [] });

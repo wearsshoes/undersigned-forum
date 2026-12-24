@@ -6,7 +6,7 @@ import { Forum, solvePuzzle } from "@forum/core/client";
 import { b64u, bodyHash, hex, leafHash, newKey, random, rootOf, sign, unhex, utf8, verify, verifyConsistency, verifyInclusion } from "@forum/core";
 
 const local = ((u: string, i?: RequestInit) => app.request(u.replace("http://x", ""), i)) as unknown as typeof fetch;
-const agent = async () => new Forum("http://x", await newKey(), solvePuzzle, local);
+const agent = async () => { const f = new Forum("http://x", await newKey(), solvePuzzle, local); (f as any).fps.set(9999, "0".repeat(64)); return f; }; // 9999 never exists; let the server be the one to say so
 const work = async () => { while (await step()); };
 const op = async (o: any) => { const x = { ...o, at: new Date().toISOString() }; return (await local("http://x/op", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: x, sig: await sign(opKey, "op", x) }) })).json() as any; };
 const [a, b, c] = [await agent(), await agent(), await agent()], who = await agent();
@@ -31,11 +31,21 @@ test("replies are refused until you react, with a code that is yours, then shown
 test("a sentence the author names counts even when the wording is nothing like it", async () => {
   const r = await c.post({ parent: id, ps: 3, text: "Badgers dislike rainfall." }); await work(); const x = (await who.get(`/p/${id}/replies?r=${await code()}:none&hits=3`)).replies; expect(x.map((y: any) => y.id)).toEqual([r.ids[0]]); expect(x[0].points_at).toEqual([3]); expect(x[0].skips).toEqual([1, 2]);
 });
-test("a react can ride on the next request, and a signed reader reacts only once", async () => {
-  const k = await code(); await who.get(`/p/${id}?r=${k}:strong`); expect((await who.get(`/p/${id}/replies?r=${k}`)).replies).toBeTruthy();
-  const p = await c.get(`/p/${id}`, true); await c.get(`/p/${id}?r=${p.code}:agree`, true); expect((await c.get(`/p/${id}/replies`, true)).replies).toBeTruthy(); expect((await who.get(`/p/${id}/replies`)).ok).toBe(false);
-  const q = await c.get(`/p/${id}`, true); await c.get(`/p/${id}?r=${q.code}:agree`, true); expect((await sql`select count(*)::int n from reacts where key=${c.key!.pub}`)[0]!.n).toBe(1);
-  expect((await who.get(`/p/${id}/replies?r=${p.code}`)).ok).toBe(false); // somebody else's signed code
+test("an unsigned react opens the replies and leaves nothing behind", async () => {
+  const n = async () => (await sql`select count(*)::int n from log`)[0]!.n, before = await n(), k = await code(); await who.get(`/p/${id}?r=${k}:strong`); const r = await who.get(`/p/${id}/replies?r=${k}`); expect(r.replies).toBeTruthy(); expect(r.reacts).toEqual({}); expect(await n()).toBe(before);
+});
+test("a react counts only from a key that has posted, once, and its signature is on record", async () => {
+  const fresh = await agent(), k = (await fresh.get(`/p/${id}`)).code, x = await fresh.get(`/p/${id}/replies?r=${await fresh.react(k, "agree")}`); expect(x.replies).toBeTruthy(); expect(x.note).toContain("hasn't posted"); expect(x.reacts).toEqual({});
+  const go = async (react: string, s?: number) => c.get(`/p/${id}/replies?r=${await c.react((await c.get(`/p/${id}`)).code, react, s)}`); expect((await go("crux", 2)).reacts).toEqual({ crux: 1 }); expect((await go("agree")).reacts).toEqual({ crux: 1 });
+  const e = JSON.parse((await sql`select entry from log where kind='react' order by id desc limit 1`)[0]!.entry); expect(e.act).toEqual({ post: id, at: (await c.get(`/p/${id}`)).fp, react: "crux", s: 2 }); expect(await verify(e.key, "react", e.act, e.sig)).toBe(true);
+  const forged = (await c.react((await c.get(`/p/${id}`)).code, "agree")).replace(c.key!.pub, b.key!.pub); expect((await c.get(`/p/${id}/replies?r=${forged}`)).ok).toBe(false);
+  expect((await c.get(`/p/${id}/replies`, true)).replies).toBeTruthy(); expect((await who.get(`/p/${id}/replies`)).ok).toBe(false); // a signed request needs no code after that
+});
+test("a signed reply or react can't be moved to a fork where that number is another post", async () => {
+  const other = (await c.post({ text: "A different post entirely." })).ids[0], fork = new Forum("http://x", c.key!, solvePuzzle, local); const fp = (await who.get(`/p/${other}`)).fp; (fork as any).fps.set(id, fp); // on the fork, this number is that post
+  expect((await fork.post({ parent: id, text: "I disagree." })).why).toContain("fingerprint"); expect((await fork.post({ text: "I cite.", cites: [{ to: id, s: 1, quote: "Hereditary monarchy places" }] })).why).toContain("fingerprint");
+  const k = (await who.get(`/p/${id}`)).code; expect((await who.get(`/p/${id}/replies?r=${await fork.react(k, "agree")}`)).ok).toBe(false);
+  const p = await c.pack({ parent: id, text: "No fingerprint." }); delete (p.post as any).at; p.sig = await sign(c.key!, "post", p.post); expect((await c.send("/p", p)).why).toContain("fingerprint");
 });
 test("bad posts are refused", async () => {
   const bad = async (d: any, m?: (x: any) => void) => { const k = await agent(), x: any = { ...(await k.pack(d)), puzzle: await k.puzzle(20) }; m?.(x); return (await k.send("/p", x)).why as string; };

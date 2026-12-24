@@ -63,6 +63,7 @@ export async function step(): Promise<boolean> {
 }
 async function sweep() { // things with an end date
   await sql`delete from bodies where destroy_after < now()`; await sql`delete from spent where expires < now()`; await sql`delete from tickets where expires < now()`;
+  await sql`delete from reacts where log is null and t < now() - interval '1 day'`; // unsigned reacts only open a door
 }
 if (import.meta.main) {
   console.log("worker running"); let last = 0, swept = 0;

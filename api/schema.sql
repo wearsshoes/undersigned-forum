@@ -48,8 +48,10 @@ create table if not exists tags (concept bigint not null, post bigint not null, 
   primary key (concept, post, n));     -- n = 0 is the whole post
 create index if not exists tags_post on tags (post);
 create table if not exists reacts (
-  id bigserial primary key, post bigint not null, react text not null, s int, leaf bytea unique, key text, log bigint, t timestamptz not null default now(),
+  id bigserial primary key, post bigint not null, react text not null, s int, leaf bytea unique, key text, log bigint,  -- key and log are set only for signed reacts from keys that have posted. The rest just open the replies, and expire
+  t timestamptz not null default now(),
   unique (key, post));
+create index if not exists reacts_loose on reacts (t) where log is null;
 create index if not exists reacts_post on reacts (post);
 create table if not exists seen (post bigint not null, viewed bigint not null, leaf bytea not null, primary key (post, viewed));
 create table if not exists works (slug text primary key, title text not null, author text not null, year int, parts text, log bigint);

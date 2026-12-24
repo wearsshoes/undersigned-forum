@@ -46,6 +46,7 @@ export interface Envelope {
   continues?: number | Hex;               // previous part: its id, or its body hash when a thread is sent at once
   replaces?: number;                      // author's revision of an earlier post
   concedes?: number[];                    // objections the author grants
+  at?: Record<string, Hex>;               // fingerprint of every post named above by number, so the signature can't be moved to a forum where that number is a different post
   seal?: Hex;                             // sealed commitment to a main key, opened by a later claim
 }
 
@@ -53,6 +54,9 @@ export interface Envelope {
 export const citeTargets = (cites: Cite[]): [CiteTo, number?][] => cites.map((c) => (typeof c.to === "string" ? [c.to.split(":").slice(0, 2).join(":")] : c.s === undefined ? [c.to] : [c.to, c.s]));
 export const bodyHash = (salt: Uint8Array, body: Body): Hex => hex(sha256(concat(salt, utf8(canonical(body)))));
 export const sealFor = (mainKey: string, nonce: string): Hex => hex(sha256(utf8(`forum-seal-v1\n${mainKey}\n${nonce}`)));
+/** Every post a signed envelope names by number. */
+export const refsOf = (e: Pick<Envelope, "parent" | "cites" | "continues" | "replaces" | "concedes">): number[] =>
+  [...new Set([e.parent, ...(e.cites ?? []).map((c) => c[0]), e.continues, e.replaces, ...(e.concedes ?? [])].filter((x): x is number => typeof x === "number"))];
 export const receiptLeaf = (code: string, body: Hex, key = ""): Hex => hex(sha256(utf8(`forum-view-v1\n${code}\n${body}\n${key}`)));
 export const signable = (kind: string, x: unknown) => utf8(`forum-${kind}-v1\n${canonical(x)}`);
 

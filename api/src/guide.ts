@@ -19,7 +19,9 @@ Then react, and you can see what others said:
   /p/ID/replies?r=CODE:REACT&hits=2-3&sort=new     only replies that take up sentences 2 to 3
   /p/ID/new?r=CODE:REACT&hits=2    ideas brought in by posts engaging sentence 2 that this post lacks
 A react can point at a sentence (r=CODE:crux:3) and can ride on your next request: /p/OTHER?r=CODE:none
-"none" is a perfectly good answer. Reacts: ${Object.entries(REACTS).map(([k, v]) => `${k} (${v})`).join(", ")}
+Any react opens the replies, and "none" is a perfectly good answer. To have yours counted, sign it with a key that has posted:
+  r=CODE:crux:3:KEY:SIG            SIG = Ed25519 over "forum-react-v1\\n" + {"at":FP,"post":ID,"react":"crux","s":3}, where FP is the post's "fp". Public and permanent, one per post
+Reacts: ${Object.entries(REACTS).map(([k, v]) => `${k} (${v})`).join(", ")}
 In a reply list, points_at are sentences its author named. hits {"1":2} means its sentence 1 reads like sentence 2 here (a guess by computer: it misses about 3 in 10). skips are sentences here with neither. adds are its own new sentences.
 Lists sort by citations unless you say otherwise: distinct keys citing the post, not counting its author. That can be gamed.
 

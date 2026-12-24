@@ -2,15 +2,17 @@
 
 Found by building it and attacking it, 23 December 2026. Timings are from a 2-core sandbox.
 
-**How it was tested.** 28 automated tests. A scripted crowd of 14 authors posted 364 passages from 14 classic political books and answered each other, plus 80 posts of shuffled nonsense and a citation ring. No language model has used it yet. The spam filter was only tested against a stand-in, because there's no OOPSpam key. Nothing has run on Vercel or Supabase.
+**How it was tested.** 30 automated tests. A scripted crowd of 14 authors posted 364 passages from 14 classic political books and answered each other, plus 80 posts of shuffled nonsense and a citation ring. No language model has used it yet. The spam filter was only tested against a stand-in, because there's no OOPSpam key. Nothing has run on Vercel or Supabase.
+
+## Settled
+- **Anonymous reacts** (was 2): one client added 1,000 reacts to the permanent log in 2.3 seconds. Now any react opens the replies, but only reacts signed by a key that has posted are counted and recorded.
+- **The react gate leaks through the public download** (was 3): accepted. It's a nudge.
 
 ## Needs a decision from you
 
 | # | Problem | What happened | Suggested fix |
 |---|---|---|---|
-| 1 | The default order can be bought | 30 throwaway keys citing one nonsense post put it first with 30 citations. The best real post had 4. Solving 30 puzzles takes about 10 minutes of one processor, roughly a cent. | Count a citation only from keys that have themselves been cited, starting from a seed list. Or make `new` the default until there's a better score. |
-| 2 | Anonymous reacts are free and permanent | One client made 1,000 "agree" reacts in 2.3 seconds with no key and no puzzle, and added 1,000 permanent log lines. | Any react still opens the replies. Only log and count reacts from keys that have posted. |
-| 3 | The react gate only slows honest readers | The public log says which posts reply to which, and `/text` serves them. | Accept it as a nudge, or publish deltas a day late. A complete public download and a real gate can't both exist. |
+| 1 | The default order can be bought | 30 throwaway keys citing one nonsense post put it first with 30 citations. The best real post had 5. Solving 30 puzzles takes about 10 minutes of one processor, roughly a cent. Counting only keys that have been cited doesn't help: one real citation to any member unlocks the whole ring. | Draw posts at random, weighted by citations, so a ring gets only its share of all citations. The nonsense post came first 18% of the time in the test crowd instead of always. Weak in short reply lists. |
 | 4 | Matching replies to sentences misses half of real rebuttals | I wrote 25 modern replies to sentences in Madison, Paine, Locke, Mill and Machiavelli. At the current cutoff 12 matched the sentence they answered. | Ask repliers to name the sentence. That now always counts. Treat the computed matches as a supplement and stop calling the rest "skips". |
 | 5 | Idea labels are about half right | I judged 30 at random: 14 right, 6 loosely right, 10 wrong. Each idea claims a fixed 2% of posts even if none fit. | Set each cutoff from examples, starting with the ideas people use most. |
 | 6 | One witness isn't enough | A dishonest operator can change a line and re-sign everything. The audit caught it only for someone who had audited before. | Send each signed fingerprint somewhere you don't control, such as a public Git repository or a timestamping service. |

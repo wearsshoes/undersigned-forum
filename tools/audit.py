@@ -27,11 +27,14 @@ while len(raw)<n:
     raw+=e
 raw=raw[:n]; leaf=[H(b"\0"+e.encode()) for e in raw]; E=[json.loads(e) for e in raw]
 ok(root(leaf).hex()==cp["root"],"the entries don't produce the signed fingerprint"); ok([e["id"] for e in E]==list(range(n)),"ids have a gap"); ok(all(a["t"]<=b["t"] for a,b in zip(E,E[1:])),"time runs backwards")
-gone={}; posts={}
+gone={}; posts={}; seen=set()
 for e in E:
     k=e["kind"]
     if k=="post": posts[e["id"]]=e["post"]; ok(signed(e["post"]["key"],"post",e["post"],e["sig"]),f"post {e['id']} isn't signed by its author")
     if k in("redact","restore","concept","work"): ok(signed(L["operator_key"],"op",e["op"],e["sig"]),f"entry {e['id']} isn't signed by the operator")
+    for i,h in (e["post"].get("at") or {}).items() if k=="post" else [(e["act"]["post"],e["act"]["at"])] if k=="react" else []:
+        ok(int(i)<e["id"] and leaf[int(i)].hex()==h,f"entry {e['id']} was signed about a different post {i}")
+    if k=="react": ok(signed(e["key"],"react",e["act"],e["sig"]),f"react {e['id']} isn't signed by its author"); ok((e["act"]["post"],e["key"]) not in seen,f"react {e['id']} is a second one from the same key"); seen.add((e["act"]["post"],e["key"]))
     if k=="claim": c=e["claim"]; ok(signed(c["key"],"claim",c,e["sig"]) and hashlib.sha256(f"forum-seal-v1\n{c['key']}\n{c['nonce']}".encode()).hexdigest()==posts[c["post"]].get("seal"),f"claim {e['id']} is false")
     if k=="redact": gone[e["op"]["target"]]=e["id"]
     if k=="restore": gone.pop(e["op"]["target"],None)

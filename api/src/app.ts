@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
-import { b64u, bodyHash, canonical, citeTargets, consistencyProof, hex, inclusionProof, leafHash, random, REACTS, receiptLeaf, sealFor, sign, split, squash, unb64u, unhex, utf8, verify, type Body, type Envelope } from "@forum/core";
+import { b64u, bodyHash, canonical, citeTargets, consistencyProof, hex, inclusionProof, leafHash, random, REACTS, receiptLeaf, refsOf, sealFor, sign, split, squash, unb64u, unhex, utf8, verify, type Body, type Envelope } from "@forum/core";
 import { cfg, logKey, opKey, sql, type Tx } from "./config";
 import { append, LOG, range, VIEWS } from "./log";
 import { embed } from "./embed";
@@ -38,6 +38,8 @@ async function reader(c: Context): Promise<string | null> {
 }
 type Post = Record<string, any>;
 const post = async (id: number): Promise<Post | undefined> => (await sql`select * from posts where id=${id}`)[0];
+/** A post's fingerprint is its leaf in the log: id, time, author and content. Forks agree on it up to the split and never after. */
+const fpOf = async (id: number, tx: Tx = sql) => hex(new Uint8Array((await tx`select leaf from log where id=${id}`)[0]!.leaf));
 const bodyOf = async (id: number): Promise<{ body: Body; salt: Uint8Array } | null> => {
   const [r] = await sql`select body, salt from bodies where id=${id} and state='public'`;
   return r ? { body: JSON.parse(r.body), salt: new Uint8Array(r.salt) } : null;
@@ -59,7 +61,7 @@ async function serve(p: Post, who: string, opts: { receipt?: boolean } = {}) {
   const x = extra[0]!;
   if (!b) {
     const r = x.redaction ? JSON.parse(x.redaction) : null;
-    return { id: p.id, t: p.t, redacted: r ? { by_entry: r.id, action: r.op.action, grounds: r.op.grounds, issued_by: r.op.by } : true, hash: p.hash, replies: p.replies, cited_by: p.cited };
+    return { id: p.id, fp: await fpOf(p.id), t: p.t, redacted: r ? { by_entry: r.id, action: r.op.action, grounds: r.op.grounds, issued_by: r.op.by } : true, hash: p.hash, replies: p.replies, cited_by: p.cited };
   }
   let code: string | undefined;
   if (opts.receipt !== false) {
@@ -68,41 +70,51 @@ async function serve(p: Post, who: string, opts: { receipt?: boolean } = {}) {
   }
   const parts = Number(x.parts);
   return {
-    id: p.id, t: p.t, by: p.key, claimed_by: x.claimed ?? undefined, s: numbered(cut(b.body.text, p.ends)),
+    id: p.id, fp: await fpOf(p.id), t: p.t, by: p.key, claimed_by: x.claimed ?? undefined, s: numbered(cut(b.body.text, p.ends)),
     parent: p.parent ?? undefined, parent_s: p.ps ?? undefined,
     cites: cites.length ? cites.map((c) => ({ to: /^\d+$/.test(c.to) ? Number(c.to) : c.to, s: c.s ?? undefined, quote: c.quote })) : undefined,
     thread: parts > 1 ? { root: p.thread, part: Number(x.part), of: parts, next: x.next ? Number(x.next) : undefined } : undefined,
     replaces: p.replaces ?? undefined, replaced_by: x.newer ? Number(x.newer) : undefined, conceded_by: x.conceded_by ?? undefined,
     hidden: p.state === "hidden" || undefined, replies: p.replies, cited_by: p.cited,
-    code, react: code ? `/p/${p.id}/replies?r=${code}:REACT[:sentence]` : undefined,
+    code, react: code ? `/p/${p.id}/replies?r=${code}:REACT[:sentence[:KEY:SIG]]` : undefined,
   };
 }
 
-/** r=CODE:react[:sentence], comma separated. May ride on any request. */
+/**
+ * r=CODE:react[:sentence[:KEY:SIG]], comma separated. May ride on any request.
+ * Any react opens the replies. It's counted and recorded only when signed by a key that has posted, because keys are free and posts aren't.
+ */
 async function applyReacts(c: Context, who: string): Promise<{ ok: Set<number>; note?: string }> {
   const ok = new Set<number>(); let note: string | undefined;
   for (const item of (c.req.query("r") ?? "").split(",").filter(Boolean).slice(0, 10)) {
-    const [code = "", react, s] = item.split(":"), id = idOf(code.split(".")[0] ?? ""), p = id === null ? undefined : await post(id);
+    const [code = "", react, s, by, sig] = item.split(":"), id = idOf(code.split(".")[0] ?? ""), p = id === null ? undefined : await post(id);
     if (!p) { note = `no such post in ${code}`; continue; }
-    let leaf: Buffer | null = null, key: string | null = null;
-    for (const k of new Set([who, ""])) { const l = Buffer.from(unhex(receiptLeaf(code, p.hash, k))); if ((await sql`select 1 from receipts where leaf=${l}`).length) { leaf = l; key = k || null; break; } }
+    let leaf: Buffer | null = null;
+    for (const k of new Set([who, by && isKey(by) ? by : "", ""])) { const l = Buffer.from(unhex(receiptLeaf(code, p.hash, k))); if ((await sql`select 1 from receipts where leaf=${l}`).length) { leaf = l; break; } }
     if (!leaf) { note = `${code} isn't a code we issued to you`; continue; }
     if (react !== undefined) {
       if (!(react in REACTS)) { note = `no react called "${react}". Choose one of: ${Object.keys(REACTS).join(", ")}`; continue; }
-      const n = s && /^\d+$/.test(s) && +s >= 1 && +s <= p.ends.length ? +s : null;
-      await sql.begin(async (tx) => {
-        const [ins] = await tx`insert into reacts (post, react, s, leaf, key) values (${p.id}, ${react}, ${n}, ${leaf}, ${key}) on conflict do nothing returning id`;
-        if (ins && react !== "none") { // "none" is counted but not logged
-          const e = await append(tx, "react", { post: p.id, react, s: n ?? undefined, via: hex(leaf!), key: key ?? undefined });
-          await tx`update reacts set log=${e.id} where id=${ins.id}`;
-        }
+      const n = s && /^\d{1,3}$/.test(s) && +s >= 1 && +s <= p.ends.length ? +s : undefined;
+      let signed = false;
+      if (by !== undefined) {
+        if (!isKey(by) || !isSig(sig) || !(await verify(by, "react", { post: p.id, at: await fpOf(p.id), react, s: n }, sig))) { note = "that react's signature doesn't check out"; continue; }
+        signed = (await sql`select 1 from keys where key=${by} and posts > 0`).length > 0;
+        if (!signed) note = "your react opened the replies but isn't counted, because that key hasn't posted yet";
+      }
+      if (signed && react !== "none") await sql.begin(async (tx) => { // one per key and post, for good
+        const [ins] = await tx`insert into reacts (post, react, s, leaf, key) values (${p.id}, ${react}, ${n ?? null}, ${leaf}, ${by!}) on conflict do nothing returning id`;
+        if (!ins) return;
+        const e = await append(tx, "react", { act: { post: p.id, at: await fpOf(p.id, tx), react, s: n }, key: by, sig, via: hex(leaf!) });
+        await tx`update reacts set log=${e.id} where id=${ins.id}`;
       });
+      await sql`insert into reacts (post, react, leaf) values (${p.id}, 'none', ${leaf}) on conflict do nothing`;
     }
-    if ((await sql`select 1 from reacts where post=${p.id} and (leaf=${leaf} or key=${key || " "})`).length) ok.add(p.id);
+    if ((await sql`select 1 from reacts where post=${p.id} and leaf=${leaf}`).length) ok.add(p.id);
     else note = `add a react: r=${code}:none is fine`;
   }
   return { ok, note };
 }
+/** Someone who signs the request and has a counted react on this post doesn't need a code. */
 const reacted = async (id: number, who: string, ok: Set<number>) => ok.has(id) || (!!who && (await sql`select 1 from reacts where post=${id} and key=${who}`).length > 0);
 const gate = (c: Context, p: Post, note?: string) => refuse(c, note ?? "react to this post first, then you can see what others said", {
   replies: p.replies, cited_by: p.cited, do: `GET /p/${p.id} for a code, then ${new URL(c.req.url).pathname}?r=CODE:REACT`, reacts: REACTS });
@@ -156,7 +168,7 @@ async function inbound(c: Context, kind: "reply" | "cite") {
   const rows = await sql`select p.*, e.hits, b.body from posts p join (select src, (array_agg(hits))[1] hits from edges where dst=${s.p.id} and kind=${kind} group by src) e on e.src=p.id left join bodies b on b.id=p.id and b.state='public'
     where (${pg.hidden} or p.state <> 'hidden') and p.state <> 'redacted' ${hits ? sql`and exists (select 1 from jsonb_array_elements(e.hits) h where (h->>1)::int = any(${hits}))` : sql``}
     order by ${order(pg.sort)} limit ${pg.n + 1} offset ${pg.off}`;
-  const re = await sql`select react, count(*)::int n, count(key)::int signed from reacts where post=${s.p.id} group by react order by 2 desc`;
+  const re = await sql`select react, count(*)::int n from reacts where post=${s.p.id} and log is not null group by react order by 2 desc, 1`;
   const nDst = s.p.ends.length;
   const items = rows.slice(0, pg.n).map((r) => {
     const base = { id: r.id, replies: r.replies, cited_by: r.cited };
@@ -165,7 +177,7 @@ async function inbound(c: Context, kind: "reply" | "cite") {
     const sents = cut(JSON.parse(r.body).text, r.ends), adds = sents.filter((_, i) => !(i + 1 in h)), hit = new Set((r.hits as number[][]).map((x) => x[1]));
     return { ...base, points_at: points.length ? points : undefined, hits: h, skips: Array.from({ length: nDst }, (_, i) => i + 1).filter((i) => !hit.has(i)), adds: adds.slice(0, 2).map((x) => trim(x)), more_adds: Math.max(0, adds.length - 2) || undefined };
   });
-  return c.json({ of: s.p.id, sort: pg.sort, reacts: Object.fromEntries(re.map((r) => [r.react, r.signed ? { all: r.n, signed: r.signed } : r.n])), [kind === "reply" ? "replies" : "backlinks"]: items, next: more(c, pg, rows.length) });
+  return c.json({ of: s.p.id, sort: pg.sort, reacts: Object.fromEntries(re.map((r) => [r.react, r.n])), note: s.note, [kind === "reply" ? "replies" : "backlinks"]: items, next: more(c, pg, rows.length) });
 }
 app.get("/p/:id/replies", (c) => inbound(c, "reply"));
 app.get("/p/:id/backlinks", (c) => inbound(c, "cite"));
@@ -260,7 +272,7 @@ async function examine(tx: Tx, s: Sub, before?: { id: number; key: string; hash:
   const e = s?.post, b = s?.body;
   need(e && b && typeof b.text === "string" && typeof s.salt === "string", "send {post, sig, salt, body}");
   need(e.v === 1 && e.type === "post" && isKey(e.key), "post.v must be 1, post.type \"post\", post.key a base64url Ed25519 key");
-  const known = new Set(["v", "type", "key", "body", "parent", "ps", "cites", "continues", "replaces", "concedes", "seal"]);
+  const known = new Set(["v", "type", "key", "body", "parent", "ps", "cites", "continues", "replaces", "concedes", "at", "seal"]);
   for (const k of Object.keys(e)) need(known.has(k), `unknown field post.${k}`);
   for (const k of Object.keys(b)) need(["text", "cites", "seen"].includes(k), `unknown field body.${k}`);
   need(squash(b.text).length >= 2, "the post is empty"); need(b.text.length <= cfg.maxChars, `that's ${b.text.length} characters; the limit is ${cfg.maxChars}. Split it into a thread with POST /t`);
@@ -285,6 +297,9 @@ async function examine(tx: Tx, s: Sub, before?: { id: number; key: string; hash:
   if (e.replaces !== undefined) { const r = await find(e.replaces, "replaces"); need(r.key === e.key || (await tx`select 1 from claims where post=${r.id} and key=${e.key}`).length, "you can only replace your own post"); }
   need(e.concedes === undefined || (Array.isArray(e.concedes) && e.concedes.length <= 10), "concedes is a list of up to 10 post ids");
   for (const id of e.concedes ?? []) { await find(id, "concedes"); need((await tx`select 1 from edges x join posts p on p.id=x.dst where x.src=${id} and x.kind in ('reply','cite') and p.key=${e.key}`).length, `post ${id} doesn't reply to or cite anything of yours, so there's nothing to concede`); }
+
+  const refs = refsOf(e), at: Record<string, string> = {}; for (const id of refs) { await find(id, "a reference"); at[id] = await fpOf(id, tx); }
+  need(canonical(e.at ?? {}) === canonical(at), "post.at must give the fingerprint (`fp`) of every post you name by number, and nothing else");
 
   // Citations: the permanent part has only ids, sentence numbers and the names of works we list. Quotes and chapter labels stay in the deletable body.
   const cites = b.cites ?? []; need(Array.isArray(cites) && cites.length <= 20, "at most 20 citations");
