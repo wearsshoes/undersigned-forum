@@ -31,3 +31,4 @@ blockquote { margin: .4rem 0; padding-left: .9rem; border-left: 1px solid var(--
 .choice { display: block; width: 100%; text-align: left; background: none; border: 1px solid var(--soft); padding: .8rem 1rem; margin: 0 0 .75rem; } .choice:hover { background: var(--pale); border-color: var(--green); } .choice ul { margin: .25rem 0 0; padding-left: 1.1rem; font: 1rem/1.4 var(--sans); }
 .test { margin: 0; padding: .4rem 1.25rem; background: var(--pale); font: 1rem/1.4 var(--sans); }
 .status { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: .3rem 1.25rem; align-items: baseline; padding: .7rem 1.25rem; background: var(--pale); border-top: 1px solid var(--rule); } .status progress { flex: 1 1 8rem; max-width: 20rem; accent-color: var(--green); }
+.lede { max-width: 40rem; margin-bottom: 1.75rem; } .row > input { min-width: 0; width: auto; }

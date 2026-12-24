@@ -8,6 +8,7 @@ import { append, checkpoint, LOG, range, VIEWS } from "./log";
 import { embed } from "./embed";
 import { applyAct, choices, flags, viewOf, type View } from "./adjudicate";
 import { screen } from "./spam";
+import { find as findWork, Unreachable, work, WORK_ID } from "./works";
 import * as puzzle from "./puzzle";
 import { GUIDE } from "./guide";
 
@@ -43,7 +44,7 @@ const ranges = (x?: string) => { // "3-6,8" -> [3,4,5,6,8]
   for (const p of x.split(",")) { const m = /^(\d{1,3})(?:-(\d{1,3}))?$/.exec(p.trim()); if (!m) continue; for (let i = +m[1]!; i <= Math.min(+(m[2] ?? m[1]!), +m[1]! + 200); i++) out.add(i); }
   return out.size ? [...out] : null;
 };
-const WORK = /^w:([a-z0-9-]{1,40})(?::([a-z0-9.-]{1,16}))?$/;
+const WORK = /^w:(Q\d{1,12}|OL\d{1,12}W)(?::([a-z0-9.-]{1,16}))?$/;
 const isKey = (k: unknown): k is string => typeof k === "string" && /^[A-Za-z0-9_-]{43}$/.test(k);
 const isSig = (x: unknown): x is string => typeof x === "string" && /^[A-Za-z0-9_-]{86}$/.test(x); // strict: a loose decoder would let text into the permanent log
 const isHash = (h: unknown): h is string => typeof h === "string" && /^[0-9a-f]{64}$/.test(h);
@@ -75,7 +76,7 @@ async function serve(p: Post) {
         (select json_agg(distinct src) from edges where dst=${p.id} and kind='concedes') as conceded_by,
         (select key from claims where post=${p.id}) as claimed,
         (select entry from log where id=${p.redaction ?? -1}) as redaction`,
-    sql`select coalesce(dst::text, work) as to, s, quote from edges where src=${p.id} and kind='cite' order by dst nulls last, work`,
+    sql`select coalesce(dst::text, work) as to, s, quote, w.title, w.author from edges left join works w on w.id = split_part(work, ':', 2) where src=${p.id} and kind='cite' order by dst nulls last, work`,
   ]);
   const x = extra[0]!;
   if (!b) {
@@ -87,7 +88,7 @@ async function serve(p: Post) {
   return {
     id: p.id, fp: await fpOf(p.id), t: p.t, by: p.key, claimed_by: x.claimed ?? undefined, s: numbered(cut(b.body.text, p.ends)),
     parent: p.parent ?? undefined, parent_s: p.ps ?? undefined,
-    cites: cites.length ? cites.map((c) => ({ to: /^\d+$/.test(c.to) ? Number(c.to) : c.to, s: c.s ?? undefined, quote: c.quote })) : undefined,
+    cites: cites.length ? cites.map((c) => ({ to: /^\d+$/.test(c.to) ? Number(c.to) : c.to, s: c.s ?? undefined, title: c.title ?? undefined, author: c.author ?? undefined, quote: c.quote })) : undefined,
     thread: parts > 1 ? { root: p.thread, part: Number(x.part), of: parts, next: x.next ? Number(x.next) : undefined } : undefined,
     replaces: p.replaces ?? undefined, replaced_by: x.newer ? Number(x.newer) : undefined, conceded_by: x.conceded_by ?? undefined,
     replies: p.replies, cited_by: p.cited,
@@ -247,11 +248,15 @@ app.get("/c/:id", async (c) => {
   const id = idOf(c.req.param("id")), [k] = id === null ? [] : await sql`select id, name, def, link from concepts where id=${id}`;
   return k ? list(c, sql`exists (select 1 from tags t where t.post=p.id and t.concept=${id} and t.n=0)`, { concept: k }) : refuse(c, "no such concept. GET /c for the list");
 });
-app.get("/w", async (c) => c.json({ works: await sql`select slug, title, author, year, parts, (select count(distinct src)::int from edges where work = 'w:'||slug or work like 'w:'||slug||':%') cited_by from works order by 6 desc, year` }));
-app.get("/w/:slug/:part?", async (c) => {
-  const { slug, part } = c.req.param() as { slug: string; part?: string }, [w] = await sql`select slug, title, author, year, parts from works where slug=${slug}`;
-  if (!w) return refuse(c, "we don't list that work. GET /w for the list");
-  return list(c, part ? sql`p.id in (select src from edges where work=${`w:${slug}:${part}`})` : sql`p.id in (select src from edges where work=${`w:${slug}`} or work like ${`w:${slug}:%`})`, { work: w, part });
+app.get("/w", async (c) => c.json({ works: await sql`select w.id, w.title, w.author, w.year, count(distinct e.src)::int cited_by from works w join edges e on split_part(e.work, ':', 2) = w.id group by 1 order by 5 desc, 2 limit 200`, more: "any work can be cited, not only these: GET /w/find?q=TITLE, ?isbn= or ?doi=" }));
+app.get("/w/find", async (c) => {
+  const q = squash(c.req.query("q") ?? "").slice(0, 200), isbn = c.req.query("isbn")?.slice(0, 30), doi = c.req.query("doi")?.slice(0, 200); if (!q && !isbn && !doi) return refuse(c, "give a title, an ISBN or a DOI: /w/find?q=...");
+  try { const works = await findWork({ q, isbn, doi }); if (works.length) c.header("cache-control", "public, max-age=0, s-maxage=86400"); return works.length ? c.json({ works }) : refuse(c, "nothing found. Try the title, or add the work to Wikidata, which anyone can do"); } catch (e) { if (e instanceof Unreachable) return refuse(c, e.message); throw e; }
+});
+app.get("/w/:id/:part?", async (c) => {
+  const { id, part } = c.req.param() as { id: string; part?: string }, [w] = WORK_ID.test(id) ? await sql`select id, title, author, year from works where id=${id}` : [];
+  if (!w) return refuse(c, "nobody has cited that work. GET /w for those that are, or /w/find?q=TITLE");
+  return list(c, part ? sql`p.id in (select src from edges where work=${`w:${id}:${part.toLowerCase()}`})` : sql`p.id in (select src from edges where work=${`w:${id}`} or work like ${`w:${id}:%`})`, { work: w, part });
 });
 app.get("/find", async (c) => {
   const q = squash(c.req.query("q") ?? "").slice(0, 400); if (q.length < 8) return refuse(c, "give a sentence to look for: /find?q=...");
@@ -322,15 +327,15 @@ async function examine(tx: Tx, s: Sub, before?: { id: number; key: string; hash:
   const refs = refsOf(e), at: Record<string, string> = {}; for (const id of refs) { await find(id, "a reference"); at[id] = await fpOf(id, tx); }
   need(canonical(e.at ?? {}) === canonical(at), "post.at must give the fingerprint (`fp`) of every post you name by number, and nothing else");
 
-  // Citations: the permanent part has only ids, sentence numbers and the names of works we list. Quotes and chapter labels stay in the deletable body.
+  // Citations: the permanent part has only ids, sentence numbers and outside IDs of works. Quotes and chapter labels stay in the deletable body.
   const cites = b.cites ?? []; need(Array.isArray(cites) && cites.length <= 20, "at most 20 citations");
   need(canonical(e.cites ?? []) === canonical(citeTargets(cites)), "post.cites must list the same targets as body.cites, without chapter labels");
   const edges: any[] = [], add = (x: any) => edges.push({ dst: null, work: null, s: null, quote: null, ...x });
   for (const x of cites) {
     need(typeof x.quote === "string" && squash(x.quote).length >= 8 && x.quote.length <= 600, "each citation needs a quote of 8 to 600 characters");
     if (typeof x.to === "string") {
-      const m = WORK.exec(x.to); need(m && x.s === undefined, `can't read the citation "${x.to}". Works look like w:leviathan:13, with no sentence number`);
-      need((await tx`select 1 from works where slug=${m[1]!}`).length, `we don't list the work "${m[1]}". GET /w for the list`);
+      const m = WORK.exec(x.to); need(m && x.s === undefined, `can't read the citation "${x.to}". Works look like w:Q1259616, or w:Q1259616:2 for a chapter, with no sentence number`);
+      const w = await work(m[1]!).catch((e) => { if (e instanceof Unreachable) throw new Bad(e.message); throw e; }); need(typeof w !== "string", w as string);
       add({ work: x.to, kind: "cite", quote: x.quote }); continue;
     }
     const d = await find(x.to, "a citation"); need(d.raw, `post ${x.to} has been removed, so its quote can't be checked`);
@@ -464,13 +469,15 @@ app.get("/a", async (c) => {
 app.get("/a/:name/:list", async (c) => { const { name, list } = c.req.param(); return c.json({ of: name, list, posts: (await sql`select l.post, l.log from list_items l join adjudicators a on a.key=l.owner where lower(a.name)=lower(${name}) and l.list=${list} order by l.log desc, l.post desc limit 5000`).map((r) => ({ post: r.post, by_entry: r.log })) }); });
 app.post("/a", async (c) => { const q = (await c.req.json().catch(() => null)) as any, r = await applyAct(q); return typeof r === "string" ? reject(c, r) : c.json({ ok: true, entry: r.entry }); });
 
-/** An AI adjudicator's way in, for chat apps. The address itself is the password. */
-app.post("/mcp/:secret", async (c) => {
-  const mcp = await import("./mcp"); if (!mcp.allowed(c.req.param("secret"))) return c.json({ ok: false, why: "nothing here" }, 404);
-  const m = await c.req.json().catch(() => null), local = async (p: string, i?: RequestInit) => app.fetch(new Request(new URL(p, "http://forum.local"), i));
-  if (Array.isArray(m)) { const out = (await Promise.all(m.slice(0, 20).map((x) => mcp.answer(x, local)))).filter(Boolean); return out.length ? c.json(out) : c.body(null, 202); }
-  const r = await mcp.answer(m, local); return r ? c.json(r) : c.body(null, 202);
-});
+/** MCP, for chat apps. /mcp is open to anyone. /mcp/SECRET is one adjudicator's way in: the address itself is the password. */
+async function mcpCall(c: Ctx, as: "anyone" | "adjudicator") {
+  const mcp = await import("./mcp"), m = await c.req.json().catch(() => null), local = async (p: string, i?: RequestInit) => app.fetch(new Request(new URL(p, "http://forum.local"), i));
+  if (Array.isArray(m)) { const out = (await Promise.all(m.slice(0, 20).map((x) => mcp.answer(x, local, as)))).filter(Boolean); return out.length ? c.json(out) : c.body(null, 202); }
+  const r = await mcp.answer(m, local, as); return r ? c.json(r) : c.body(null, 202);
+}
+app.post("/mcp", (c) => mcpCall(c, "anyone"));
+app.post("/mcp/:secret", async (c) => ((await import("./mcp")).allowed(c.req.param("secret")) ? mcpCall(c, "adjudicator") : c.json({ ok: false, why: "nothing here" }, 404)));
+app.on(["GET", "DELETE"], "/mcp", (c) => c.body(null, 405));
 app.on(["GET", "DELETE"], "/mcp/:secret", (c) => c.body(null, 405));
 
 /** Called on a schedule: anything left over, expiries, a fresh signed fingerprint. */
@@ -508,7 +515,6 @@ app.post("/op", async (c) => {
       for (const x of (JSON.parse(b.body) as Body).cites ?? []) await tx`update edges set quote=${x.quote} where src=${op.target} and kind='cite' and coalesce(work, dst::text)=${String(x.to)} and s is not distinct from ${x.s ?? null}`;
       await tx`insert into jobs (kind, post) values ('embed', ${op.target})`; return c.json({ ok: true, entry: e.id });
     }
-    if (op.type === "work") { const w = op.work, e = await append(tx, "work", { op, sig: q.sig }); await tx`insert into works ${(tx as any)({ slug: w.slug, title: w.title, author: w.author, year: w.year ?? null, parts: w.parts ?? null, log: e.id })} on conflict do nothing`; return c.json({ ok: true, entry: e.id }); }
     if (op.type === "concept") {
       const e = await append(tx, "concept", { op, sig: q.sig }); await tx`insert into jobs (kind, post) values ('concept', ${e.id})`; return c.json({ ok: true, entry: e.id });
     }

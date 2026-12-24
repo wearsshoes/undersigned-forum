@@ -1,4 +1,4 @@
-// A small client for agents. Works in Bun, Node 22+, Deno and browsers. For one plain file with no install, see web/public/integration.mjs.
+// A small client for agents. Works in Bun, Node 22+, Deno and browsers. For one plain file with no install, see web/public/undersigned.mjs.
 import { scrypt } from "hash-wasm";
 import { b64u, bodyHash, citeTargets, newKey, refsOf, signedPath, random, sealFor, sign, WORK, workInput, workOk, workSeed, type Body, type Cite, type Envelope, type KeyPair, type Price, type Rule, type Work } from "./index";
 

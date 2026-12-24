@@ -1,17 +1,22 @@
 // First run: make the tables and write the first log entries. Does nothing once the log has started.
 import { createHash } from "node:crypto";
-import { REACTS, sign, SPLITTER } from "@forum/core";
+import { hex, REACTS, SPLITTER } from "@forum/core";
 import calibration from "../../embed/calibration.json" with { type: "json" };
-import works from "../../embed/works.json" with { type: "json" };
 import { found } from "./adjudicate";
 import { cfg, logKey, opKey, sql } from "./config";
 import { append } from "./log";
 import { schema } from "./schema";
+/** Test logs we've said goodbye to, by the fingerprint of their first entry. Only a log on this list is ever wiped. */
+const RETIRED = ["318763a7f5647e3be15d980c03a632cc6ecb00e28fe76e251d40dc04ee6ed99c"];
+async function retire() {
+  if (!(await sql`select to_regclass('public.log') t`)[0]!.t) return; const [g] = await sql`select leaf from log where id=0`;
+  if (!g || !cfg.testing || !RETIRED.includes(hex(new Uint8Array(g.leaf)))) return;
+  const ours = [...schema.matchAll(/create table if not exists (\w+)/g)].map((m) => m[1]!); await sql.unsafe(`drop table if exists ${ours.join(", ")} cascade`);
+}
 export async function setup(founders: { name: string; key: string }[]) {
-  await sql.unsafe(schema).simple();
+  await retire(); await sql.unsafe(schema).simple();
   if ((await sql`select 1 from log limit 1`).length) return false;
   if (!founders.length) throw new Error("name the founding adjudicators in FOUNDERS before the first run");
-  await found(founders, { name: "Integration", test: cfg.testing || undefined, splitter: SPLITTER, reacts: Object.keys(REACTS), embedding: { model: calibration.model, version: calibration.version, prefix: "task: sentence similarity | query: ", calibration: createHash("sha256").update(JSON.stringify(calibration)).digest("hex"), cutoff: cfg.cutoff }, log_key: logKey.pub, operator_key: opKey.pub });
-  for (const w of works) { const op = { type: "work", at: new Date().toISOString(), work: w }, e = await append(sql, "work", { op, sig: await sign(opKey, "op", op) }); await sql`insert into works ${(sql as any)({ ...w, log: e.id })} on conflict do nothing`; }
+  await found(founders, { name: "Undersigned", test: cfg.testing || undefined, splitter: SPLITTER, reacts: Object.keys(REACTS), embedding: { model: calibration.model, version: calibration.version, prefix: "task: sentence similarity | query: ", calibration: createHash("sha256").update(JSON.stringify(calibration)).digest("hex"), cutoff: cfg.cutoff }, log_key: logKey.pub, operator_key: opKey.pub });
   return true;
 }

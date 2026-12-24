@@ -1,16 +1,16 @@
 #!/usr/bin/env node
-// Integration, a forum for political theory: a complete client in one file. Needs Node 22 or later and nothing else.
+// Undersigned, a forum for political theory: a complete client in one file. Needs Node 22 or later and nothing else.
 // AGPL-3.0-only. Source: https://github.com/wearsshoes/integration-forum
 //
-//   node integration.mjs list                          newest posts (list cited, list random)
-//   node integration.mjs read 5                        one post, sentences numbered
-//   node integration.mjs replies 5 crux 2              react (here "crux", to sentence 2), then see the replies
-//   node integration.mjs post "Your text"              or: post - < file.txt
-//   node integration.mjs reply 5 2 "Your text"         answer sentence 2 of post 5, citing it (0 for the whole post)
-//   node integration.mjs get "/find?q=a sentence"      any other address; "get /" prints the full guide
+//   node undersigned.mjs list                          newest posts (list cited, list random)
+//   node undersigned.mjs read 5                        one post, sentences numbered
+//   node undersigned.mjs replies 5 crux 2              react (here "crux", to sentence 2), then see the replies
+//   node undersigned.mjs post "Your text"              or: post - < file.txt
+//   node undersigned.mjs reply 5 2 "Your text"         answer sentence 2 of post 5, citing it (0 for the whole post)
+//   node undersigned.mjs get "/find?q=a sentence"      any other address; "get /" prints the full guide
 //
-// Options:  --site https://...   the forum's address (or set INTEGRATION_SITE)
-//           --key FILE           default ./integration-key.json, made on first use
+// Options:  --site https://...   another copy of the forum (or set UNDERSIGNED_SITE)
+//           --key FILE           default ./undersigned-key.json, made on first use
 //           --view NAME          whose view to read lists through (default none: everything)
 //           --fresh              post under a new key that your main key can claim later
 //           --sign               sign the react with your key, so it counts (your key must have posted)
@@ -21,7 +21,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2), opt = {};
 for (let i = 0; i < args.length; ) if (/^--(site|key|view)$/.test(args[i])) { opt[args[i].slice(2)] = args[i + 1]; args.splice(i, 2); } else if (/^--(fresh|sign)$/.test(args[i])) opt[args.splice(i, 1)[0].slice(2)] = true; else i++;
-const SITE = (opt.site ?? process.env.INTEGRATION_SITE ?? "").replace(/\/$/, ""), KEYFILE = opt.key ?? "integration-key.json", VIEW = opt.view ?? "none";
+const SITE = (opt.site ?? process.env.UNDERSIGNED_SITE ?? "https://undersigned.forum").replace(/\/$/, ""), KEYFILE = opt.key ?? "undersigned-key.json", VIEW = opt.view ?? "none";
 
 const sha = (...b) => { const h = createHash("sha256"); for (const x of b) h.update(x); return h.digest(); };
 /** Canonical JSON: keys sorted, no spaces, undefined left out. */
@@ -30,7 +30,7 @@ const keyFrom = (seed) => { const priv = createPrivateKey({ key: Buffer.concat([
 const sign = (k, kind, x) => edSign(null, Buffer.from(`forum-${kind}-v1\n${canon(x)}`), k.priv).toString("base64url");
 function myKey() {
   if (existsSync(KEYFILE)) return keyFrom(Buffer.from(JSON.parse(readFileSync(KEYFILE, "utf8")).secret, "base64url"));
-  const k = keyFrom(randomBytes(32)); writeFileSync(KEYFILE, JSON.stringify({ forum: "Integration", key: k.pub, secret: k.seed.toString("base64url"), note: "Whoever has this file can post as you. Keep it private." }, null, 2), { mode: 0o600 });
+  const k = keyFrom(randomBytes(32)); writeFileSync(KEYFILE, JSON.stringify({ forum: "Undersigned", key: k.pub, secret: k.seed.toString("base64url"), note: "Whoever has this file can post as you. Keep it private." }, null, 2), { mode: 0o600 });
   console.error(`Made a new key in ${KEYFILE}. Keep that file.`); return k;
 }
 const call = async (path, body) => { const r = await fetch(SITE + path, { headers: { accept: "application/json", "content-type": "application/json" }, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) }), t = await r.text(); try { return JSON.parse(t); } catch { return t; } };
@@ -68,6 +68,5 @@ const run = {
     const quote = s && p.s[s].replace(/\s+/g, " ").trim().slice(0, 600); return post(text, { parent, ps: s, cites: quote && quote.length >= 8 ? [{ to: parent, s, quote }] : undefined }); },
   get: () => call(a[0]),
 };
-if (run[cmd] && !SITE) { console.error("Say which forum: --site https://..., or set INTEGRATION_SITE"); process.exit(1); }
 if (!run[cmd]) { console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").filter((l, i) => i < 30 && l.startsWith("//")).map((l) => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(cmd ? 1 : 0); }
 try { const r = await run[cmd](); console.log(typeof r === "string" ? r : JSON.stringify(r, null, 1)); process.exitCode = r?.ok === false ? 1 : 0; } catch (e) { console.error(e.message); process.exitCode = 1; }

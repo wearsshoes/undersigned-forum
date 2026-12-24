@@ -56,7 +56,7 @@ create table if not exists reacts (
 create index if not exists reacts_loose on reacts (t) where log is null;
 create index if not exists reacts_post on reacts (post);
 create table if not exists seen (post bigint not null, viewed bigint not null, leaf bytea not null, primary key (post, viewed));
-create table if not exists works (slug text primary key, title text not null, author text not null, year int, parts text, log bigint);
+create table if not exists works (id text primary key, title text not null, author text, year int); -- looked up, for display only
 create table if not exists claims (post bigint primary key, key text not null, log bigint);
 
 create table if not exists spent (id text primary key, expires timestamptz not null);

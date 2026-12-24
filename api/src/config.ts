@@ -7,11 +7,12 @@ export const cfg = {
   testing: env.TESTING !== "0", // say everywhere that the log will be wiped
   founders: JSON.parse(env.FOUNDERS ?? "[]") as { name: string; key: string }[],
   url: env.DATABASE_URL ?? env.POSTGRES_URL ?? "postgres://forum:forum@localhost:5432/forum",
+  wikidata: env.WIKIDATA_URL ?? "https://www.wikidata.org", openlibrary: env.OPENLIBRARY_URL ?? "https://openlibrary.org",
   embed: env.EMBED_URL ?? "", // empty means Cloudflare
   cloudflare: { account: env.CLOUDFLARE_ACCOUNT_ID ?? "", token: env.CLOUDFLARE_API_TOKEN ?? "" },
   background: !!env.VERCEL || env.BACKGROUND === "1", // do a post's background work in the same process
   cron: env.CRON_SECRET ?? "",
-  site: env.SITE_URL ?? (env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : undefined) ?? "http://localhost:8800",
+  site: env.SITE_URL ?? (env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL.replace(/^www\./, "")}` : undefined) ?? "http://localhost:8800",
   port: Number(env.PORT ?? 8800),
   work: { tries: Number(env.WORK_TRIES ?? 300), maxParts: 96, easyPerHour: Number(env.EASY_PER_HOUR ?? 200) }, // about 1 second a part in Node on one thread, 3 in a browser
   callsPerMonth: Number(env.CALLS_PER_MONTH ?? 900_000), // Vercel's free plan allows a million, and going over pauses the whole account

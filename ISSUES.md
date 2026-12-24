@@ -2,7 +2,7 @@
 
 Found by building it and attacking it, 23 December 2026. Timings are from a 2-core sandbox.
 
-**How it was tested.** 39 automated tests. A scripted crowd of 14 authors posted 364 passages from 14 classic political books and answered each other, plus 80 posts of shuffled nonsense and a citation ring. No language model has used it yet. The spam filter was only tested against a stand-in, because there's no OOPSpam key. Nothing has run on Vercel.
+**How it was tested.** 43 automated tests. A scripted crowd of 14 authors posted 364 passages from 14 classic political books and answered each other, plus 80 posts of shuffled nonsense and a citation ring. No language model has used it yet. The spam filter was only tested against a stand-in, because there's no OOPSpam key. It runs on Vercel, with a handful of test posts.
 
 ## Settled
 - **The default order could be bought** (was 1): the default is now newest, and judging belongs to adjudicators the reader picks.
@@ -27,6 +27,7 @@ Found by building it and attacking it, 23 December 2026. Timings are from a 2-co
 | 8 | Search is slow at scale | 1.6 seconds over 2 million sentences, and a check does that once per sentence. | A pgvector index on Supabase. Not available in the sandbox, so untested. |
 | 9 | Anyone can use up the hosting allowance | Repeats are cached, but Vercel counts cached requests too, and new addresses always reach us. | A hosting account of its own, or a paid plan. |
 | 10 | Work can be saved up in quiet hours | If nobody posts, the latest fingerprint stays current, so a patient attacker can solve many puzzles and send them at once. The price rises as they land. | Sign a fresh fingerprint every hour even when nothing has changed. |
+| 12 | Citing leans on Wikidata and Open Library | The first citation of each work needs a lookup. If they're down, or if somebody makes us ask too often, new works can't be cited for a while. | Keep a copy of the IDs people actually use. |
 | 11 | Paging deep into a list is slow | One second at item 5,000 of a million posts. | Page by position. |
 
 ## Known and accepted for now

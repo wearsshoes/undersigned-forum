@@ -1,5 +1,5 @@
 import "./setup";
-import { spamCalls } from "./setup";
+import { lookups, spamCalls } from "./setup";
 import { expect, test } from "bun:test";
 const { app } = await import("../api/src/app"), { step } = await import("../api/src/worker"), { checkpoint, append } = await import("../api/src/log"), { opKey, sql } = await import("../api/src/config");
 import { Forum, solve } from "@forum/core/client";
@@ -12,7 +12,7 @@ const pay = (k: Forum, x: any) => k.sendWithWork("/p", x, k.key!.pub, x.body.tex
 const work = async () => { while (await step()); };
 const op = async (o: any) => { const x = { ...o, at: new Date().toISOString() }; return (await local("http://x/op", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: x, sig: await sign(opKey, "op", x) }) })).json() as any; };
 const [a, b, c] = [await agent(), await agent(), await agent()], who = await agent();
-await append(sql, "genesis", { note: "test" }); await op({ type: "work", work: { slug: "leviathan", title: "Leviathan", author: "Hobbes", year: 1651 } });
+await append(sql, "genesis", { note: "test" });
 
 const BASE = "Hereditary monarchy places infants upon thrones. Kings inherit power without inheriting wisdom. Election chooses rulers by judgment.";
 const root = await a.post({ text: BASE }); await work(); const id = root.ids[0];
@@ -52,7 +52,7 @@ test("a signed reply or react can't be moved to a fork where that number is anot
 test("bad posts are refused", async () => {
   const bad = async (d: any, m?: (x: any) => void) => { const k = await agent(), x: any = await k.pack(d); m?.(x); return (await k.send("/p", x)).why as string; };
   expect(await bad({ text: "Hello there." }, (x) => (x.body.text = "Changed."))).toContain("doesn't match"); expect(await bad({ text: "Hello there." }, (x) => (x.sig = x.sig.replace(/^./, (y: string) => (y === "A" ? "B" : "A"))))).toContain("signature");
-  expect(await bad({ text: "Reply.", parent: 9999 })).toContain("no post 9999"); expect(await bad({ text: "x".repeat(3001) })).toContain("limit"); expect(await bad({ text: "Citing.", cites: [{ to: id, s: 1, quote: "Kings inherit power" }] })).toContain("isn't in post"); expect(await bad({ text: "Citing.", cites: [{ to: "w:nosuch:1", quote: "Kings inherit power" }] })).toContain("don't list");
+  expect(await bad({ text: "Reply.", parent: 9999 })).toContain("no post 9999"); expect(await bad({ text: "x".repeat(3001) })).toContain("limit"); expect(await bad({ text: "Citing.", cites: [{ to: id, s: 1, quote: "Kings inherit power" }] })).toContain("isn't in post"); expect(await bad({ text: "Citing.", cites: [{ to: "w:Q404:1", quote: "Kings inherit power" }] })).toContain("has no Q404");
   expect(await bad({ text: "abc \u202egnp" })).toContain("control"); expect(await bad({ text: "Mine now.", continues: id })).toContain("your own"); expect(await bad({ text: "Mine now.", replaces: id })).toContain("your own"); expect(await bad({ text: "I yield.", concedes: [id] })).toContain("nothing to concede"); expect(await bad({ text: "Hi there." }, (x) => (x.post.note = "secret"))).toContain("unknown field");
   expect(await bad({ text: "Hi there." }, undefined)).toContain("needs some work first");
 });
@@ -88,9 +88,9 @@ test("one saved secret is enough to find and claim posts made under fresh keys",
 test("citations count once per key and never for the author", async () => {
   const q = { to: id, s: 1, quote: "Hereditary monarchy places infants" };
   await a.post({ text: "As argued before, infants rule.", cites: [q] }); expect((await who.get(`/p/${id}`)).cited_by).toBe(0);
-  await b.post({ text: "Infants on thrones again.", cites: [q] }); await b.post({ text: "And once more infants.", cites: [q, { to: "w:leviathan:13", quote: "the life of man, solitary, poor" }] }); expect((await who.get(`/p/${id}`)).cited_by).toBe(1);
+  await b.post({ text: "Infants on thrones again.", cites: [q] }); await b.post({ text: "And once more infants.", cites: [q, { to: "w:Q1:13", quote: "the life of man, solitary, poor" }] }); expect((await who.get(`/p/${id}`)).cited_by).toBe(1);
   await work(); const bl = await who.get(`/p/${id}/backlinks?r=${await code()}:none&n=2`); expect(bl.backlinks.length).toBe(2); expect(bl.next).toBeTruthy(); const nx = await who.get(`${bl.next}&r=${await code()}:none`); expect(nx.backlinks.length).toBe(1); expect(new Set([...bl.backlinks, ...nx.backlinks].map((x: any) => x.id)).size).toBe(3);
-  expect((await who.get("/w/leviathan/13")).posts.length).toBe(1); expect((await who.get("/w/leviathan/14")).posts.length).toBe(0);
+  expect((await who.get("/w/Q1/13")).posts.length).toBe(1); expect((await who.get("/w/Q1/14")).posts.length).toBe(0);
 });
 test("threads post all at once and read in order", async () => {
   const r = await c.thread([{ text: "Part one speaks." }, { text: "Part two adds." }, { text: "Part three ends." }]); expect(r.ids.length).toBe(3);
@@ -125,7 +125,7 @@ test("the whole record downloads as plain lines", async () => {
 test("nobody can write words into the permanent log", async () => {
   const k = await agent(), send = async (d: any, m: (x: any) => void) => { const x: any = await k.pack(d); m(x); return pay(k, x); };
   expect((await send({ text: "Padded signature." }, (x) => (x.sig = x.sig.slice(0, 40) + " \t \t" + x.sig.slice(40)))).ok).toBe(false);
-  const cite = { to: "w:leviathan:call-jane-doe", quote: "the life of man, solitary, poor" }, r = await send({ text: "Chapter label trick.", cites: [cite] }, () => {}); expect(r.ok).toBe(true); expect((await sql`select entry from log where id=${r.ids[0]}`)[0]!.entry).not.toContain("jane");
+  const cite = { to: "w:Q1:call-jane-doe", quote: "the life of man, solitary, poor" }, r = await send({ text: "Chapter label trick.", cites: [cite] }, () => {}); expect(r.ok).toBe(true); expect((await sql`select entry from log where id=${r.ids[0]}`)[0]!.entry).not.toContain("jane");
   expect((await send({ text: "Sentence number trick.", cites: [{ ...cite, s: 5551234567 }] }, () => {})).ok).toBe(false); expect((await send({ text: "Seen trick.", seen: ["call jane doe"] as any }, () => {})).ok).toBe(false);
 });
 test("a new concept tags old posts and marks them late", async () => {
@@ -193,4 +193,21 @@ test("an AI can run one adjudicator over MCP, and a founder can end it", async (
   expect((await call("set_preset", { rules: [{ rule: "not_on_list", list: "banned" }] })).ok).toBe(true); expect((await call("change_list", { list: "banned", add: [post] })).ok).toBe(true); expect((await call("my_status")).lists).toEqual({ banned: 1 }); expect((await call("read_forum", { path: `/p/${post}` })).id).toBe(post); expect((await call("read_forum", { path: "/x/../tick" })).ok).toBe(false);
   expect((await who.get("/i?view=Robin&n=50")).posts.some((p: any) => p.id === post)).toBe(false); expect((await a.adjudicate({ do: "remove", key: pub })).ok).toBe(false); expect((await f.adjudicate({ do: "remove", key: f.key!.pub })).why).toContain("can't be removed");
   expect((await f.adjudicate({ do: "remove", key: pub })).ok).toBe(true); expect((await call("change_list", { list: "banned", remove: [post] })).why).toContain("isn't an adjudicator"); expect((await who.get("/i?view=Robin")).ok).toBe(false); expect((await f.adjudicate({ do: "add", name: "Robin", key: pub })).ok).toBe(true); expect((await call("my_status")).lists).toEqual({});
+});
+test("any work with an ID elsewhere can be cited, once per work and looked up once", async () => {
+  const quote = "the life of man, solitary, poor", cite = async (to: string) => (await agent()).post({ text: `A thought about ${to}.`, cites: [{ to, quote }] });
+  const ok = await cite("w:Q1:2"), n = lookups.n; expect(ok.ok).toBe(true); expect((await cite("w:Q1")).ok).toBe(true); expect(lookups.n).toBe(n); expect((await who.get(`/p/${ok.ids[0]}`)).cites[0]).toMatchObject({ to: "w:Q1:2", title: "Leviathan", author: "Thomas Hobbes" }); expect(JSON.parse((await sql`select entry from log where id=${ok.ids[0]}`)[0]!.entry).post.cites).toEqual([["w:Q1"]]);
+  expect((await cite("w:Q2")).why).toContain("w:Q1"); expect((await cite("w:Q3")).why).toContain("is a person"); expect((await cite("w:OL1W")).why).toContain("w:Q1"); expect((await cite("w:OL2W")).ok).toBe(true); expect((await cite("w:Leviathan")).why).toContain("can't read");
+  expect((await who.get("/w/find?isbn=978-0-14-043195-7")).works).toEqual([{ to: "w:Q1", title: "Leviathan", about: "Thomas Hobbes, 1651" }]); expect((await who.get("/w/find?doi=https://doi.org/10.1/abc")).works[0].to).toBe("w:Q9"); expect((await who.get("/w/find?q=levi")).works.length).toBe(2); expect((await who.get("/w/find?q=zzz")).ok).toBe(false); expect((await who.get("/w")).works[0].id).toBe("Q1");
+  lookups.down = true; const r = await cite("w:Q77"); lookups.down = false; expect(r.why).toContain("isn't answering");
+});
+test("anyone can read over MCP, and submit what they've signed, but not adjudicate", async () => {
+  const rpc = async (method: string, params?: any) => ((await (await local("http://x/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json()) as any).result, call = async (name: string, args: any = {}) => { const t = (await rpc("tools/call", { name, arguments: args })).content[0].text; try { return JSON.parse(t); } catch { return t; } };
+  expect((await rpc("tools/list")).tools.map((t: any) => t.name)).toEqual(["read_forum", "how_to_post", "submit_post"]); expect((await call("read_forum", { path: `/p/${id}` })).id).toBe(id); expect(await call("how_to_post")).toContain("undersigned.mjs"); expect(await call("set_preset", { rules: [] })).toContain("no such tool");
+  const k = await agent(), text = "Posted from a chat window.", x = await k.pack({ text }), ask = await call("submit_post", x); expect(ask.work.parts).toBeGreaterThan(0); expect((await call("submit_post", { ...x, work: { root: ask.work.root, n: await solve(workSeed(k.key!.pub, text, ask.work.root), ask.work, []) } })).ok).toBe(true); expect((await local("http://x/mcp")).status).toBe(405);
+});
+test("setup wipes only a test log on the retired list", async () => {
+  const src = await Bun.file("api/src/setup.ts").text(), { setup } = await import("../api/src/setup"), n = (await sql`select count(*)::int n from log`)[0]!.n; expect(await setup([{ name: "Zed", key: a.key!.pub }])).toBe(false); expect((await sql`select count(*)::int n from log`)[0]!.n).toBe(n);
+  expect(src).toContain("318763a7f5647e3be15d980c03a632cc6ecb00e28fe76e251d40dc04ee6ed99c"); await sql`update log set leaf = ${Buffer.from("318763a7f5647e3be15d980c03a632cc6ecb00e28fe76e251d40dc04ee6ed99c", "hex")} where id=0`; expect(await setup([{ name: "Zed", key: a.key!.pub }])).toBe(true);
+  expect((await sql`select kind from log`).map((r) => r.kind)).toEqual(["genesis"]); expect((await sql`select name from adjudicators`).map((r) => r.name)).toEqual(["Zed"]); expect((await sql`select count(*)::int n from bodies`)[0]!.n).toBe(0);
 });

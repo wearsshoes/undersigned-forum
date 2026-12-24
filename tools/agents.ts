@@ -4,12 +4,13 @@ class F extends Forum { override view = "none"; }
 const base = process.env.API ?? "http://localhost:8800", D = JSON.parse(readFileSync("data/sim.json", "utf8")) as { posts: { text: string; work: string; part: number | null; near: number[] }[]; junk: string[] };
 let seed = 7; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647, pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)]!;
 const works = [...new Set(D.posts.map((p) => p.work))], A = new Map<string, Forum>(); for (const w of works) A.set(w, new F(base, await newKey(), solve));
+const ID = new Map<string, string>(); for (const w of works) { const r = await new F(base).get(`/w/find?q=${encodeURIComponent(w.replaceAll("-", " "))}`); if (r.works?.[0]) ID.set(w, r.works[0].to); }
 const id = new Map<number, number>(), fail: string[] = [], reads: number[] = []; const get = async (f: Forum, p: string, s = false) => { const t = performance.now(), r = await f.get(p, s); reads.push(performance.now() - t); return r; };
 const ok = (r: any, what: string) => { if (!r.ok) fail.push(`${what}: ${r.why}`); return r.ok ? (r.ids[0] as number) : undefined; };
 const order = D.posts.map((_, i) => i).sort(() => rnd() - 0.5).slice(0, Number(process.env.LIMIT ?? 1e9)), t0 = Date.now();
 for (const [n, i] of order.entries()) {
   const p = D.posts[i]!, f = A.get(p.work)!, target = n < order.length * 0.3 ? undefined : p.near.slice(0, 15).find((j) => id.has(j)); let r: any;
-  if (target === undefined) r = await f.post({ text: p.text, cites: p.part ? [{ to: `w:${p.work}:${p.part}`, quote: p.text.slice(0, 200) }] : [] });
+  if (target === undefined) r = await f.post({ text: p.text, cites: p.part && ID.get(p.work) ? [{ to: `${ID.get(p.work)}:${p.part}`, quote: p.text.slice(0, 200) }] : [] });
   else { // read the post, react, look at the replies, answer
     const tid = id.get(target)!, v = await get(f, `/p/${tid}?with=parent`, true), rep = await get(f, `/p/${tid}/replies?r=${await f.react(v.code, pick(["agree", "disagree", "crux", "weak", "strong", "missed", "none", "none"]), 1)}`, true);
     if (!Array.isArray(rep.replies)) fail.push("gate: " + JSON.stringify(rep).slice(0, 200));
