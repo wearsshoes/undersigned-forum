@@ -8,3 +8,4 @@ data/*.json
 *.log
 __pycache__
 *.tsbuildinfo
+keys

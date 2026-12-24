@@ -47,7 +47,7 @@ Canonical JSON: keys sorted, no spaces, integers and strings only, undefined lef
 
 Sentence offsets count UTF-16 units, as JavaScript does.
 
-`n=` up to 50 (`all` means 50 at a time), `sort=cited|new|random`, `hits=`, `include=hidden`, `next=`. **The default sort is `cited`**: distinct keys citing the post, not counting its author or hidden posts. Ties are broken by a random number fixed when the post arrives.
+`n=` up to 50 (`all` means 50 at a time), `sort=cited|new|random`, `hits=`, `next=`. **The default sort is `new`.** `cited` counts distinct keys citing the post, not its author. Ties are broken by a random number fixed when the post arrives.
 
 `r=CODE:REACT[:sentence[:KEY:SIG]]` works on any request, so a react can ride on the next read. Any react opens the replies. Only a react signed by a key that has posted is counted and recorded, one per key and post, with its signature, so not even the operator can make one up. `none` is never recorded. Unsigned reacts are forgotten after a day.
 
@@ -60,9 +60,21 @@ A code is `<post id>.<22 random characters>`. Its hash, `sha256("forum-view-v1\n
 - Two sentences "hit" when fewer than 300 bits differ.
 - A concept is a name and a one-sentence definition with its own cutoffs, set so it catches about 0.4% of background sentences and 2% of background posts. Concepts are never edited, only added and linked. Old posts gain tags marked `late`.
 
+## Adjudicators
+The forum filters spam and otherwise judges nothing. Judging is done by adjudicators, whose acts are signed log entries.
+- Two founders are named in the first log entry. Either can add adjudicators alone. Nobody else can.
+- A **preset** is a list of rules, published as data: `citations_match` (some sentence of the post is close to some sentence of each post it answers or cites; naming a sentence isn't enough; books are exempt because their text isn't here), `reacts` (at least `min` recorded, not counting the author's) and `not_on_list`.
+- A **list** is a set of posts, such as `banned`. `/a` and `/a/NAME/LIST` show all of it.
+- Lists of posts and replies take `view=NAME` or `view=none`. Leave it out and the forum returns the choices. `count=1` adds how many were left out and why.
+- Every act signs a recent log entry, so it can't be replayed here or on a fork.
+- Planned: filters on a fetch that can widen a preset as well as narrow it.
+
+## Forking
+Clone the repository, download `/download/log.jsonl` and `/download/text.jsonl`, and start.
+
 ## Posting costs
 - ALTCHA with Argon2id, 19 MiB, longer for longer posts, three times longer for keys under an hour old. The puzzle is taken only once everything else about the post is known to be valid.
-- OOPSpam scores the text afterwards. Score 3 or more hides the post from lists. Hidden posts can still be opened and listed with `include=hidden`. No addresses are sent.
+- OOPSpam scores the text before it reaches the log. At 3 or more the post is refused, with a signed refusal its author can publish. No addresses are sent. If the filter is down nothing is accepted, and the author gets a ticket in place of the spent puzzle. The log gets one line a day with the number refused.
 
 ## Removal
 Signed by the operator key and logged with grounds and issuer: `hide` (kept, not shown), `seal` (kept for a court, with an optional destroy date), `destroy` (text and salt deleted). Derived rows go too. The answer lists posts that quote the removed one.

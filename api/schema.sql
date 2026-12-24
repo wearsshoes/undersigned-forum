@@ -62,3 +62,12 @@ create table if not exists tickets (id text primary key, key text not null, hash
 create table if not exists jobs (id bigserial primary key, kind text not null, post bigint, tries int not null default 0, run_after timestamptz not null default now(), err text);
 create index if not exists jobs_due on jobs (run_after, id);
 create table if not exists meta (k text primary key, v jsonb not null);
+
+-- Posts the spam filter turned away: a count per day, no text. Each finished day goes in the log.
+create table if not exists refusals (day date not null default (now() at time zone 'utc')::date, by text not null, n int not null default 0, log bigint, primary key (day, by));
+
+-- Adjudicators: signed log entries, kept here for speed. A preset is rules as data; nothing about any adjudicator is in the code.
+alter table edges add column if not exists matched boolean;   -- does any sentence of src match any of dst? null until compared
+create table if not exists adjudicators (key text primary key, name text unique not null, founder boolean not null default false, log bigint not null, last bigint not null, preset jsonb, preset_log bigint);
+create table if not exists list_items (owner text not null, list text not null, post bigint not null, log bigint not null, primary key (owner, list, post));
+create index if not exists reacts_counted on reacts (post) where log is not null;

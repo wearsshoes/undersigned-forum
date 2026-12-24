@@ -27,7 +27,7 @@ while len(raw)<n:
     raw+=e
 raw=raw[:n]; leaf=[H(b"\0"+e.encode()) for e in raw]; E=[json.loads(e) for e in raw]
 ok(root(leaf).hex()==cp["root"],"the entries don't produce the signed fingerprint"); ok([e["id"] for e in E]==list(range(n)),"ids have a gap"); ok(all(a["t"]<=b["t"] for a,b in zip(E,E[1:])),"time runs backwards")
-gone={}; posts={}; seen=set()
+gone={}; posts={}; seen=set(); judges={}; last={}
 for e in E:
     k=e["kind"]
     if k=="post": posts[e["id"]]=e["post"]; ok(signed(e["post"]["key"],"post",e["post"],e["sig"]),f"post {e['id']} isn't signed by its author")
@@ -35,6 +35,12 @@ for e in E:
     for i,h in (e["post"].get("at") or {}).items() if k=="post" else [(e["act"]["post"],e["act"]["at"])] if k=="react" else []:
         ok(int(i)<e["id"] and leaf[int(i)].hex()==h,f"entry {e['id']} was signed about a different post {i}")
     if k=="react": ok(signed(e["key"],"react",e["act"],e["sig"]),f"react {e['id']} isn't signed by its author"); ok((e["act"]["post"],e["key"]) not in seen,f"react {e['id']} is a second one from the same key"); seen.add((e["act"]["post"],e["key"]))
+    if k=="genesis": judges={f["key"]:True for f in e.get("founders",[])}; last={x:e["id"] for x in judges}
+    if k=="act":
+        a=e["act"]; me=e["key"]; h=a["head"]
+        ok(me in judges and signed(me,"act",a,e["sig"]),f"act {e['id']} isn't signed by an adjudicator"); ok(last.get(me,0)<=h["id"]<e["id"] and leaf[h["id"]].hex()==h["fp"],f"act {e['id']} was replayed or made for another forum"); last[me]=e["id"]
+        ok(all(leaf[int(i)].hex()==x for i,x in a.get("at",{}).items()),f"act {e['id']} lists a different post")
+        if a["do"]=="add": ok(judges.get(me),f"act {e['id']}: only founders add adjudicators"); judges[a["key"]]=False; last[a["key"]]=e["id"]
     if k=="claim": c=e["claim"]; ok(signed(c["key"],"claim",c,e["sig"]) and hashlib.sha256(f"forum-seal-v1\n{c['key']}\n{c['nonce']}".encode()).hexdigest()==posts[c["post"]].get("seal"),f"claim {e['id']} is false")
     if k=="redact": gone[e["op"]["target"]]=e["id"]
     if k=="restore": gone.pop(e["op"]["target"],None)

@@ -1,16 +1,19 @@
 "use client";
-import Link from "next/link"; import { useEffect, useState } from "react"; import { reader } from "../lib/forum";
-const SORTS = { cited: "Most cited", new: "Newest", random: "At random" } as const;
-export default function Home() {
-  const [sort, setSort] = useState<keyof typeof SORTS>("cited"), [c, setC] = useState<{ id: number; name: string } | null>(null), [posts, setPosts] = useState<any[] | null>(null), [next, setNext] = useState<string>(), [cs, setCs] = useState<any[]>([]), [q, setQ] = useState(""), [near, setNear] = useState<any[] | null>(null), [err, setErr] = useState("");
+import Link from "next/link"; import { useEffect, useState } from "react"; import { reader } from "../lib/forum"; import ViewGate, { Through, useView } from "../lib/View";
+const SORTS = { new: "Newest", cited: "Most cited", random: "At random" } as const;
+export default function Page() { return <ViewGate><Home /></ViewGate>; }
+function Home() {
+  const { view } = useView(), [all, setAll] = useState(false);
+  const [sort, setSort] = useState<keyof typeof SORTS>("new"), [c, setC] = useState<{ id: number; name: string } | null>(null), [posts, setPosts] = useState<any[] | null>(null), [next, setNext] = useState<string>(), [cs, setCs] = useState<any[]>([]), [q, setQ] = useState(""), [near, setNear] = useState<any[] | null>(null), [err, setErr] = useState("");
   const load = (path: string, more = false) => reader.get(path).then((r) => { setPosts((p) => (more && p ? [...p, ...r.posts] : r.posts)); setNext(r.next); }).catch(() => setErr("Can't reach the forum. Reload to try again."));
-  useEffect(() => { setPosts(null); void load(`${c ? `/c/${c.id}` : "/i"}?sort=${sort}&n=20`); }, [sort, c]);
+  useEffect(() => { setPosts(null); void load(`${c ? `/c/${c.id}` : "/i"}?sort=${sort}&n=20${all ? "&view=none" : ""}`); }, [sort, c, all, view]);
   useEffect(() => { reader.get("/c").then((r) => setCs(r.concepts)).catch(() => {}); }, []);
   const find = async (e: React.FormEvent) => { e.preventDefault(); if (q.trim().length < 8) return; const r = await reader.get(`/find?q=${encodeURIComponent(q)}&n=10`); setNear(r.near ?? []); };
   return <div className="home"><section>
     <h1>{c ? <>Posts about {c.name}</> : "Where to start"}</h1>{c && <p className="small"><button className="plain" onClick={() => setC(null)}>Show every post</button></p>}
     <div className="tabs" role="group" aria-label="Order">{Object.entries(SORTS).map(([k, v]) => <button key={k} aria-pressed={sort === k} onClick={() => setSort(k as any)}>{v}</button>)}</div>
-    {err && <p className="red">{err}</p>}{posts && !posts.length && <p>Nobody has written about this yet. <Link href="/write">Write the first post</Link></p>}
+    {posts && <Through everything={all} onShow={() => setAll(!all)} />}
+    {err && <p className="red">{err}</p>}{posts && !posts.length && <p>{view !== "none" && !all ? "Nothing here gets through this view." : <>Nobody has written about this yet. <Link href="/write">Write the first post</Link></>}</p>}
     {posts?.map((p) => <Link className="item" prefetch={false} key={p.id} href={`/p/${p.id}`}><span className="start">{p.start}</span><div className="small soft">{p.about?.join(", ")}{p.about?.length ? ". " : ""}{p.replies === 1 ? "1 reply" : `${p.replies} replies`}, cited by {p.cited_by}</div></Link>)}
     {next && <p><button className="btn" onClick={() => load(next, true)}>Show more</button></p>}
   </section><aside className="side">

@@ -1,10 +1,9 @@
-// Runs beside the embedding server: embeds posts, compares them, tags concepts, screens spam, signs checkpoints.
+// Runs beside the embedding server: embeds posts, compares them, tags concepts, signs checkpoints.
 import { split, squash, type Body } from "@forum/core";
 import { cfg, sql } from "./config";
-import { cut, recount, targets } from "./app";
+import { cut } from "./app";
 import { distance, embed } from "./embed";
-import { checkpoint } from "./log";
-import { screen } from "./spam";
+import { append, checkpoint } from "./log";
 
 /** Sentences the author pointed at by number, as a reply or a citation. No guessing needed: [0, sentence, 0]. */
 const declared = async (src: number, dst: number) => (await sql`select s from edges where src=${src} and dst=${dst} and s is not null union select ps from posts where id=${src} and parent=${dst} and ps is not null order by 1`).map((r) => [0, r.s, 0]);
@@ -15,6 +14,9 @@ export function compare(a: { n: number; bits: string }[], b: { n: number; bits: 
   return out.sort((p, q) => p[0]! - q[0]! || p[2]! - q[2]!);
 }
 const bitsOf = async (id: number) => (await sql`select n, bits::text from sents where post=${id} order by n`) as unknown as { n: number; bits: string }[];
+
+/** Naming a sentence isn't matching it: `matched` is only about what the text says. */
+const relate = async (src: number, dst: number, found: number[][]) => sql`update edges set hits=${sql.json([...(await declared(src, dst)), ...found])}, matched=${found.length > 0} where src=${src} and dst=${dst}`;
 
 export async function embedPost(id: number) {
   const [p] = await sql`select p.*, b.body from posts p join bodies b on b.id=p.id and b.state='public' where p.id=${id}`;
@@ -30,8 +32,8 @@ export async function embedPost(id: number) {
   });
   // compare with everything it points at, and anything already embedded that points at it
   const mine = await bitsOf(id);
-  for (const x of await sql`select distinct dst from edges where src=${id} and dst is not null`) { const d = await bitsOf(x.dst); if (d.length) await sql`update edges set hits=${sql.json([...(await declared(id, x.dst)), ...compare(mine, d)])} where src=${id} and dst=${x.dst}`; }
-  for (const x of await sql`select distinct src from edges where dst=${id} and hits is null`) { const s = await bitsOf(x.src); if (s.length) await sql`update edges set hits=${sql.json([...(await declared(x.src, id)), ...compare(s, mine)])} where src=${x.src} and dst=${id}`; }
+  for (const x of await sql`select distinct dst from edges where src=${id} and dst is not null`) { const d = await bitsOf(x.dst); if (d.length) await relate(id, x.dst, compare(mine, d)); }
+  for (const x of await sql`select distinct src from edges where dst=${id} and hits is null`) { const s = await bitsOf(x.src); if (s.length) await relate(x.src, id, compare(s, mine)); }
 }
 /** Add a concept: old sentences never change, they only gain tags, marked late. */
 export async function addConcept(entry: number) {
@@ -45,18 +47,17 @@ export async function addConcept(entry: number) {
     await tx`insert into tags (concept, post, n, d, late) select ${entry}, id, 0, bit_count(bits # ${k.bits}::bit(768)), true from posts where bits is not null and bit_count(bits # ${k.bits}::bit(768)) <= ${k.cut_p} on conflict do nothing`;
   });
 }
-async function spam(id: number) {
-  const [b] = await sql`select body from bodies where id=${id} and state='public'`; if (!b) return;
-  const r = await screen((JSON.parse(b.body) as Body).text); if (!r) return;
-  await sql`update posts set spam=${r.score}, spam_by=${r.by}, state = case when ${r.hide} and state='public' then 'hidden' else state end where id=${id}`;
-  if (r.hide) await recount(sql, await targets(sql, id));
+/** Publish how many posts the filter refused on each finished day, so a sudden jump shows. */
+export async function logRefusals() {
+  for (const r of await sql`select day::text, by, n from refusals where log is null and day < (now() at time zone 'utc')::date order by day`)
+    await sql.begin(async (tx) => { const e = await append(tx, "refusals", { day: r.day, by: r.by, n: r.n }); await tx`update refusals set log=${e.id} where day=${r.day} and by=${r.by}`; });
 }
 export async function step(): Promise<boolean> {
   // Lease a job for five minutes, so a crash just means it runs again.
   const [j] = await sql`update jobs set tries=tries+1, run_after=now() + interval '5 minutes' where id=(select id from jobs where run_after <= now() and tries < 8 order by id for update skip locked limit 1) returning *`;
   if (!j) return false;
   try {
-    await ({ embed: embedPost, spam, concept: addConcept } as Record<string, (n: number) => Promise<void>>)[j.kind]!(j.post);
+    await ({ embed: embedPost, concept: addConcept } as Record<string, (n: number) => Promise<void>>)[j.kind]!(j.post);
     await sql`delete from jobs where id=${j.id}`;
   } catch (e) { console.error(j.kind, j.post, String(e)); await sql`update jobs set err=${String(e).slice(0, 300)}, run_after=now() + ${`${2 ** j.tries} seconds`}::interval where id=${j.id}`; }
   return true;
@@ -70,7 +71,7 @@ if (import.meta.main) {
   for (;;) {
     const busy = await step().catch((e) => (console.error(e), false));
     if (Date.now() - last > cfg.checkpointMs) { last = Date.now(); await checkpoint().catch(console.error); }
-    if (Date.now() - swept > 60_000) { swept = Date.now(); await sweep().catch(console.error); }
+    if (Date.now() - swept > 60_000) { swept = Date.now(); await sweep().catch(console.error); await logRefusals().catch(console.error); }
     if (!busy) await new Promise((r) => setTimeout(r, 250));
   }
 }

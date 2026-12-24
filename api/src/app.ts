@@ -5,6 +5,8 @@ import { b64u, bodyHash, canonical, citeTargets, consistencyProof, hex, inclusio
 import { cfg, logKey, opKey, sql, type Tx } from "./config";
 import { append, LOG, range, VIEWS } from "./log";
 import { embed } from "./embed";
+import { applyAct, choices, flags, viewOf, type View } from "./adjudicate";
+import { screen } from "./spam";
 import * as puzzle from "./puzzle";
 import { GUIDE } from "./guide";
 
@@ -75,7 +77,7 @@ async function serve(p: Post, who: string, opts: { receipt?: boolean } = {}) {
     cites: cites.length ? cites.map((c) => ({ to: /^\d+$/.test(c.to) ? Number(c.to) : c.to, s: c.s ?? undefined, quote: c.quote })) : undefined,
     thread: parts > 1 ? { root: p.thread, part: Number(x.part), of: parts, next: x.next ? Number(x.next) : undefined } : undefined,
     replaces: p.replaces ?? undefined, replaced_by: x.newer ? Number(x.newer) : undefined, conceded_by: x.conceded_by ?? undefined,
-    hidden: p.state === "hidden" || undefined, replies: p.replies, cited_by: p.cited,
+    replies: p.replies, cited_by: p.cited,
     code, react: code ? `/p/${p.id}/replies?r=${code}:REACT[:sentence[:KEY:SIG]]` : undefined,
   };
 }
@@ -156,28 +158,44 @@ const order = (sort: string) => sort === "new" ? sql`p.id desc` : sort === "rand
 /** Random order starts at the seed's place on the 0..1 line. */
 const after = (pg: { sort: string; seed: string }) => pg.sort === "random" ? sql`and p.r >= ${parseInt(pg.seed, 16) / 0x1000000}` : sql``;
 const page = (c: Context) => {
-  const sort = ["new", "random"].includes(c.req.query("sort") ?? "") ? c.req.query("sort")! : "cited", [seed, off] = (c.req.query("next") ?? "").split(".");
-  return { sort, n: int(c.req.query("n"), 5, 50), seed: seed && /^[0-9a-f]{6}$/.test(seed) ? seed : hex(random(3)), off: Math.min(Number(off) || 0, 1e6), hidden: c.req.query("include") === "hidden" };
+  const sort = ["cited", "random"].includes(c.req.query("sort") ?? "") ? c.req.query("sort")! : "new", [seed, off] = (c.req.query("next") ?? "").split(".");
+  return { sort, n: int(c.req.query("n"), 5, 50), seed: seed && /^[0-9a-f]{6}$/.test(seed) ? seed : hex(random(3)), off: Math.min(Number(off) || 0, 1e6) };
 };
-const more = (c: Context, pg: ReturnType<typeof page>, got: number) => { if (got <= pg.n) return undefined; const u = new URL(c.req.url); for (const k of ["r"]) u.searchParams.delete(k); u.searchParams.set("next", `${pg.seed}.${pg.off + pg.n}`); return u.pathname + decodeURIComponent(u.search); };
+const more = (c: Context, seed: string, off: number | null) => { if (off === null) return undefined; const u = new URL(c.req.url); u.searchParams.delete("r"); u.searchParams.set("next", `${seed}.${off}`); return u.pathname + decodeURIComponent(u.search); };
+const without = (c: Context) => { const u = new URL(c.req.url); for (const k of ["r", "next"]) u.searchParams.delete(k); u.searchParams.set("view", "none"); return u.pathname + u.search; };
+
+/**
+ * Walk a list in order, keeping what the chosen preset lets through and counting what it leaves out and why.
+ * Looks at 2,000 posts at most per request, then says where it stopped.
+ */
+async function sift(c: Context, view: View, pg: ReturnType<typeof page>, fetch: (extra: any, limit: number, off: number) => Promise<any>) {
+  const kept: any[] = [], out: Record<string, number> = {}; let off = pg.off, seen = 0, end = false;
+  while (seen < 2000 && !end && kept.length < pg.n) {
+    const size = view.rules.length ? 250 : pg.n + 1, rows = await fetch(flags(view), size, off); end = rows.length < size;
+    for (const r of rows) { if (kept.length === pg.n) { end = false; break; } off++; seen++; const why = view.rules.findIndex((_, i) => r[`f${i}`] !== "ok"); if (why < 0) kept.push(r); else { const k = r[`f${why}`] === "wait" ? "not compared yet" : view.labels[why]!; out[k] = (out[k] ?? 0) + 1; } }
+  }
+  const left = Object.values(out).reduce((x, y) => x + y, 0);
+  return { kept, next: end ? null : off, info: view.name === "none" ? { view: "none" } : { view: view.name, ...(c.req.query("count") === "1" ? { looked_at: seen, left_out: left ? out : 0 } : {}) } };
+}
 
 async function inbound(c: Context, kind: "reply" | "cite") {
   const s = await start(c, c.req.param("id")!); if (s.err) return s.err;
   if (!(await reacted(s.p.id, s.who, s.ok))) return gate(c, s.p, s.note);
   const pg = page(c), hits = ranges(c.req.query("hits"));
-  const rows = await sql`select p.*, e.hits, b.body from posts p join (select src, (array_agg(hits))[1] hits from edges where dst=${s.p.id} and kind=${kind} group by src) e on e.src=p.id left join bodies b on b.id=p.id and b.state='public'
-    where (${pg.hidden} or p.state <> 'hidden') and p.state <> 'redacted' ${hits ? sql`and exists (select 1 from jsonb_array_elements(e.hits) h where (h->>1)::int = any(${hits}))` : sql``}
-    order by ${order(pg.sort)} limit ${pg.n + 1} offset ${pg.off}`;
+  const view = await viewOf(c.req.query("view")); if (!view) return refuse(c, "choose whose view to use, or none", { choices: await choices(c.req.url) });
+  const { kept, next, info } = await sift(c, view, pg, (extra, limit, off) => sql`select p.*, e.hits, b.body ${extra} from posts p join (select src, (array_agg(hits))[1] hits from edges where dst=${s.p.id} and kind=${kind} group by src) e on e.src=p.id left join bodies b on b.id=p.id and b.state='public'
+    where p.state='public' ${hits ? sql`and exists (select 1 from jsonb_array_elements(e.hits) h where (h->>1)::int = any(${hits}))` : sql``}
+    order by ${order(pg.sort)} limit ${limit} offset ${off}`);
   const re = await sql`select react, count(*)::int n from reacts where post=${s.p.id} and log is not null group by react order by 2 desc, 1`;
   const nDst = s.p.ends.length;
-  const items = rows.slice(0, pg.n).map((r) => {
+  const items = kept.map((r) => {
     const base = { id: r.id, replies: r.replies, cited_by: r.cited };
     if (!r.hits || !r.body) return { ...base, hits: null, start: r.body ? trim(cut(JSON.parse(r.body).text, r.ends)[0]!) : undefined, note: "not compared yet" };
     const h: Record<number, number> = {}, points = (r.hits as number[][]).filter((x) => x[0] === 0).map((x) => x[1]); for (const [a, b] of r.hits as number[][]) if (a) h[a] ??= b!;
     const sents = cut(JSON.parse(r.body).text, r.ends), adds = sents.filter((_, i) => !(i + 1 in h)), hit = new Set((r.hits as number[][]).map((x) => x[1]));
     return { ...base, points_at: points.length ? points : undefined, hits: h, skips: Array.from({ length: nDst }, (_, i) => i + 1).filter((i) => !hit.has(i)), adds: adds.slice(0, 2).map((x) => trim(x)), more_adds: Math.max(0, adds.length - 2) || undefined };
   });
-  return c.json({ of: s.p.id, sort: pg.sort, reacts: Object.fromEntries(re.map((r) => [r.react, r.n])), note: s.note, [kind === "reply" ? "replies" : "backlinks"]: items, next: more(c, pg, rows.length) });
+  return c.json({ of: s.p.id, ...info, everything: view.name === "none" ? undefined : without(c), sort: pg.sort, reacts: Object.fromEntries(re.map((r) => [r.react, r.n])), note: s.note, [kind === "reply" ? "replies" : "backlinks"]: items, next: more(c, pg.seed, next) });
 }
 app.get("/p/:id/replies", (c) => inbound(c, "reply"));
 app.get("/p/:id/backlinks", (c) => inbound(c, "cite"));
@@ -209,9 +227,10 @@ app.get("/t/:id", async (c) => {
 /** Ways in. Lists give ids and something to choose by, never whole posts. */
 async function list(c: Context, where: any, head: object = {}) {
   const pg = page(c);
-  const rows = await sql`select p.*, b.body, (select json_agg(c.name order by t.d) from tags t join concepts c on c.id=t.concept where t.post=p.id and t.n=0) about
-    from posts p join bodies b on b.id=p.id and b.state='public' where p.state <> 'redacted' and (${pg.hidden} or p.state <> 'hidden') and ${where} ${after(pg)} order by ${order(pg.sort)} limit ${pg.n + 1} offset ${pg.off}`;
-  return c.json({ ...head, sort: pg.sort, posts: rows.slice(0, pg.n).map((r) => ({ id: r.id, start: trim(JSON.parse(r.body).text, 80), about: r.about?.slice(0, 3) ?? undefined, reply_to: r.parent ?? undefined, parts: undefined, replies: r.replies, cited_by: r.cited })), next: more(c, pg, rows.length) });
+  const view = await viewOf(c.req.query("view")); if (!view) return refuse(c, "choose whose view to use, or none", { choices: await choices(c.req.url) });
+  const { kept, next, info } = await sift(c, view, pg, (extra, limit, off) => sql`select p.*, b.body, (select json_agg(c.name order by t.d) from tags t join concepts c on c.id=t.concept where t.post=p.id and t.n=0) about ${extra}
+    from posts p join bodies b on b.id=p.id and b.state='public' where p.state='public' and ${where} ${after(pg)} order by ${order(pg.sort)} limit ${limit} offset ${off}`);
+  return c.json({ ...head, ...info, everything: view.name === "none" ? undefined : without(c), sort: pg.sort, posts: kept.map((r) => ({ id: r.id, start: trim(JSON.parse(r.body).text, 80), about: r.about?.slice(0, 3) ?? undefined, reply_to: r.parent ?? undefined, replies: r.replies, cited_by: r.cited })), next: more(c, pg.seed, next) });
 }
 app.get("/i", (c) => list(c, c.req.query("roots") === "1" ? sql`p.parent is null and p.id=p.thread` : sql`p.id=p.thread`));
 app.get("/c", async (c) => c.json({ concepts: await sql`select c.id, c.name, c.def, (select count(*)::int from tags t join posts p on p.id=t.post and p.state='public' where t.concept=c.id and t.n=0) posts from concepts c order by 4 desc, 2` }));
@@ -336,7 +355,7 @@ async function accept(tx: Tx, s: Sub, before?: { id: number; key: string; hash: 
     for (const k of [e.key, ""]) await tx`insert into seen (post, viewed, leaf) select ${id}, ${v}, leaf from receipts where leaf=${Buffer.from(unhex(receiptLeaf(code, q.hash, k)))} on conflict do nothing`;
   }
   await tx`insert into keys (key, posts) values (${e.key}, 1) on conflict (key) do update set posts = keys.posts + 1`;
-  await tx`insert into jobs (kind, post) values ('embed', ${id}), ('spam', ${id})`;
+  await tx`insert into jobs (kind, post) values ('embed', ${id})`;
   return { id, t, leaf, key: e.key, hash: e.body, thread: prev?.thread ?? id };
 }
 
@@ -352,6 +371,19 @@ async function publish(c: Context, subs: Sub[], q: any) {
     const [t] = await sql`delete from tickets where id=${String(q.ticket)} and key=${key} and hash=${textHash(key, subs.map((s) => s.body.text).join("\n\n"))} and expires > now() returning 1`;
     if (!t) return reject(c, "that ticket is used, expired, or for different text");
   } else { const bad = await puzzle.spend(q.puzzle, key, total); if (bad) return reject(c, bad); }
+  // Spam never reaches the log. The puzzle stays spent, so testing wordings against the filter isn't free.
+  let scores: Awaited<ReturnType<typeof screen>>[];
+  try { scores = await Promise.all(subs.map((s) => screen(s.body.text))); } catch (e) { // filter down: post nothing unscreened, and give back what was paid
+    console.error("spam filter", String(e)); const ticket = b64u(random(16));
+    await sql`insert into tickets (id, key, hash, expires) values (${ticket}, ${key}, ${textHash(key, subs.map((s) => s.body.text).join("\n\n"))}, now() + interval '1 hour')`;
+    return c.json({ ok: false, why: "the spam filter isn't answering. Try again shortly with this ticket; you won't need another puzzle", ticket }, 503);
+  }
+  const hit = scores.findIndex((x) => x?.spam);
+  if (hit >= 0) {
+    const x = scores[hit]!, refusal = { body: subs[hit]!.post.body, score: Math.round(x.score), by: x.by, t: new Date().toISOString() };
+    await sql`insert into refusals (by, n) values (${x.by}, 1) on conflict (day, by) do update set n = refusals.n + 1`;
+    return c.json({ ok: false, why: "the spam filter refused this. The refusal is signed, so you can publish it and contest it", part: subs.length > 1 ? hit + 1 : undefined, refusal, sig: await sign(logKey, "refusal", refusal), log_key: logKey.pub }, 422);
+  }
   try {
     const done = await sql.begin(async (tx) => {
       await quota(tx); const out: Awaited<ReturnType<typeof accept>>[] = []; for (const s of subs) out.push(await accept(tx, s, out.at(-1))); return out;
@@ -387,6 +419,13 @@ app.get("/log/entries", async (c) => {
   const from = Math.max(0, Number(c.req.query("from")) || 0), n = int(c.req.query("n"), 500, 2000), rows = await sql`select entry from log where id >= ${from} order by id limit ${n}`;
   c.header("cache-control", LOGCACHE); return c.json({ from, entries: rows.map((r) => r.entry) });
 });
+/** Everything, one line each, for mirrors and forks. */
+const stream = (c: Context, page: (from: number) => Promise<{ lines: string[]; next: number }>) => {
+  let from = 0; const enc = new TextEncoder();
+  return c.body(new ReadableStream({ async pull(ctl) { const r = await page(from); if (!r.lines.length) return ctl.close(); from = r.next; ctl.enqueue(enc.encode(r.lines.join("\n") + "\n")); } }), 200, { "content-type": "application/x-ndjson", "cache-control": LOGCACHE });
+};
+app.get("/download/log.jsonl", (c) => stream(c, async (from) => { const r = await sql`select id, entry from log where id >= ${from} order by id limit 5000`; return { lines: r.map((x) => x.entry), next: (r.at(-1)?.id ?? 0) + 1 }; }));
+app.get("/download/text.jsonl", (c) => stream(c, async (from) => { const r = await sql`select id, salt, body from bodies where id >= ${from} and state='public' order by id limit 1000`; return { lines: r.map((x) => JSON.stringify({ id: x.id, salt: b64u(new Uint8Array(x.salt)), body: x.body })), next: (r.at(-1)?.id ?? 0) + 1 }; }));
 app.get("/log/proof", async (c) => {
   const id = Number(c.req.query("id")), size = Number(c.req.query("size")), [m] = await sql`select max(size) n from checkpoints`;
   if (!Number.isInteger(id) || !Number.isInteger(size) || id < 0 || id >= size || size > Number(m!.n)) return refuse(c, "need id < size, with size from a checkpoint");
@@ -411,6 +450,14 @@ app.get("/text", async (c) => {
   return c.json({ from, texts: rows.map((r) => ({ id: r.id, salt: b64u(new Uint8Array(r.salt)), body: r.body })) });
 });
 
+// ---------- adjudicators ----------
+app.get("/a", async (c) => {
+  const [h] = await sql`select id, leaf from log order by id desc limit 1`, as = await sql`select a.name, a.key, a.founder, a.log as since, a.preset as rules, a.preset_log, (select coalesce(json_object_agg(list, n), '{}') from (select list, count(*)::int n from list_items where owner=a.key group by 1) x) lists from adjudicators a order by random()`;
+  return c.json({ adjudicators: as, order: "random", use: "add view=NAME to any list, or view=none", head: h ? { id: h.id, fp: hex(new Uint8Array(h.leaf)) } : null });
+});
+app.get("/a/:name/:list", async (c) => { const { name, list } = c.req.param(); return c.json({ of: name, list, posts: (await sql`select l.post, l.log from list_items l join adjudicators a on a.key=l.owner where lower(a.name)=lower(${name}) and l.list=${list} order by l.log desc, l.post desc limit 5000`).map((r) => ({ post: r.post, by_entry: r.log })) }); });
+app.post("/a", async (c) => { const q = (await c.req.json().catch(() => null)) as any, r = await applyAct(q); return typeof r === "string" ? reject(c, r) : c.json({ ok: true, entry: r.entry }); });
+
 // ---------- the operator ----------
 app.post("/op", async (c) => {
   const q = (await c.req.json().catch(() => null)) as any, op = q?.op;
@@ -425,7 +472,7 @@ app.post("/op", async (c) => {
       else await tx`update bodies set state=${op.action === "seal" ? "sealed" : "hidden"}, destroy_after=${op.destroy_after ?? null} where id=${op.target}`;
       await tx`update posts set state='redacted', redaction=${e.id}, bits=null where id=${op.target}`;
       await tx`delete from sents where post=${op.target}`; await tx`delete from tags where post=${op.target}`;
-      await tx`update edges set quote=null, hits=null where src=${op.target}`; await tx`update edges set hits=null where dst=${op.target}`;
+      await tx`update edges set quote=null, hits=null, matched=null where src=${op.target}`; await tx`update edges set hits=null, matched=null where dst=${op.target}`;
       await recount(tx, await targets(tx, op.target));
       const quoted = await tx`select distinct src from edges where dst=${op.target} and kind='cite' and quote is not null`;
       return c.json({ ok: true, entry: e.id, still_quoted_in: quoted.map((r) => r.src) });

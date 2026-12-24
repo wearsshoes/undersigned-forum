@@ -1,0 +1,7 @@
+// For the two founders and anyone they add.  KEY=path/to/key.json API=url bun tools/adjudicate.ts <command>
+//   show | preset '<rules as JSON>' | ban 12 40 | unban 12 | add NAME KEY
+import { readFileSync } from "node:fs"; import { b64u, unb64u } from "@forum/core"; import { Forum } from "@forum/core/client";
+const jwk = JSON.parse(readFileSync(process.env.KEY!, "utf8")), key = { pub: b64u(unb64u(jwk.x)), priv: await crypto.subtle.importKey("jwk", jwk, { name: "Ed25519" }, false, ["sign"]) };
+const f = new Forum(process.env.API ?? "http://localhost:8800", key), [cmd, ...x] = process.argv.slice(2);
+console.log(JSON.stringify(cmd === "preset" ? await f.adjudicate({ do: "preset", rules: JSON.parse(x[0]!) }) : cmd === "ban" ? await f.adjudicate({ do: "list", list: "banned", add: x.map(Number) }) : cmd === "unban" ? await f.adjudicate({ do: "list", list: "banned", remove: x.map(Number) })
+  : cmd === "add" ? await f.adjudicate({ do: "add", name: x[0]!, key: x[1]! }) : await f.get("/a"), null, 1));

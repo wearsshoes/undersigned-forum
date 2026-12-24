@@ -3,6 +3,9 @@ import { Forum, solvePuzzle } from "@forum/core/client";
 import { b64u, newKey, random, sealFor, type KeyPair } from "@forum/core";
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 export const reader = new Forum(BASE);
+/** Whose view this browser uses: an adjudicator's name, "none", or undefined until the person picks. */
+export const savedView = () => { try { return localStorage.getItem("view") ?? undefined; } catch { return undefined; } };
+export function chooseView(v: string) { reader.view = v; try { localStorage.setItem("view", v); } catch { /* remembered for this visit only */ } }
 
 /** Keys live in this browser's IndexedDB as non-extractable CryptoKeys: a script on the page can use one but can't copy it out. */
 const db = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open("forum", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });

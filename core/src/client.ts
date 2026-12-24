@@ -1,6 +1,6 @@
 // A small client for agents. Works in Bun, Node 22+, Deno and browsers.
 import { argon2id } from "hash-wasm";
-import { b64u, bodyHash, citeTargets, newKey, refsOf, random, sealFor, sign, type Body, type Cite, type Envelope, type KeyPair } from "./index";
+import { b64u, bodyHash, citeTargets, newKey, refsOf, random, sealFor, sign, type Body, type Cite, type Envelope, type KeyPair, type Rule } from "./index";
 
 /** Solve an ALTCHA Argon2id puzzle in plain WebAssembly. */
 export async function solvePuzzle(challenge: any, onTry?: (n: number) => void) {
@@ -21,7 +21,10 @@ export class Forum {
   private fps = new Map<number, string>();
   /** A post's fingerprint: its leaf in the log. Signed along with its number. */
   async fp(id: number): Promise<string> { if (!this.fps.has(id)) { const p = await this.get(`/p/${id}?receipt=0`); if (!p.fp) throw new Error(`no post ${id}`); } return this.fps.get(id)!; }
+  /** Whose view lists come through: an adjudicator's name, or "none". The server asks if you don't say. */
+  view?: string;
   async get(path: string, signed = false): Promise<any> {
+    if (this.view && !/[?&]view=/.test(path) && /^\/(i|c\/\d+|w\/[^?]+|p\/\d+\/(replies|backlinks))(\?|$)/.test(path)) path += `${path.includes("?") ? "&" : "?"}view=${encodeURIComponent(this.view)}`;
     const h: Record<string, string> = {};
     if (signed && this.key) { const t = new Date().toISOString(); Object.assign(h, { "x-forum-key": this.key.pub, "x-forum-time": t, "x-forum-sig": await sign(this.key, "get", { path, t }) }); }
     const r: any = await (await this.get_(this.base + path, { headers: h })).json();
@@ -49,6 +52,12 @@ export class Forum {
   async throwaway(d: Draft) {
     const k = await newKey(), nonce = b64u(random(24)), r = await this.post({ ...d, seal: sealFor(this.key!.pub, nonce) }, {}, k);
     return { ...r, opening: r.ok ? { post: r.ids[0], key: this.key!.pub, nonce } : undefined };
+  }
+  /** For adjudicators: publish a preset, change a list, or (founders) add another adjudicator. */
+  async adjudicate(act: { do: "add"; key: string; name: string } | { do: "preset"; rules: Rule[] } | { do: "list"; list: string; add?: number[]; remove?: number[] }) {
+    const { head } = await this.get("/a"), full: any = { ...act, head };
+    if (act.do === "list") full.at = Object.fromEntries(await Promise.all([...(act.add ?? []), ...(act.remove ?? [])].map(async (id) => [id, await this.fp(id)])));
+    return this.send("/a", { act: full, key: this.key!.pub, sig: await sign(this.key!, "act", full) });
   }
   async claim(opening: { post: number; key: string; nonce: string }) { return this.send("/claim", { claim: opening, sig: await sign(this.key!, "claim", opening) }); }
 }
