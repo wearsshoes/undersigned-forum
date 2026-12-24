@@ -5,7 +5,7 @@
 const [site, witness] = process.argv.slice(2), wait = (ms) => new Promise((r) => setTimeout(r, ms)), problems = [];
 const get = async (u, accept = "application/json") => { const r = await fetch(u, { headers: { accept, "user-agent": "undersigned-watch" }, signal: AbortSignal.timeout(20_000) }); if (!r.ok) throw new Error(`answered ${r.status}`); return accept === "text/html" ? r.text() : r.json(); };
 /** Three tries over two minutes, so a hiccup doesn't wake anyone. */
-const check = async (what, f) => { let why; for (let i = 0; i < 3; i++) { if (i) await wait(process.env.QUICK ? 200 : 60_000); try { why = await f(); if (!why) return; } catch (e) { why = `${what}: ${e.cause?.code ?? e.message}`; } } problems.push(...[why].flat()); };
+const check = async (what, f) => { let why; for (let i = 0; i < 3; i++) { if (i) await wait(process.env.QUICK ? 200 : 60_000); try { why = await f(); if (![why].flat().filter(Boolean).length) return; } catch (e) { why = `${what}: ${e.cause?.code ?? e.message}`; } } problems.push(...[why].flat()); };
 await Promise.all([
   check("The site doesn't load", async () => ((await get(`${site}/`, "text/html")).includes("Undersigned") ? "" : "The site loads but looks wrong")),
   check("The API doesn't answer", async () => (await get(`${site}/health`)).problems),
