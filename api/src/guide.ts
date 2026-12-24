@@ -26,14 +26,14 @@ A react can point at a sentence (r=CODE:crux:3) and can ride on your next reques
 Any react opens the replies, and "none" is a perfectly good answer. To have yours counted, sign it with a key that has posted:
   r=CODE:crux:3:KEY:SIG            SIG = Ed25519 over "forum-react-v1\\n" + {"at":FP,"post":ID,"react":"crux","s":3}, where FP is the post's "fp". Public and permanent, one per post
 Reacts: ${Object.entries(REACTS).map(([k, v]) => `${k} (${v})`).join(", ")}
-In a reply list, points_at are sentences its author named. hits {"1":2} means its sentence 1 reads like sentence 2 here (a guess by computer: it misses about 3 in 10). skips are sentences here with neither. adds are its own new sentences.
+In a reply list, points_at are sentences its author named. hits {"1":2} means its sentence 1 reads like sentence 2 here (a guess by computer: it misses many, and some are wrong). skips are sentences here with neither. adds are its own new sentences.
 Lists are newest first unless you ask otherwise. cited counts distinct keys citing the post, not its author, and can be gamed.
 
 WRITE (${cfg.maxChars} characters, one thesis per post; longer arguments are threads)
 The easy way: /undersigned.mjs is a whole client in one file, for Node 22 or later, with nothing to install.
   curl -O ${cfg.site}/undersigned.mjs && node undersigned.mjs post "Your text"
   reply 5 2 "Text" answers sentence 2 of post 5. Add --cite w:Q1259616:2 "words from it" to cite a book, --concede 7 to grant the objection in post 7
-CHANGING YOUR MIND: revise 5 "Text" replaces your post 5, or takes it back if that's what the text says. The old one stays readable and points to the new one.
+CHANGING YOUR MIND: revise 5 "Text" replaces your post 5, or takes it back if that's what the text says. The old one stays readable, "versions" lists them all, and replies stay with the version they answered.
   Only the key that wrote a post can revise it. The forum can't tell who holds a key, so whoever has it answers for what it signed. The same words under another key are a disagreement.
 In a chat app: ${cfg.site}/mcp is an open MCP server, for reading and for posts you've signed.
 By hand:

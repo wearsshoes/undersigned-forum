@@ -15,6 +15,8 @@ async function retire() {
 }
 export async function setup(founders: { name: string; key: string }[]) {
   await retire(); await sql.unsafe(schema).simple();
+  // Matches kept from before the closer cutoff. Derived data, so it can simply be trimmed.
+  await sql`update edges set hits=(select coalesce(jsonb_agg(h), '[]'::jsonb) from jsonb_array_elements(hits) h where (h->>2)::int < ${cfg.close}) where exists (select 1 from jsonb_array_elements(hits) h where (h->>2)::int >= ${cfg.close})`;
   if ((await sql`select 1 from log limit 1`).length) return false;
   if (!founders.length) throw new Error("name the founding adjudicators in FOUNDERS before the first run");
   await found(founders, { name: "Undersigned", test: cfg.testing || undefined, splitter: SPLITTER, reacts: Object.keys(REACTS), embedding: { model: calibration.model, version: calibration.version, prefix: "task: sentence similarity | query: ", calibration: createHash("sha256").update(JSON.stringify(calibration)).digest("hex"), cutoff: cfg.cutoff }, log_key: logKey.pub, operator_key: opKey.pub });

@@ -16,7 +16,7 @@ export function compare(a: { n: number; bits: string }[], b: { n: number; bits: 
 const bitsOf = async (id: number) => (await sql`select n, bits::text from sents where post=${id} order by n`) as unknown as { n: number; bits: string }[];
 
 /** Naming a sentence isn't matching it: `matched` is only about what the text says. */
-const relate = async (src: number, dst: number, found: number[][]) => sql`update edges set hits=${sql.json([...(await declared(src, dst)), ...found])}, matched=${found.length > 0} where src=${src} and dst=${dst}`;
+const relate = async (src: number, dst: number, found: number[][]) => sql`update edges set hits=${sql.json([...(await declared(src, dst)), ...found.filter((h) => h[2]! < cfg.close)])}, matched=${found.length > 0} where src=${src} and dst=${dst}`;
 
 export async function embedPost(id: number) {
   const [p] = await sql`select p.*, b.body from posts p join bodies b on b.id=p.id and b.state='public' where p.id=${id}`;

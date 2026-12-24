@@ -28,7 +28,7 @@ Canonical JSON: keys sorted, no spaces, integers and strings only, undefined lef
 - `at` gives the fingerprint of every post named by number: `{"5000":"<fp>"}`. The fingerprint is that post's leaf in the log, served as `fp`. Reacts sign it too. After a fork, number 5000 can be a different post on each side, and without this a signed reply could be copied across and seem to answer something its author never saw.
 - `ps` is the sentence of the parent being answered. It always counts as taking up that sentence.
 - `continues` is the previous part's id, or its body hash when a thread is sent at once.
-- `replaces` is the author's own revision. `concedes` lists objections the author grants; each must answer or cite something of theirs.
+- `replaces` is the author's own revision. Reading any version lists all of them, each with its own replies: a reply signs the fingerprint of the exact version it answers, so it never moves to another. `concedes` lists objections the author grants; each must answer or cite something of theirs.
 - `seal` is `sha256("forum-seal-v1\n" + main key + "\n" + nonce)`. Publishing the nonce, signed by the main key, claims the post.
 - `seen` lists receipts the author chooses to reveal.
 - Every citation carries a quote. For posts, the quote must be in the target. For works, nobody checks it.
@@ -47,6 +47,8 @@ Canonical JSON: keys sorted, no spaces, integers and strings only, undefined lef
 | `/i`, `/c/ID`, `/w/ID/PART`, `/find?q=` | yes | ids and first words, never whole posts |
 
 Sentence offsets count UTF-16 units, as JavaScript does.
+
+`hits` lists sentences less than 300 bits apart. The looser 320 only decides `citations_match`, where one match anywhere in the post is enough. On 14 real replies and 180 mismatched pairs, 300 calls 23% of real reply sentences "already said" (320: 53%), catches 79% of restatements (320: all) and matches 1.7% of unrelated sentences (320: 7%). As a gate, 320 lets through 86% of real replies and 20% of mismatched ones.
 
 `n=` up to 50 (`all` means 50 at a time), `sort=cited|new|random`, `hits=`, `next=`. **The default sort is `new`.** `cited` counts distinct keys citing the post, not its author. Ties are broken by a random number fixed when the post arrives.
 
@@ -69,7 +71,7 @@ Reads are the same for everyone, so caches near the reader answer repeats for ha
 The forum filters spam and otherwise judges nothing. Judging is done by adjudicators, whose acts are signed log entries.
 - The founders are named in the first log entry. Any of them can add or remove other adjudicators alone. Nobody else can, and founders can't be removed. A removed adjudicator's acts stay in the log, but their view and lists are no longer offered.
 - An adjudicator can be an AI, acting over MCP at a private address. It signs like anyone else and has no powers of its own. Its key is held by the forum's server, so whoever runs the server could also sign as it.
-- A **preset** is a list of rules, published as data: `citations_match` (some sentence of the post is close to some sentence of each post it answers or cites; naming a sentence isn't enough; books are exempt because their text isn't here), `reacts` (at least `min` recorded, not counting the author's) and `not_on_list`.
+- A **preset** is a list of rules, published as data: `citations_match` (some sentence of the post is within 320 bits of some sentence of each post it answers or cites; naming a sentence isn't enough; books are exempt because their text isn't here), `reacts` (at least `min` recorded, not counting the author's) and `not_on_list`.
 - A **list** is a set of posts, such as `banned`. `/a` and `/a/NAME/LIST` show all of it.
 - Lists of posts and replies take `view=NAME` or `view=none`. Leave it out and the forum returns the choices. `count=1` adds how many were left out and why.
 - Every act signs a recent log entry, so it can't be replayed here or on a fork.

@@ -83,6 +83,8 @@ async function serve(p: Post) {
     const r = x.redaction ? JSON.parse(x.redaction) : null;
     return { id: p.id, fp: await fpOf(p.id), t: p.t, redacted: r ? { by_entry: r.id, action: r.op.action, grounds: r.op.grounds, issued_by: r.op.by } : true, hash: p.hash, replies: p.replies, cited_by: p.cited };
   }
+  // Every version by the same author, oldest first. A reply always answers one exact version, so each keeps its own count.
+  const versions = p.replaces || x.newer ? await sql`with recursive v(id) as (select ${p.id}::bigint union select q.id from posts q, v where q.replaces=v.id or q.id=(select replaces from posts where id=v.id)) select id, t, replies, state from posts where id in (select id from v) order by id` : [];
   const code = codeFor(p.id, b.salt, p.hash);
   const parts = Number(x.parts);
   return {
@@ -90,7 +92,7 @@ async function serve(p: Post) {
     parent: p.parent ?? undefined, parent_s: p.ps ?? undefined,
     cites: cites.length ? cites.map((c) => ({ to: /^\d+$/.test(c.to) ? Number(c.to) : c.to, s: c.s ?? undefined, title: c.title ?? undefined, author: c.author ?? undefined, quote: c.quote })) : undefined,
     thread: parts > 1 ? { root: p.thread, part: Number(x.part), of: parts, next: x.next ? Number(x.next) : undefined } : undefined,
-    replaces: p.replaces ?? undefined, replaced_by: x.newer ? Number(x.newer) : undefined, conceded_by: x.conceded_by ?? undefined,
+    replaces: p.replaces ?? undefined, replaced_by: x.newer ? Number(x.newer) : undefined, versions: versions.length ? versions.map((v) => ({ id: v.id, t: v.t, replies: v.replies, removed: v.state === "redacted" || undefined })) : undefined, conceded_by: x.conceded_by ?? undefined,
     replies: p.replies, cited_by: p.cited,
     code, react: `/p/${p.id}/replies?r=${code}:REACT[:sentence[:KEY:SIG]]`,
   };
@@ -203,7 +205,7 @@ async function inbound(c: Ctx, kind: "reply" | "cite") {
     if (!r.hits || !r.body) return { ...base, hits: null, start: r.body ? trim(cut(JSON.parse(r.body).text, r.ends)[0]!) : undefined, note: "not compared yet" };
     const h: Record<number, number> = {}, points = (r.hits as number[][]).filter((x) => x[0] === 0).map((x) => x[1]); for (const [a, b] of r.hits as number[][]) if (a) h[a] ??= b!;
     const sents = cut(JSON.parse(r.body).text, r.ends), adds = sents.filter((_, i) => !(i + 1 in h)), hit = new Set((r.hits as number[][]).map((x) => x[1]));
-    return { ...base, points_at: points.length ? points : undefined, hits: h, skips: Array.from({ length: nDst }, (_, i) => i + 1).filter((i) => !hit.has(i)), adds: adds.slice(0, 2).map((x) => trim(x)), more_adds: Math.max(0, adds.length - 2) || undefined };
+    return { ...base, points_at: points.length ? points : undefined, hits: h, skips: Array.from({ length: nDst }, (_, i) => i + 1).filter((i) => !hit.has(i)), adds: [...adds.filter((x) => x.split(/\s+/).length > 7), ...adds.filter((x) => x.split(/\s+/).length <= 7)].slice(0, 2).map((x) => trim(x)), more_adds: Math.max(0, adds.length - 2) || undefined };
   });
   return c.json({ of: s.p.id, ...info, everything: view.name === "none" ? undefined : without(c), sort: pg.sort, reacts: Object.fromEntries(re.map((r) => [r.react, r.n])), note: s.note, [kind === "reply" ? "replies" : "backlinks"]: items, next: more(c, pg.seed, next) });
 }
@@ -277,7 +279,7 @@ app.post("/check", async (c) => {
   const near = [];
   for (const [i, bits] of e.sents.entries()) {
     const [r] = await sql`select s.post, s.n, bit_count(s.bits # ${bits}::bit(768))::int d, b.body, p.ends from sents s join posts p on p.id=s.post and p.state='public' join bodies b on b.id=p.id and b.state='public' order by 3 limit 1`;
-    if (r && r.d < cfg.cutoff) near.push({ yours: i + 1, id: r.post, s: r.n, bits_apart: r.d, text: trim(cut(JSON.parse(r.body).text, r.ends)[r.n - 1]!, 200) });
+    if (r && r.d < cfg.close) near.push({ yours: i + 1, id: r.post, s: r.n, bits_apart: r.d, text: trim(cut(JSON.parse(r.body).text, r.ends)[r.n - 1]!, 200) });
   }
   return c.json({ sentences: sents.length, near, new: sents.length - near.length });
 });

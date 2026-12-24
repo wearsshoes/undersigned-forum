@@ -103,6 +103,7 @@ test("a throwaway can be claimed by the key it was sealed to, and nobody else", 
 });
 test("revisions and concessions", async () => {
   const obj = await b.post({ parent: id, text: "Regencies solve the infant problem." }), rev = await a.post({ text: BASE + " Regents help somewhat.", replaces: id, concedes: [obj.ids[0]] }); expect(rev.ok).toBe(true);
+  const third = await a.post({ text: BASE + " Regents help a great deal.", replaces: rev.ids[0] }), want = [id, rev.ids[0], third.ids[0]]; for (const v of want) expect((await b.get(`/p/${v}`)).versions.map((x: any) => x.id)).toEqual(want); expect((await b.get(`/p/${id}`)).versions[2].replies).toBe(0); expect((await b.get(`/p/${obj.ids[0]}`)).versions).toBeUndefined();
   expect((await who.get(`/p/${id}`)).replaced_by).toBe(rev.ids[0]); expect((await who.get(`/p/${obj.ids[0]}`)).conceded_by).toEqual([rev.ids[0]]);
 });
 test("checking first finds the earlier post, and the same work then pays for exactly that text", async () => {
