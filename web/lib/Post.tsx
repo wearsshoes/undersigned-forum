@@ -57,7 +57,7 @@ export default function Post({ s, markup, id, ...pick }: Pick & { s: Record<stri
   const body = useMemo(() => {
     if (markup === "markdown") { let o = 0; return <Marked src={src} ends={parts.map((x) => (o += x.length))} pick={pick} id={id} />; }
     const paras: { n: number; x: string }[][] = [[]]; parts.forEach((x, i) => { paras.at(-1)!.push({ n: i + 1, x }); if (/\n\s*\n\s*$/.test(x)) paras.push([]); });
-    return paras.filter((p) => p.length).map((p, i) => <p key={i} style={{ whiteSpace: "pre-line" }}>{p.map((q) => <Sentence key={q.n} n={q.n} {...pick}>{q.x}</Sentence>)}</p>);
+    return paras.filter((p) => p.length).map((p, i) => <p key={i} style={{ whiteSpace: "pre-line" }}>{p.map((q, j) => <Sentence key={q.n} n={q.n} {...pick}>{j === p.length - 1 ? q.x.trimEnd() : q.x}</Sentence>)}</p>);
   }, [src, markup, pick.on, pick.up, pick.onPick]);
   return <div className="post">{body}</div>;
 }
