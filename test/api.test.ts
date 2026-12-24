@@ -2,11 +2,13 @@ import "./setup";
 import { spamCalls } from "./setup";
 import { expect, test } from "bun:test";
 const { app } = await import("../api/src/app"), { step } = await import("../api/src/worker"), { checkpoint, append } = await import("../api/src/log"), { opKey, sql } = await import("../api/src/config");
-import { Forum, solvePuzzle } from "@forum/core/client";
-import { b64u, bodyHash, hex, leafHash, newKey, random, rootOf, sign, unhex, utf8, verify, verifyConsistency, verifyInclusion } from "@forum/core";
+import { Forum, solve } from "@forum/core/client";
+import { b64u, bodyHash, hex, leafHash, newKey, random, rootOf, sealFor, sign, claimNonce, keyFrom, workSeed, unhex, utf8, verify, verifyConsistency, verifyInclusion } from "@forum/core";
 
 const local = ((u: string, i?: RequestInit) => app.request(u.replace("http://x", ""), i)) as unknown as typeof fetch;
-const agent = async () => { const f = new Forum("http://x", await newKey(), solvePuzzle, local); f.view = "none"; (f as any).fps.set(9999, "0".repeat(64)); return f; }; // 9999 never exists; let the server be the one to say so
+const agent = async () => { const f = new Forum("http://x", await newKey(), solve, local); f.view = "none"; (f as any).fps.set(9999, "0".repeat(64)); return f; }; // 9999 never exists; let the server be the one to say so
+/** Post something as is, doing whatever work is asked. */
+const pay = (k: Forum, x: any) => k.sendWithWork("/p", x, k.key!.pub, x.body.text, x.work);
 const work = async () => { while (await step()); };
 const op = async (o: any) => { const x = { ...o, at: new Date().toISOString() }; return (await local("http://x/op", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: x, sig: await sign(opKey, "op", x) }) })).json() as any; };
 const [a, b, c] = [await agent(), await agent(), await agent()], who = await agent();
@@ -17,7 +19,7 @@ const root = await a.post({ text: BASE }); await work(); const id = root.ids[0];
 const code = async (f = who, p = id) => (await f.get(`/p/${p}`)).code as string;
 
 test("a post reads back as numbered sentences with a code", async () => {
-  const p = await who.get(`/p/${id}`); expect(p.s).toEqual({ 1: "Hereditary monarchy places infants upon thrones. ", 2: "Kings inherit power without inheriting wisdom. ", 3: "Election chooses rulers by judgment." }); expect(p.replies).toBe(0); expect(p.code).toMatch(new RegExp(`^${id}\\.`)); expect(p.react).toBeTruthy(); expect("reacts" in p).toBe(false);
+  const p = await who.get(`/p/${id}`); expect(p.s).toEqual({ 1: "Hereditary monarchy places infants upon thrones. ", 2: "Kings inherit power without inheriting wisdom. ", 3: "Election chooses rulers by judgment." }); expect(p.replies).toBe(0); expect(p.code).toMatch(new RegExp(`^${id}\\.`)); expect((await a.get(`/p/${id}`)).code).toBe(p.code); expect(p.react).toBeTruthy(); expect("reacts" in p).toBe(false);
 });
 test("replies are refused until you react, with a code that is yours, then shown with what they take up", async () => {
   const r = await b.post({ parent: id, text: "Kings inherit power without inheriting wisdom, yet elected rulers flatter crowds. Bees obey queens happily." }); expect(r.ok).toBe(true); await work();
@@ -32,7 +34,7 @@ test("a sentence the author names counts even when the wording is nothing like i
   const r = await c.post({ parent: id, ps: 3, text: "Badgers dislike rainfall." }); await work(); const x = (await who.get(`/p/${id}/replies?r=${await code()}:none&hits=3`)).replies; expect(x.map((y: any) => y.id)).toEqual([r.ids[0]]); expect(x[0].points_at).toEqual([3]); expect(x[0].skips).toEqual([1, 2]);
 });
 test("an unsigned react opens the replies and leaves nothing behind", async () => {
-  const n = async () => (await sql`select count(*)::int n from log`)[0]!.n, before = await n(), k = await code(); await who.get(`/p/${id}?r=${k}:strong`); const r = await who.get(`/p/${id}/replies?r=${k}`); expect(r.replies).toBeTruthy(); expect(r.reacts).toEqual({}); expect(await n()).toBe(before);
+  const n = async () => (await sql`select count(*)::int n from log`)[0]!.n, before = await n(), k = await code(); const r = await who.get(`/p/${id}/replies?r=${k}:strong`); expect((await sql`select count(*)::int n from reacts where log is null`)[0]!.n).toBe(0); expect((await who.get(`/p/${id}/replies?r=${k}`)).ok).toBe(false); expect(r.replies).toBeTruthy(); expect(r.reacts).toEqual({}); expect(await n()).toBe(before);
 });
 test("a react counts only from a key that has posted, once, and its signature is on record", async () => {
   const fresh = await agent(), k = (await fresh.get(`/p/${id}`)).code, x = await fresh.get(`/p/${id}/replies?r=${await fresh.react(k, "agree")}`); expect(x.replies).toBeTruthy(); expect(x.note).toContain("hasn't posted"); expect(x.reacts).toEqual({});
@@ -42,26 +44,46 @@ test("a react counts only from a key that has posted, once, and its signature is
   expect((await c.get(`/p/${id}/replies`, true)).replies).toBeTruthy(); expect((await who.get(`/p/${id}/replies`)).ok).toBe(false); // a signed request needs no code after that
 });
 test("a signed reply or react can't be moved to a fork where that number is another post", async () => {
-  const other = (await c.post({ text: "A different post entirely." })).ids[0], fork = new Forum("http://x", c.key!, solvePuzzle, local); const fp = (await who.get(`/p/${other}`)).fp; (fork as any).fps.set(id, fp); // on the fork, this number is that post
+  const other = (await c.post({ text: "A different post entirely." })).ids[0], fork = new Forum("http://x", c.key!, solve, local); const fp = (await who.get(`/p/${other}`)).fp; (fork as any).fps.set(id, fp); // on the fork, this number is that post
   expect((await fork.post({ parent: id, text: "I disagree." })).why).toContain("fingerprint"); expect((await fork.post({ text: "I cite.", cites: [{ to: id, s: 1, quote: "Hereditary monarchy places" }] })).why).toContain("fingerprint");
   const k = (await who.get(`/p/${id}`)).code; expect((await who.get(`/p/${id}/replies?r=${await fork.react(k, "agree")}`)).ok).toBe(false);
   const p = await c.pack({ parent: id, text: "No fingerprint." }); delete (p.post as any).at; p.sig = await sign(c.key!, "post", p.post); expect((await c.send("/p", p)).why).toContain("fingerprint");
 });
 test("bad posts are refused", async () => {
-  const bad = async (d: any, m?: (x: any) => void) => { const k = await agent(), x: any = { ...(await k.pack(d)), puzzle: await k.puzzle(20) }; m?.(x); return (await k.send("/p", x)).why as string; };
+  const bad = async (d: any, m?: (x: any) => void) => { const k = await agent(), x: any = await k.pack(d); m?.(x); return (await k.send("/p", x)).why as string; };
   expect(await bad({ text: "Hello there." }, (x) => (x.body.text = "Changed."))).toContain("doesn't match"); expect(await bad({ text: "Hello there." }, (x) => (x.sig = x.sig.replace(/^./, (y: string) => (y === "A" ? "B" : "A"))))).toContain("signature");
   expect(await bad({ text: "Reply.", parent: 9999 })).toContain("no post 9999"); expect(await bad({ text: "x".repeat(3001) })).toContain("limit"); expect(await bad({ text: "Citing.", cites: [{ to: id, s: 1, quote: "Kings inherit power" }] })).toContain("isn't in post"); expect(await bad({ text: "Citing.", cites: [{ to: "w:nosuch:1", quote: "Kings inherit power" }] })).toContain("don't list");
   expect(await bad({ text: "abc \u202egnp" })).toContain("control"); expect(await bad({ text: "Mine now.", continues: id })).toContain("your own"); expect(await bad({ text: "Mine now.", replaces: id })).toContain("your own"); expect(await bad({ text: "I yield.", concedes: [id] })).toContain("nothing to concede"); expect(await bad({ text: "Hi there." }, (x) => (x.post.note = "secret"))).toContain("unknown field");
-  expect(await bad({ text: "Hi there." }, (x) => delete x.puzzle)).toContain("puzzle missing");
+  expect(await bad({ text: "Hi there." }, undefined)).toContain("needs some work first");
 });
-test("a puzzle works once, for one key, and not for a longer text", async () => {
-  const k = await agent(), pz = await k.puzzle(2); expect((await k.send("/p", { ...(await k.pack({ text: "One. Two. Three." })), puzzle: pz })).why).toContain("covers 2");
-  expect((await k.send("/p", { ...(await k.pack({ text: "Just one." })), puzzle: pz })).ok).toBe(true); expect((await k.send("/p", { ...(await k.pack({ text: "Again one." })), puzzle: pz })).why).toContain("already used");
-  const z = await agent(); expect((await z.send("/p", { ...(await z.pack({ text: "Just one." })), puzzle: await k.puzzle(2) })).why).toContain("another key");
-  const f = await k.puzzle(2); f.challenge.parameters.cost = 1; f.challenge.parameters.keyPrefix = "0"; expect((await k.send("/p", { ...(await k.pack({ text: "Cheaper." })), puzzle: f })).ok).not.toBe(true);
+test("work pays once, for one key and one text, and only against a recent fingerprint", async () => {
+  const k = await agent(), text = "Just one.", x = await k.pack({ text }), ask = await k.send("/p", x); expect(ask.ok).toBe(false); expect(ask.work.parts).toBe(12); // a new key: 4 x 3
+  const n = await solve(workSeed(k.key!.pub, text, ask.work.root), ask.work, []), w = { root: ask.work.root, n };
+  const z = await agent(); expect((await z.send("/p", { ...(await z.pack({ text })), work: w })).ok).toBe(false); expect((await k.send("/p", { ...(await k.pack({ text: "Just two." })), work: w })).ok).toBe(false);
+  expect((await k.send("/p", { ...x, work: { ...w, n: n.slice(0, 11) } })).why).toContain("needs 12"); expect((await k.send("/p", { ...x, work: { ...w, root: "0".repeat(64) } })).why).toContain("old fingerprint"); expect((await k.send("/p", { ...x, work: { ...w, n: [-1, ...n.slice(1)] } })).ok).toBe(false);
+  expect((await k.send("/p", { ...x, work: w })).ok).toBe(true); expect((await k.send("/p", { ...(await k.pack({ text })), work: w })).why).toContain("already used");
 });
-test("a mistake doesn't cost you your puzzle", async () => {
-  const k = await agent(), pz = await k.puzzle(5); expect((await k.send("/p", { ...(await k.pack({ text: "Reply.", parent: 9999 })), puzzle: pz })).why).toContain("no post"); expect((await k.send("/p", { ...(await k.pack({ text: "Fixed reply.", parent: id })), puzzle: pz })).ok).toBe(true);
+test("a fingerprint stays good for an hour after the next one, and no longer", async () => {
+  await a.post({ text: "Something to sign." }); const old = (await checkpoint())!, k = await agent(), text = "Slow but honest.", w = { root: old.root, n: await solve(workSeed(k.key!.pub, text, old.root), { root: old.root, parts: 12, tries: 2 }, []) }, x = await k.pack({ text });
+  await a.post({ text: "Something else to sign." }); const next = (await checkpoint())!, at = (h: number) => sql`update checkpoints set t = ${new Date(Date.now() - h * 3600_000).toISOString()} where root = ${next.root}`;
+  await at(2); expect((await k.send("/p", { ...x, work: w })).why).toContain("old fingerprint"); await at(0.5); expect((await k.send("/p", { ...x, work: w })).ok).toBe(true); await sql`update checkpoints set t = ${next.t} where root = ${next.root}`;
+});
+test("a busy hour raises the price by adding parts, and parts already solved still count", async () => {
+  const { cfg } = await import("../api/src/config"), was = cfg.work.easyPerHour, k = await agent(), text = "Caught in the rush.", x = await k.pack({ text }), p = (await k.send("/p", x)).work, n = await solve(workSeed(k.key!.pub, text, p.root), p, []);
+  cfg.work.easyPerHour = 5; const more = (await k.send("/p", { ...x, work: { root: p.root, n } })).work; cfg.work.easyPerHour = was; expect(more.root).toBe(p.root); expect(more.parts).toBeGreaterThan(12); expect(more.parts).toBeLessThanOrEqual(96);
+  const m = await solve(workSeed(k.key!.pub, text, p.root), more, n); expect(m.slice(0, 12)).toEqual(n); expect((await k.send("/p", { ...x, work: { root: p.root, n: m } })).ok).toBe(true);
+});
+test("mistakes are caught before any work is asked for", async () => {
+  const k = await agent(); let parts = 0; k.onPart = () => parts++; expect((await k.post({ text: "Reply.", parent: 9999 })).why).toContain("no post"); expect(parts).toBe(0);
+});
+test("reads are the same for everyone and can be cached; anything personal or refused can't", async () => {
+  const h = async (p: string, i?: RequestInit) => (await local("http://x" + p, i)).headers.get("cache-control"), k = await code();
+  for (const p of [`/p/${id}`, `/p/${id}/replies?r=${k}:none&view=none`, "/i?view=none", "/a", "/log"]) expect(await h(p)).toContain("s-maxage"); for (const p of [`/p/${id}/replies?view=none`, "/p/9999", `/p/${id}/replies?r=${await c.react(k, "agree")}&view=none`, "/log/entries"]) expect(await h(p)).toBe("no-store");
+  expect((await who.get(`/p/${id}?receipt=1`, true)).ok).toBe(false); expect((await c.get(`/p/${id}?receipt=1`, true)).receipt).toMatch(new RegExp(`^${id}\\.`)); expect((await c.get(`/p/${id}?receipt=1`)).ok).toBe(false);
+});
+test("one saved secret is enough to find and claim posts made under fresh keys", async () => {
+  const seed = random(32), main = await keyFrom(seed), again = await keyFrom(seed); expect(again.pub).toBe(main.pub); const k = await newKey(), f = new Forum("http://x", main, solve, local), r = await f.post({ text: "Unsigned, for now.", seal: sealFor(main.pub, await claimNonce(seed, k.pub)) }, undefined, k); expect(r.ok).toBe(true);
+  const mine: any[] = []; for (const p of (await f.get("/sealed")).sealed) { const nonce = await claimNonce(seed, p.key); if (sealFor(main.pub, nonce) === p.seal) mine.push({ post: p.id, key: main.pub, nonce }); } expect(mine.map((x) => x.post)).toEqual(r.ids); expect((await f.claim(mine[0])).ok).toBe(true); expect((await who.get(`/p/${r.ids[0]}`)).claimed_by).toBe(main.pub);
 });
 test("citations count once per key and never for the author", async () => {
   const q = { to: id, s: 1, quote: "Hereditary monarchy places infants" };
@@ -83,25 +105,25 @@ test("revisions and concessions", async () => {
   const obj = await b.post({ parent: id, text: "Regencies solve the infant problem." }), rev = await a.post({ text: BASE + " Regents help somewhat.", replaces: id, concedes: [obj.ids[0]] }); expect(rev.ok).toBe(true);
   expect((await who.get(`/p/${id}`)).replaced_by).toBe(rev.ids[0]); expect((await who.get(`/p/${obj.ids[0]}`)).conceded_by).toEqual([rev.ids[0]]);
 });
-test("checking first finds the earlier post, and the ticket pays for exactly that text", async () => {
+test("checking first finds the earlier post, and the same work then pays for exactly that text", async () => {
   const k = await agent(), text = "Kings inherit power without inheriting wisdom."; const r = await k.check(text); expect(r.near[0].id).toBe(id); expect(r.near[0].s).toBe(2);
-  expect((await k.send("/p", { ...(await k.pack({ text: "Something else." })), ticket: r.ticket })).ok).toBe(false); const s = await k.check(text); expect((await k.post({ text }, { ticket: s.ticket })).ok).toBe(true); expect((await k.post({ text }, { ticket: s.ticket })).ok).toBe(false);
+  let parts = 0; k.onPart = () => parts++; expect((await k.send("/p", { ...(await k.pack({ text: "Something else." })), work: r.spent })).ok).toBe(false); expect((await k.post({ text }, r.spent)).ok).toBe(true); expect(parts).toBe(0); expect((await k.send("/check", { key: k.key!.pub, text, work: r.spent })).why).toContain("already used");
 });
 test("spam is refused before the log, with a signed refusal, and no address is sent to the filter", async () => {
-  const k = await agent(), n = async () => (await sql`select count(*)::int n from log`)[0]!.n, before = await n(), pz = await k.puzzle(5), r = await k.send("/p", { ...(await k.pack({ parent: id, text: "Buy cheap thrones today." })), puzzle: pz });
+  const k = await agent(), n = async () => (await sql`select count(*)::int n from log`)[0]!.n, before = await n(), text = "Buy cheap thrones today.", x = await k.pack({ parent: id, text }), r = await pay(k, x);
   expect(r.ok).toBe(false); expect(await n()).toBe(before); expect((await sql`select count(*)::int n from bodies where body like '%cheap thrones%'`)[0]!.n).toBe(0); expect(await verify(r.log_key, "refusal", r.refusal, r.sig)).toBe(true); expect(r.refusal.score).toBe(6);
-  expect((await k.send("/p", { ...(await k.pack({ text: "Honest thrones." })), puzzle: pz })).why).toContain("already used"); expect(Object.keys(spamCalls[0]).sort()).toEqual(["checkForLength", "content", "logIt"]);
+  expect((await k.send("/p", { ...x, work: r.spent })).why).toContain("already used"); expect(Object.keys(spamCalls[0]).sort()).toEqual(["checkForLength", "content", "logIt"]);
   expect((await k.thread([{ text: "A fine start." }, { text: "Buy cheap endings." }])).part).toBe(2); expect(await n()).toBe(before); // all or nothing
   const { logRefusals } = await import("../api/src/worker"); await logRefusals(); expect(await n()).toBe(before); await sql`update refusals set day = day - 1`; await logRefusals(); await logRefusals(); const e = JSON.parse((await sql`select entry from log order by id desc limit 1`)[0]!.entry); expect(e).toMatchObject({ kind: "refusals", n: 2 }); expect(await n()).toBe(before + 1);
 });
-test("when the filter is down nothing gets in, and the puzzle isn't wasted", async () => {
-  const { cfg } = await import("../api/src/config"), url = cfg.oopspam.url, k = await agent(); cfg.oopspam.url = "http://127.0.0.1:1/"; const r = await k.post({ text: "Patience is a virtue." }); cfg.oopspam.url = url; expect(r.ok).toBe(false); expect(r.ticket).toBeTruthy(); expect((await k.post({ text: "Patience is a virtue." }, { ticket: r.ticket })).ok).toBe(true);
+test("when the filter is down nothing gets in, and the work isn't wasted", async () => {
+  const { cfg } = await import("../api/src/config"), url = cfg.oopspam.url, k = await agent(); cfg.oopspam.url = "http://127.0.0.1:1/"; const r = await k.post({ text: "Patience is a virtue." }); cfg.oopspam.url = url; expect(r.ok).toBe(false); expect((await k.send("/p", { ...(await k.pack({ text: "Patience is a virtue." })), work: r.spent })).ok).toBe(true);
 });
 test("the whole record downloads as plain lines", async () => {
   const get = async (p: string) => (await (await local("http://x" + p)).text()).trim().split("\n"), lines = await get("/download/log.jsonl"); expect(lines).toEqual((await sql`select entry from log order by id`).map((x) => x.entry)); const tx = (await get("/download/text.jsonl")).map((x) => JSON.parse(x)); expect(tx.length).toBe((await sql`select count(*)::int n from bodies where state='public'`)[0]!.n);
 });
 test("nobody can write words into the permanent log", async () => {
-  const k = await agent(), send = async (d: any, m: (x: any) => void) => { const x: any = { ...(await k.pack(d)), puzzle: await k.puzzle(9) }; m(x); return k.send("/p", x); };
+  const k = await agent(), send = async (d: any, m: (x: any) => void) => { const x: any = await k.pack(d); m(x); return pay(k, x); };
   expect((await send({ text: "Padded signature." }, (x) => (x.sig = x.sig.slice(0, 40) + " \t \t" + x.sig.slice(40)))).ok).toBe(false);
   const cite = { to: "w:leviathan:call-jane-doe", quote: "the life of man, solitary, poor" }, r = await send({ text: "Chapter label trick.", cites: [cite] }, () => {}); expect(r.ok).toBe(true); expect((await sql`select entry from log where id=${r.ids[0]}`)[0]!.entry).not.toContain("jane");
   expect((await send({ text: "Sentence number trick.", cites: [{ ...cite, s: 5551234567 }] }, () => {})).ok).toBe(false); expect((await send({ text: "Seen trick.", seen: ["call jane doe"] as any }, () => {})).ok).toBe(false);
@@ -110,12 +132,12 @@ test("a new concept tags old posts and marks them late", async () => {
   await op({ type: "concept", name: "infant rule", def: "Hereditary monarchy places infants upon thrones." }); await work(); const t = await sql`select * from tags where late`; expect(t.some((x) => x.post === id && x.n === 1)).toBe(true);
 });
 test("the log: signed receipts, proofs, checkpoints that extend each other, and views that can be proved", async () => {
-  const k1 = (await checkpoint())!; const mine = await code(); const r = await c.post({ text: "One more for the log." }); const k2 = (await checkpoint())!; const { log_key } = await who.get("/log");
+  const mine = (await c.get(`/p/${id}?receipt=1`, true)).receipt; const k1 = (await checkpoint())!; const r = await c.post({ text: "One more for the log." }); const k2 = (await checkpoint())!; const { log_key } = await who.get("/log");
   expect(await verify(log_key, "checkpoint", { size: k2.size, root: k2.root, rsize: k2.rsize, rroot: k2.rroot, t: k2.t }, k2.sig)).toBe(true);
   const rc = r.receipts[0]; expect(await verify(log_key, "receipt", { id: rc.id, t: rc.t, leaf: rc.leaf }, rc.sig)).toBe(true); const pf = await who.get(`/log/proof?id=${rc.id}&size=${k2.size}`); expect(verifyInclusion(unhex(rc.leaf), rc.id, k2.size, pf.proof.map(unhex), k2.root)).toBe(true);
   const cs = await who.get(`/log/consistency?from=${k1.size}&to=${k2.size}`); expect(verifyConsistency(k1.size, k2.size, k1.root, k2.root, cs.proof.map(unhex))).toBe(true);
   const all = (await who.get("/log/entries")).entries as string[]; expect(hex(rootOf(all.map((e) => leafHash(utf8(e)))))).toBe(k2.root); expect(all.filter((e) => JSON.parse(e).kind === "post").join("")).not.toMatch(/throne|infant|wisdom/); // no text in the permanent record
-  const v = await who.get(`/log/view?code=${mine}`); expect(verifyInclusion(leafHash(unhex(v.leaf)), v.idx, v.size, v.proof.map(unhex), k2.rroot)).toBe(true);
+  const v = await who.get(`/log/view?code=${mine}&key=${c.key!.pub}`); expect(verifyInclusion(leafHash(unhex(v.leaf)), v.idx, v.size, v.proof.map(unhex), k2.rroot)).toBe(true);
 });
 test("redaction removes the text everywhere it lived, leaves a visible trace, and doesn't disturb the log", async () => {
   const k = await agent(), r = await k.post({ parent: id, text: "A libellous remark about someone living nearby." }), x = r.ids[0]; const q = await c.post({ text: "Look at this one.", cites: [{ to: x, s: 1, quote: "libellous remark about someone" }] }); await work(); const k1 = (await checkpoint())!;
@@ -149,7 +171,7 @@ test("adjudicators: presets are signed data, each does what it says, and says wh
   await a.get(`/p/${good}?r=${await a.react(await code(a, good), "agree")}`); expect((await see("Ada")).ids).toEqual([good]);
   expect((await f2.adjudicate({ do: "list", list: "banned", add: [good] })).ok).toBe(true); expect(await see("Ben")).toEqual({ ids: [], out: { "doesn't match what it cites": 2, 'on the list "banned"': 1 } }); expect((await see("Ada")).ids).toEqual([good]); expect((await who.get("/a/Ben/banned")).posts[0].post).toBe(good);
   await f2.adjudicate({ do: "list", list: "banned", remove: [good] }); expect((await see("Ben")).ids).toEqual([good]);
-  const bare = new Forum("http://x", undefined, solvePuzzle, local), ask = await bare.get("/i"); expect(ask.ok).toBe(false); expect(ask.choices.map((x: any) => x.view).sort()).toEqual(["Ada", "Ben", "none"]); expect((await bare.get(ask.choices[0].url)).posts).toBeTruthy();
+  const bare = new Forum("http://x", undefined, solve, local), ask = await bare.get("/i"); expect(ask.ok).toBe(false); expect(ask.choices.map((x: any) => x.view).sort()).toEqual(["Ada", "Ben", "none"]); expect((await bare.get(ask.choices[0].url)).posts).toBeTruthy();
   const l = await who.get("/i?view=Ben&n=3"); expect(l.sort).toBe("new"); expect("left_out" in l).toBe(false); expect(l.everything).toContain("view=none"); const seen = new Set<number>(); for (let u = "/i?view=Ben&n=3"; u; ) { const r = await who.get(u); for (const p of r.posts) { expect(seen.has(p.id)).toBe(false); seen.add(p.id); } u = r.next; } expect(seen.has(good)).toBe(true); expect(seen.has(off)).toBe(false);
 });
 test("only founders add adjudicators, either alone, and acts can't be replayed", async () => {
@@ -157,4 +179,9 @@ test("only founders add adjudicators, either alone, and acts can't be replayed",
   expect((await x.adjudicate({ do: "preset", rules: [] })).ok).toBe(false); expect((await f.adjudicate({ do: "add", name: "Dot", key: x.key!.pub })).ok).toBe(true); expect((await x.adjudicate({ do: "preset", rules: [] })).ok).toBe(true); expect((await x.adjudicate({ do: "add", name: "Eve", key: y.key!.pub })).why).toContain("founders");
   const { head } = await f.get("/a"), act = { do: "preset", rules: [], head }, m = { act, key: f.key!.pub, sig: await sign(f.key!, "act", act) }; expect((await f.send("/a", m)).ok).toBe(true); expect((await f.send("/a", m)).why).toContain("head");
   expect((await f.adjudicate({ do: "preset", rules: [{ rule: "vibes" } as any] })).why).toContain("no rule"); expect((await f.adjudicate({ do: "preset", rules: [{ rule: "reacts", min: 1, note: "hi" } as any] })).ok).toBe(false);
+});
+
+test("when the month's allowance runs low search closes first, then everything", async () => {
+  const { cfg } = await import("../api/src/config"), was = cfg.callsPerMonth; for (let i = 0; i < 25; i++) await who.get("/a"); const [u] = await sql`select calls from usage`;
+  cfg.callsPerMonth = Math.round(u!.calls * 1.25); expect((await who.get("/find?q=hereditary monarchy")).why).toContain("search is off"); expect((await who.get(`/p/${id}`)).id).toBe(id); cfg.callsPerMonth = 1; expect((await who.get(`/p/${id}`)).ok).toBe(false); cfg.callsPerMonth = was;
 });

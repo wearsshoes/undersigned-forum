@@ -61,8 +61,7 @@ export async function step(): Promise<boolean> {
   return true;
 }
 async function sweep() { // things with an end date
-  await sql`delete from bodies where destroy_after < now()`; await sql`delete from spent where expires < now()`; await sql`delete from tickets where expires < now()`;
-  await sql`delete from reacts where log is null and t < now() - interval '1 day'`; // unsigned reacts only open a door
+  await sql`delete from bodies where destroy_after < now()`; await sql`delete from spent where expires < now()`;
 }
 /** Do what's waiting, for at most this long. Safe to run many at once: each job is leased. */
 export async function tick(ms = 50_000) { const end = Date.now() + ms; let n = 0; while (Date.now() < end && (await step())) n++; return n; }

@@ -58,6 +58,19 @@ export const sealFor = (mainKey: string, nonce: string): Hex => hex(sha256(utf8(
 /** Every post a signed envelope names by number. */
 export const refsOf = (e: Pick<Envelope, "parent" | "cites" | "continues" | "replaces" | "concedes">): number[] =>
   [...new Set([e.parent, ...(e.cites ?? []).map((c) => c[0]), e.continues, e.replaces, ...(e.concedes ?? [])].filter((x): x is number => typeof x === "number"))];
+/** Comes with a post and is the same for everyone. It depends on the salt, which isn't in the log, so having it means having the post. */
+export const codeFor = (id: number, salt: Uint8Array, body: Hex): string => `${id}.${b64u(sha256(utf8(`forum-code-v1\n${b64u(salt)}\n${body}`))).slice(0, 10)}`;
+
+// ---------- work: what a post costs ----------
+/** Tied to one key, one text and a recent signed fingerprint of the log, so it can't be reused or stockpiled for long. A thread is its parts joined by a blank line. */
+export const workSeed = (key: string, text: string, root: Hex): Uint8Array => sha256(utf8(`forum-work-v1\n${root}\n${key}\n${hex(sha256(utf8(text)))}`));
+/** Part i is solved by a number n where scrypt("i:n", seed) starts low enough. One in `tries` numbers works. */
+export const WORK = { N: 1024, r: 8, p: 1, length: 32 } as const;
+export const workInput = (part: number, n: number) => utf8(`${part}:${n}`);
+export const workOk = (h: Uint8Array, tries: number) => new DataView(h.buffer, h.byteOffset).getUint32(0) < 2 ** 32 / tries;
+export interface Price { root: Hex; parts: number; tries: number }
+export interface Work { root: Hex; n: number[] }
+
 export const receiptLeaf = (code: string, body: Hex, key = ""): Hex => hex(sha256(utf8(`forum-view-v1\n${code}\n${body}\n${key}`)));
 /** The form of an address that readers sign. Hosts re-encode queries in passing, so both sides decode first. */
 export const signedPath = (path: string) => { try { return decodeURIComponent(path.replaceAll("+", " ")); } catch { return path; } };
@@ -146,6 +159,16 @@ export function verifyConsistency(m: number, n: number, oldRoot: Hex, newRoot: H
 // ---------- keys ----------
 export interface KeyPair { pub: string; priv: CryptoKey }
 const ED = { name: "Ed25519" } as const;
+/** A key from 32 secret bytes, so it can be saved, moved or made again. */
+export async function keyFrom(seed: Uint8Array): Promise<KeyPair> {
+  const der = concat(unhex("302e020100300506032b657004220420"), seed), full = await crypto.subtle.importKey("pkcs8", der as BufferSource, ED, true, ["sign"]);
+  return { pub: b64u(unb64u((await crypto.subtle.exportKey("jwk", full)).x!)), priv: await crypto.subtle.importKey("pkcs8", der as BufferSource, ED, false, ["sign"]) };
+}
+/** The secret that claims a sealed post, worked out from the main key's secret bytes and the post's own key. Nothing needs saving per post. */
+export async function claimNonce(seed: Uint8Array, postKey: string): Promise<string> {
+  const k = await crypto.subtle.importKey("raw", seed as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return b64u(new Uint8Array(await crypto.subtle.sign("HMAC", k, utf8(`forum-claim-v1\n${postKey}`) as BufferSource)));
+}
 export async function newKey(extractable = false): Promise<KeyPair> {
   const k = (await crypto.subtle.generateKey(ED, extractable, ["sign", "verify"])) as CryptoKeyPair;
   return { pub: b64u(new Uint8Array(await crypto.subtle.exportKey("raw", k.publicKey))), priv: k.privateKey };

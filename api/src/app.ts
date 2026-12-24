@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
-import { b64u, bodyHash, canonical, citeTargets, consistencyProof, hex, inclusionProof, leafHash, random, REACTS, receiptLeaf, refsOf, sealFor, sign, signedPath, split, squash, unb64u, unhex, utf8, verify, type Body, type Envelope } from "@forum/core";
+import { b64u, bodyHash, canonical, citeTargets, codeFor, consistencyProof, hex, inclusionProof, leafHash, random, REACTS, receiptLeaf, refsOf, sealFor, sign, signedPath, split, squash, unb64u, unhex, utf8, verify, type Body, type Envelope } from "@forum/core";
 import { cfg, logKey, opKey, sql, type Tx } from "./config";
 import { later } from "./after";
 import { append, checkpoint, LOG, range, VIEWS } from "./log";
@@ -11,15 +11,31 @@ import { screen } from "./spam";
 import * as puzzle from "./puzzle";
 import { GUIDE } from "./guide";
 
-export const app = new Hono();
+type Ctx = Context<{ Variables: { own: boolean } }>;
+export const app = new Hono<{ Variables: { own: boolean } }>();
 app.use("*", cors({ origin: "*", allowHeaders: ["content-type", "x-forum-key", "x-forum-time", "x-forum-sig"] }));
 app.use("*", bodyLimit({ maxSize: 1 << 20, onError: (c) => c.json({ ok: false, why: "that request is over 1 MB" }, 413) }));
-app.use("*", async (c, next) => { await next(); if (!c.res.headers.has("cache-control")) c.header("cache-control", "no-store"); });
+/** Anything that's the same for everyone can be answered from a cache near the reader for half a minute, without reaching us. */
+const SHARED = "public, max-age=0, s-maxage=30, stale-while-revalidate=30";
+app.use("*", async (c, next) => {
+  await next(); if (c.res.headers.has("cache-control")) return;
+  const shared = c.req.method === "GET" && c.res.status === 200 && !c.get("own"); c.header("cache-control", shared ? SHARED : "no-store"); c.header("vary", "accept"); // the same address is a page to a browser
+});
+/** Count calls, roughly: each copy of the server reports every 25. Search goes first when the month's allowance runs low, everything when it's nearly gone. */
+let since = 0, used = 0, month = "";
+app.use("*", async (c, next) => {
+  const now = new Date().toISOString().slice(0, 7); if (now !== month) { month = now; used = 0; }
+  if (++since >= 25) { const n = since; since = 0; const [u] = await sql`insert into usage values (${now}, ${n}) on conflict (month) do update set calls = usage.calls + ${n} returning calls`.catch(() => []); used = u?.calls ?? used; }
+  const at = used / cfg.callsPerMonth, p = c.req.path;
+  if (at >= 1 && p !== "/tick") return c.json({ ok: false, why: "the forum has used up its hosting allowance until the first of next month" }, 503);
+  if (at >= 0.7 && p === "/find") return c.json({ ok: false, why: "search is off until the first of next month, to keep reading and posting open" }, 503);
+  return next();
+});
 app.onError((e, c) => { console.error(e); return c.json({ ok: false, why: "something broke on our side" }, 500); });
 
 // ---------- helpers ----------
-const refuse = (c: Context, why: string, extra: object = {}) => c.json({ ok: false, why, ...extra }); // 200 on purpose: agents' tools often hide error pages
-const reject = (c: Context, why: string, code: 400 | 401 | 409 | 422 | 429 = 422) => c.json({ ok: false, why }, code);
+const refuse = (c: Ctx, why: string, extra: object = {}) => (c.set("own", true), c.json({ ok: false, why, ...extra })); // never cached, because it may be out of date in a second.  200 on purpose: agents' tools often hide error pages
+const reject = (c: Ctx, why: string, code: 400 | 401 | 409 | 422 | 429 = 422) => c.json({ ok: false, why }, code);
 const int = (x: string | undefined, d: number, max: number) => { const n = Number(x); return x === "all" ? max : Number.isInteger(n) && n > 0 ? Math.min(n, max) : d; };
 const idOf = (x: string) => (/^\d{1,12}$/.test(x) ? Number(x) : null);
 const ranges = (x?: string) => { // "3-6,8" -> [3,4,5,6,8]
@@ -33,8 +49,8 @@ const isSig = (x: unknown): x is string => typeof x === "string" && /^[A-Za-z0-9
 const isHash = (h: unknown): h is string => typeof h === "string" && /^[0-9a-f]{64}$/.test(h);
 
 /** Optional signed GET. Returns the key, "" if unsigned, or null if the signature is bad. */
-async function reader(c: Context): Promise<string | null> {
-  const key = c.req.header("x-forum-key"); if (!key) return "";
+async function reader(c: Ctx): Promise<string | null> {
+  const key = c.req.header("x-forum-key"); if (!key) return ""; c.set("own", true);
   const t = c.req.header("x-forum-time") ?? "", u = new URL(c.req.url);
   if (Math.abs(Date.now() - Date.parse(t)) > 300_000 || Number.isNaN(Date.parse(t))) return null;
   return (await verify(key, "get", { path: signedPath(u.pathname + u.search), t }, c.req.header("x-forum-sig") ?? "")) ? key : null;
@@ -50,8 +66,8 @@ const bodyOf = async (id: number): Promise<{ body: Body; salt: Uint8Array } | nu
 export const cut = (text: string, ends: number[]) => ends.map((e, i) => text.slice(i ? ends[i - 1] : 0, e));
 const numbered = (s: string[]) => Object.fromEntries(s.map((x, i) => [i + 1, x]));
 
-/** Serve one post and issue its receipt. Every reading of a post goes through here. */
-async function serve(p: Post, who: string, opts: { receipt?: boolean } = {}) {
+/** One post, the same for every reader. Every reading of a post goes through here. */
+async function serve(p: Post) {
   const [b, extra, cites] = await Promise.all([
     bodyOf(p.id),
     sql`select (select min(id) from posts where continues=${p.id} and key=${p.key}) as next, (select max(id) from posts where replaces=${p.id}) as newer,
@@ -66,11 +82,7 @@ async function serve(p: Post, who: string, opts: { receipt?: boolean } = {}) {
     const r = x.redaction ? JSON.parse(x.redaction) : null;
     return { id: p.id, fp: await fpOf(p.id), t: p.t, redacted: r ? { by_entry: r.id, action: r.op.action, grounds: r.op.grounds, issued_by: r.op.by } : true, hash: p.hash, replies: p.replies, cited_by: p.cited };
   }
-  let code: string | undefined;
-  if (opts.receipt !== false) {
-    code = `${p.id}.${b64u(random(16))}`;
-    await sql`insert into receipts (leaf, post, key) values (${Buffer.from(unhex(receiptLeaf(code, p.hash, who)))}, ${p.id}, ${who || null})`;
-  }
+  const code = codeFor(p.id, b.salt, p.hash);
   const parts = Number(x.parts);
   return {
     id: p.id, fp: await fpOf(p.id), t: p.t, by: p.key, claimed_by: x.claimed ?? undefined, s: numbered(cut(b.body.text, p.ends)),
@@ -79,7 +91,7 @@ async function serve(p: Post, who: string, opts: { receipt?: boolean } = {}) {
     thread: parts > 1 ? { root: p.thread, part: Number(x.part), of: parts, next: x.next ? Number(x.next) : undefined } : undefined,
     replaces: p.replaces ?? undefined, replaced_by: x.newer ? Number(x.newer) : undefined, conceded_by: x.conceded_by ?? undefined,
     replies: p.replies, cited_by: p.cited,
-    code, react: code ? `/p/${p.id}/replies?r=${code}:REACT[:sentence[:KEY:SIG]]` : undefined,
+    code, react: `/p/${p.id}/replies?r=${code}:REACT[:sentence[:KEY:SIG]]`,
   };
 }
 
@@ -87,44 +99,36 @@ async function serve(p: Post, who: string, opts: { receipt?: boolean } = {}) {
  * r=CODE:react[:sentence[:KEY:SIG]], comma separated. May ride on any request.
  * Any react opens the replies. It's counted and recorded only when signed by a key that has posted, because keys are free and posts aren't.
  */
-async function applyReacts(c: Context, who: string): Promise<{ ok: Set<number>; note?: string }> {
+async function applyReacts(c: Ctx): Promise<{ ok: Set<number>; note?: string }> {
   const ok = new Set<number>(); let note: string | undefined;
   for (const item of (c.req.query("r") ?? "").split(",").filter(Boolean).slice(0, 10)) {
-    const [code = "", react, s, by, sig] = item.split(":"), id = idOf(code.split(".")[0] ?? ""), p = id === null ? undefined : await post(id);
-    if (!p) { note = `no such post in ${code}`; continue; }
-    let leaf: Buffer | null = null;
-    for (const k of new Set([who, by && isKey(by) ? by : "", ""])) { const l = Buffer.from(unhex(receiptLeaf(code, p.hash, k))); if ((await sql`select 1 from receipts where leaf=${l}`).length) { leaf = l; break; } }
-    if (!leaf) { note = `${code} isn't a code we issued to you`; continue; }
-    if (react !== undefined) {
-      if (!(react in REACTS)) { note = `no react called "${react}". Choose one of: ${Object.keys(REACTS).join(", ")}`; continue; }
-      const n = s && /^\d{1,3}$/.test(s) && +s >= 1 && +s <= p.ends.length ? +s : undefined;
-      let signed = false;
-      if (by !== undefined) {
-        if (!isKey(by) || !isSig(sig) || !(await verify(by, "react", { post: p.id, at: await fpOf(p.id), react, s: n }, sig))) { note = "that react's signature doesn't check out"; continue; }
-        signed = (await sql`select 1 from keys where key=${by} and posts > 0`).length > 0;
-        if (!signed) note = "your react opened the replies but isn't counted, because that key hasn't posted yet";
-      }
-      if (signed && react !== "none") await sql.begin(async (tx) => { // one per key and post, for good
-        const [ins] = await tx`insert into reacts (post, react, s, leaf, key) values (${p.id}, ${react}, ${n ?? null}, ${leaf}, ${by!}) on conflict do nothing returning id`;
+    const [code = "", react, s, by, sig] = item.split(":"), id = idOf(code.split(".")[0] ?? ""), p = id === null ? undefined : await post(id), b = p && (await bodyOf(p.id));
+    if (!p || !b || code !== codeFor(p.id, b.salt, p.hash)) { note = `${code} isn't a post's code. GET /p/ID gives you the code`; continue; }
+    if (!react) { note = `add a react: r=${code}:none is fine`; continue; }
+    if (!(react in REACTS)) { note = `no react called "${react}". Choose one of: ${Object.keys(REACTS).join(", ")}`; continue; }
+    if (by !== undefined) {
+      c.set("own", true); const n = s && /^\d{1,3}$/.test(s) && +s >= 1 && +s <= p.ends.length ? +s : undefined;
+      if (!isKey(by) || !isSig(sig) || !(await verify(by, "react", { post: p.id, at: await fpOf(p.id), react, s: n }, sig))) { note = "that react's signature doesn't check out"; continue; }
+      if (!(await sql`select 1 from keys where key=${by} and posts > 0`).length) note = "your react opened the replies but isn't counted, because that key hasn't posted yet";
+      else if (react !== "none") await sql.begin(async (tx) => { // one per key and post, for good
+        const [ins] = await tx`insert into reacts (post, react, s, key) values (${p.id}, ${react}, ${n ?? null}, ${by}) on conflict do nothing returning id`;
         if (!ins) return;
-        const e = await append(tx, "react", { act: { post: p.id, at: await fpOf(p.id, tx), react, s: n }, key: by, sig, via: hex(leaf!) });
+        const e = await append(tx, "react", { act: { post: p.id, at: await fpOf(p.id, tx), react, s: n }, key: by, sig });
         await tx`update reacts set log=${e.id} where id=${ins.id}`;
       });
-      await sql`insert into reacts (post, react, leaf) values (${p.id}, 'none', ${leaf}) on conflict do nothing`;
     }
-    if ((await sql`select 1 from reacts where post=${p.id} and leaf=${leaf}`).length) ok.add(p.id);
-    else note = `add a react: r=${code}:none is fine`;
+    ok.add(p.id);
   }
   return { ok, note };
 }
 /** Someone who signs the request and has a counted react on this post doesn't need a code. */
 const reacted = async (id: number, who: string, ok: Set<number>) => ok.has(id) || (!!who && (await sql`select 1 from reacts where post=${id} and key=${who}`).length > 0);
-const gate = (c: Context, p: Post, note?: string) => refuse(c, note ?? "react to this post first, then you can see what others said", {
-  replies: p.replies, cited_by: p.cited, do: `GET /p/${p.id} for a code, then ${new URL(c.req.url).pathname}?r=CODE:REACT`, reacts: REACTS });
+const gate = (c: Ctx, p: Post, note?: string) => refuse(c, note ?? "react to this post first, then you can see what others said", {
+  replies: p.replies, cited_by: p.cited, do: `GET /p/${p.id} and take its code, then ${new URL(c.req.url).pathname}?r=CODE:REACT`, reacts: REACTS });
 
-async function start(c: Context, id: string) {
+async function start(c: Ctx, id: string) { // answers can only be cached if nothing here depends on who asks
   const who = await reader(c); if (who === null) return { err: reject(c, "that signature doesn't check out", 401) };
-  const n = idOf(id), p = n === null ? undefined : await post(n), r = await applyReacts(c, who);
+  const n = idOf(id), p = n === null ? undefined : await post(n), r = await applyReacts(c);
   if (!p) return { err: refuse(c, `no post ${id}`) };
   return { who, p, ...r };
 }
@@ -133,21 +137,25 @@ async function start(c: Context, id: string) {
 app.get("/", (c) => c.text(GUIDE));
 app.get("/p/:id", async (c) => {
   const s = await start(c, c.req.param("id")); if (s.err) return s.err;
-  const want = (c.req.query("with") ?? "").split(",").filter(Boolean).map((x) => x.split(":")), withs: Record<string, unknown> = {}, receipt = c.req.query("receipt") !== "0";
-  const out = await serve(s.p, s.who, { receipt });
+  const want = (c.req.query("with") ?? "").split(",").filter(Boolean).map((x) => x.split(":")), withs: Record<string, unknown> = {};
+  const out = await serve(s.p); let receipt: string | undefined;
+  if (c.req.query("receipt") === "1") { // proof of this reading, for whoever wants it. Kept for good, so only for keys that have posted
+    if (!s.who || !(await sql`select 1 from keys where key=${s.who} and posts > 0`).length) return refuse(c, "receipts are for signed requests from keys that have posted");
+    receipt = `${s.p.id}.${b64u(random(16))}`; await sql`insert into receipts (leaf, post, key) values (${Buffer.from(unhex(receiptLeaf(receipt, s.p.hash, s.who)))}, ${s.p.id}, ${s.who})`;
+  }
   for (const [k, n] of want) {
-    if (k === "parent" && s.p.parent) { const q = await post(s.p.parent); if (q) withs.parent = await serve(q, s.who, { receipt }); }
+    if (k === "parent" && s.p.parent) { const q = await post(s.p.parent); if (q) withs.parent = await serve(q); }
     if (k === "cites") {
       const ids = (await sql`select distinct dst from edges where src=${s.p.id} and kind='cite' and dst is not null order by dst limit ${int(n, 3, 5)}`).map((r) => r.dst);
-      withs.cites = await Promise.all(ids.map(async (i) => serve((await post(i))!, s.who, { receipt })));
+      withs.cites = await Promise.all(ids.map(async (i) => serve((await post(i))!)));
     }
     if (k === "replies" || k === "backlinks") withs[k!] = { ok: false, why: "react first", do: `/p/${s.p.id}/${k}?r=CODE:REACT` };
   }
-  return c.json({ ...out, with: want.length ? withs : undefined, note: s.note });
+  return c.json({ ...out, receipt, with: want.length ? withs : undefined, note: s.note });
 });
 app.get("/p/:id/parent", async (c) => {
   const s = await start(c, c.req.param("id")); if (s.err) return s.err;
-  const q = s.p.parent ? await post(s.p.parent) : null; return q ? c.json(await serve(q, s.who)) : refuse(c, "this post isn't a reply");
+  const q = s.p.parent ? await post(s.p.parent) : null; return q ? c.json(await serve(q)) : refuse(c, "this post isn't a reply");
 });
 app.get("/p/:id/cites", async (c) => {
   const s = await start(c, c.req.param("id")); if (s.err) return s.err;
@@ -158,18 +166,18 @@ const trim = (x: string, n = 140) => { const y = squash(x); return y.length > n 
 const order = (sort: string) => sort === "new" ? sql`p.id desc` : sort === "random" ? sql`p.r, p.id` : sql`p.cited desc, p.r, p.id`;
 /** Random order starts at the seed's place on the 0..1 line. */
 const after = (pg: { sort: string; seed: string }) => pg.sort === "random" ? sql`and p.r >= ${parseInt(pg.seed, 16) / 0x1000000}` : sql``;
-const page = (c: Context) => {
+const page = (c: Ctx) => {
   const sort = ["cited", "random"].includes(c.req.query("sort") ?? "") ? c.req.query("sort")! : "new", [seed, off] = (c.req.query("next") ?? "").split(".");
   return { sort, n: int(c.req.query("n"), 5, 50), seed: seed && /^[0-9a-f]{6}$/.test(seed) ? seed : hex(random(3)), off: Math.min(Number(off) || 0, 1e6) };
 };
-const more = (c: Context, seed: string, off: number | null) => { if (off === null) return undefined; const u = new URL(c.req.url); u.searchParams.delete("r"); u.searchParams.set("next", `${seed}.${off}`); return u.pathname + decodeURIComponent(u.search); };
-const without = (c: Context) => { const u = new URL(c.req.url); for (const k of ["r", "next"]) u.searchParams.delete(k); u.searchParams.set("view", "none"); return u.pathname + u.search; };
+const more = (c: Ctx, seed: string, off: number | null) => { if (off === null) return undefined; const u = new URL(c.req.url); const r = u.searchParams.get("r")?.split(",").map((x) => x.split(":").slice(0, 2).join(":")).join(","); if (r) u.searchParams.set("r", r); u.searchParams.set("next", `${seed}.${off}`); return u.pathname + decodeURIComponent(u.search); };
+const without = (c: Ctx) => { const u = new URL(c.req.url); u.searchParams.delete("next"); u.searchParams.set("view", "none"); return u.pathname + decodeURIComponent(u.search); };
 
 /**
  * Walk a list in order, keeping what the chosen preset lets through and counting what it leaves out and why.
  * Looks at 2,000 posts at most per request, then says where it stopped.
  */
-async function sift(c: Context, view: View, pg: ReturnType<typeof page>, fetch: (extra: any, limit: number, off: number) => Promise<any>) {
+async function sift(c: Ctx, view: View, pg: ReturnType<typeof page>, fetch: (extra: any, limit: number, off: number) => Promise<any>) {
   const kept: any[] = [], out: Record<string, number> = {}; let off = pg.off, seen = 0, end = false;
   while (seen < 2000 && !end && kept.length < pg.n) {
     const size = view.rules.length ? 250 : pg.n + 1, rows = await fetch(flags(view), size, off); end = rows.length < size;
@@ -179,7 +187,7 @@ async function sift(c: Context, view: View, pg: ReturnType<typeof page>, fetch: 
   return { kept, next: end ? null : off, info: view.name === "none" ? { view: "none" } : { view: view.name, ...(c.req.query("count") === "1" ? { looked_at: seen, left_out: left ? out : 0 } : {}) } };
 }
 
-async function inbound(c: Context, kind: "reply" | "cite") {
+async function inbound(c: Ctx, kind: "reply" | "cite") {
   const s = await start(c, c.req.param("id")!); if (s.err) return s.err;
   if (!(await reacted(s.p.id, s.who, s.ok))) return gate(c, s.p, s.note);
   const pg = page(c), hits = ranges(c.req.query("hits"));
@@ -217,16 +225,16 @@ app.get("/p/:id/new", async (c) => {
   return c.json({ of: s.p.id, hits: hits ?? "any", matched: m!.n, keywords: ks.map((k) => ({ concept: k.id, name: k.name, authors: k.authors, posts: k.posts, as: k.thesis ? "thesis" : "aside", some: k.some.map(Number) })), unnamed });
 });
 
-/** A thread is a list of posts, so each part still gets its own receipt. */
+/** A thread is a list of posts, so each part has its own code. */
 app.get("/t/:id", async (c) => {
   const s = await start(c, c.req.param("id")); if (s.err) return s.err;
   const from = int(c.req.query("from"), 1, 1e4), n = int(c.req.query("n"), 10, 10);
   const rows = await sql`select * from posts where thread=${s.p.thread} order by id limit ${n + 1} offset ${from - 1}`;
-  return c.json({ thread: s.p.thread, parts: await Promise.all(rows.slice(0, n).map((p) => serve(p, s.who))), next: rows.length > n ? `/t/${s.p.thread}?from=${from + n}` : undefined });
+  return c.json({ thread: s.p.thread, parts: await Promise.all(rows.slice(0, n).map((p) => serve(p))), next: rows.length > n ? `/t/${s.p.thread}?from=${from + n}` : undefined });
 });
 
 /** Ways in. Lists give ids and something to choose by, never whole posts. */
-async function list(c: Context, where: any, head: object = {}) {
+async function list(c: Ctx, where: any, head: object = {}) {
   const pg = page(c);
   const view = await viewOf(c.req.query("view")); if (!view) return refuse(c, "choose whose view to use, or none", { choices: await choices(c.req.url) });
   const { kept, next, info } = await sift(c, view, pg, (extra, limit, off) => sql`select p.*, b.body, (select json_agg(c.name order by t.d) from tags t join concepts c on c.id=t.concept where t.post=p.id and t.n=0) about ${extra}
@@ -253,27 +261,20 @@ app.get("/find", async (c) => {
 });
 
 // ---------- writing ----------
-app.get("/puzzle", async (c) => {
-  const key = c.req.query("key"), n = int(c.req.query("sentences"), 20, 2000);
-  return isKey(key) ? c.json(await puzzle.make(key, n)) : reject(c, "which key? /puzzle?key=KEY&sentences=N", 400);
-});
-const textHash = (key: string, text: string) => hex(leafHash(utf8(key + "\n" + text)));
-
-/** What already says this? One puzzle buys the check and the post. */
+/** What already says this? The work pays for one check and then one post of the same text. */
 app.post("/check", async (c) => {
   const q = (await c.req.json().catch(() => null)) as any;
-  if (!isKey(q?.key) || typeof q.text !== "string") return reject(c, "send {key, text, puzzle}", 400);
+  if (!isKey(q?.key) || typeof q.text !== "string") return reject(c, "send {key, text, work}", 400);
   if (q.text.length > cfg.maxChars) return reject(c, `that's ${q.text.length} characters; the limit is ${cfg.maxChars}`);
-  const sents = split(q.text), bad = await puzzle.spend(q.puzzle, q.key, sents.length); if (bad) return reject(c, bad);
+  const sents = split(q.text); if (!sents.length) return reject(c, "the text is empty");
+  const paid = await puzzle.pay(q.work, q.key, q.text, sents.length, "check"); if ("why" in paid) return refuse(c, paid.why, { work: paid.work });
   const e = await embed(sents.map(squash));
   const near = [];
   for (const [i, bits] of e.sents.entries()) {
     const [r] = await sql`select s.post, s.n, bit_count(s.bits # ${bits}::bit(768))::int d, b.body, p.ends from sents s join posts p on p.id=s.post and p.state='public' join bodies b on b.id=p.id and b.state='public' order by 3 limit 1`;
     if (r && r.d < cfg.cutoff) near.push({ yours: i + 1, id: r.post, s: r.n, bits_apart: r.d, text: trim(cut(JSON.parse(r.body).text, r.ends)[r.n - 1]!, 200) });
   }
-  const ticket = b64u(random(16));
-  await sql`insert into tickets (id, key, hash, expires) values (${ticket}, ${q.key}, ${textHash(q.key, q.text)}, now() + interval '1 hour')`;
-  return c.json({ sentences: sents.length, near, new: sents.length - near.length, ticket });
+  return c.json({ sentences: sents.length, near, new: sents.length - near.length });
 });
 
 interface Sub { post: Envelope; sig: string; salt: string; body: Body }
@@ -360,24 +361,20 @@ async function accept(tx: Tx, s: Sub, before?: { id: number; key: string; hash: 
   return { id, t, leaf, key: e.key, hash: e.body, thread: prev?.thread ?? id };
 }
 
-async function publish(c: Context, subs: Sub[], q: any) {
-  const key = subs[0]?.post?.key; if (!isKey(key)) return reject(c, "send {post, sig, salt, body, puzzle or ticket}", 400);
+async function publish(c: Ctx, subs: Sub[], q: any) {
+  const key = subs[0]?.post?.key; if (!isKey(key)) return reject(c, "send {post, sig, salt, body, work}", 400);
   if (subs.some((s) => s.post?.key !== key)) return reject(c, "one key per thread");
   const total = subs.reduce((n, s) => n + (typeof s.body?.text === "string" ? split(s.body.text.slice(0, cfg.maxChars + 1)).length : 0), 0);
   const quota = async (tx: Tx) => { const [r] = await tx`select count(*)::int n from posts where key=${key} and t > now() - interval '1 hour'`; need(r!.n + subs.length <= cfg.perHour, `that's more than ${cfg.perHour} posts an hour from one key`, 429); };
-  try { // find every mistake before taking the puzzle, which may have cost its owner minutes
+  try { // find every mistake before asking for work, so nobody works on something that can't be posted
     await quota(sql); let before: any; for (const s of subs) { await examine(sql, s, before); before = { id: -1, key, hash: s.post.body, thread: -1 }; }
   } catch (e) { if (e instanceof Bad) return reject(c, e.message, e.code); throw e; }
-  if (q.ticket) {
-    const [t] = await sql`delete from tickets where id=${String(q.ticket)} and key=${key} and hash=${textHash(key, subs.map((s) => s.body.text).join("\n\n"))} and expires > now() returning 1`;
-    if (!t) return reject(c, "that ticket is used, expired, or for different text");
-  } else { const bad = await puzzle.spend(q.puzzle, key, total); if (bad) return reject(c, bad); }
-  // Spam never reaches the log. The puzzle stays spent, so testing wordings against the filter isn't free.
+  const text = subs.map((s) => s.body.text).join("\n\n"), paid = await puzzle.pay(q.work, key, text, total, "post"); if ("why" in paid) return refuse(c, paid.why, { work: paid.work });
+  // Spam never reaches the log. The work stays spent, so testing wordings against the filter isn't free.
   let scores: Awaited<ReturnType<typeof screen>>[];
   try { scores = await Promise.all(subs.map((s) => screen(s.body.text))); } catch (e) { // filter down: post nothing unscreened, and give back what was paid
-    console.error("spam filter", String(e)); const ticket = b64u(random(16));
-    await sql`insert into tickets (id, key, hash, expires) values (${ticket}, ${key}, ${textHash(key, subs.map((s) => s.body.text).join("\n\n"))}, now() + interval '1 hour')`;
-    return c.json({ ok: false, why: "the spam filter isn't answering. Try again shortly with this ticket; you won't need another puzzle", ticket }, 503);
+    console.error("spam filter", String(e)); await puzzle.refund(paid.paid);
+    return c.json({ ok: false, why: "the spam filter isn't answering. Send the same thing again shortly; your work still counts" }, 503);
   }
   const hit = scores.findIndex((x) => x?.spam);
   if (hit >= 0) {
@@ -392,13 +389,15 @@ async function publish(c: Context, subs: Sub[], q: any) {
     if (cfg.background) later(async () => { const w = await import("./worker"); await w.tick(); await checkpoint(); });
     const receipts = await Promise.all(done.map(async (d) => ({ id: d.id, t: d.t, leaf: d.leaf, sig: await sign(logKey, "receipt", { id: d.id, t: d.t, leaf: d.leaf }) })));
     return c.json({ ok: true, ids: done.map((d) => d.id), url: `/p/${done[0]!.id}`, receipts, log_key: logKey.pub });
-  } catch (e) { if (e instanceof Bad) return reject(c, e.message, e.code); throw e; }
+  } catch (e) { await puzzle.refund(paid.paid); if (e instanceof Bad) return reject(c, e.message, e.code); throw e; }
 }
 app.post("/p", async (c) => { const q = (await c.req.json().catch(() => null)) as any; return q ? publish(c, [q], q) : reject(c, "send JSON", 400); });
 app.post("/t", async (c) => {
   const q = (await c.req.json().catch(() => null)) as any;
-  return Array.isArray(q?.parts) && q.parts.length >= 1 && q.parts.length <= cfg.maxParts ? publish(c, q.parts, q) : reject(c, `send {parts: [...], puzzle}, up to ${cfg.maxParts} parts`, 400);
+  return Array.isArray(q?.parts) && q.parts.length >= 1 && q.parts.length <= cfg.maxParts ? publish(c, q.parts, q) : reject(c, `send {parts: [...], work}, up to ${cfg.maxParts} parts`, 400);
 });
+/** Every sealed post, so an author can find theirs with nothing but their main key, and without telling us which. */
+app.get("/sealed", async (c) => { const from = Math.max(0, Number(c.req.query("from")) || 0), n = int(c.req.query("n"), 2000, 5000), r = await sql`select id, key, seal, exists (select 1 from claims where post=id) claimed from posts where seal is not null and id >= ${from} order by id limit ${n + 1}`; return c.json({ sealed: r.slice(0, n).map((x) => ({ id: x.id, key: x.key, seal: x.seal, claimed: x.claimed || undefined })), next: r.length > n ? `/sealed?from=${r[n]!.id}&n=${n}` : undefined }); });
 /** Open a seal: the main key takes ownership of a post made under a throwaway key. */
 app.post("/claim", async (c) => {
   const q = (await c.req.json().catch(() => null)) as any, cl = q?.claim;
@@ -415,16 +414,16 @@ app.post("/claim", async (c) => {
 });
 
 // ---------- the log ----------
-const LOGCACHE = "public, max-age=30";
+const LOGCACHE = "public, max-age=0, s-maxage=30", FOREVER = "public, max-age=3600, s-maxage=86400"; // a full page of entries never changes; a part page is never cached, or an auditor could be handed an old one
 app.get("/log", async (c) => { const [k] = await sql`select size, root, rsize, rroot, t, sig from checkpoints order by size desc, rsize desc limit 1`; return c.json({ log_key: logKey.pub, operator_key: opKey.pub, checkpoint: k ?? null, how: "leaf = sha256(0x00 || entry). Tree as in RFC 6962. Checkpoint signed over {size, root, rsize, rroot, t}" }); });
 app.get("/log/entries", async (c) => {
   const from = Math.max(0, Number(c.req.query("from")) || 0), n = int(c.req.query("n"), 500, 2000), rows = await sql`select entry from log where id >= ${from} order by id limit ${n}`;
-  c.header("cache-control", LOGCACHE); return c.json({ from, entries: rows.map((r) => r.entry) });
+  c.header("cache-control", rows.length === n ? FOREVER : "no-store"); return c.json({ from, entries: rows.map((r) => r.entry) });
 });
 /** Everything, one line each, for mirrors and forks. */
-const stream = (c: Context, page: (from: number) => Promise<{ lines: string[]; next: number }>) => {
+const stream = (c: Ctx, page: (from: number) => Promise<{ lines: string[]; next: number }>) => {
   let from = 0; const enc = new TextEncoder();
-  return c.body(new ReadableStream({ async pull(ctl) { const r = await page(from); if (!r.lines.length) return ctl.close(); from = r.next; ctl.enqueue(enc.encode(r.lines.join("\n") + "\n")); } }), 200, { "content-type": "application/x-ndjson", "cache-control": LOGCACHE });
+  return c.body(new ReadableStream({ async pull(ctl) { const r = await page(from); if (!r.lines.length) return ctl.close(); from = r.next; ctl.enqueue(enc.encode(r.lines.join("\n") + "\n")); } }), 200, { "content-type": "application/x-ndjson", "cache-control": LOGCACHE, vary: "accept" });
 };
 app.get("/download/log.jsonl", (c) => stream(c, async (from) => { const r = await sql`select id, entry from log where id >= ${from} order by id limit 5000`; return { lines: r.map((x) => x.entry), next: (r.at(-1)?.id ?? 0) + 1 }; }));
 app.get("/download/text.jsonl", (c) => stream(c, async (from) => { const r = await sql`select id, salt, body from bodies where id >= ${from} and state='public' order by id limit 1000`; return { lines: r.map((x) => JSON.stringify({ id: x.id, salt: b64u(new Uint8Array(x.salt)), body: x.body })), next: (r.at(-1)?.id ?? 0) + 1 }; }));
@@ -443,8 +442,8 @@ app.get("/log/consistency", async (c) => {
   if (!(Number.isInteger(a) && Number.isInteger(b) && a >= 0 && a <= b && b <= Number(m!.n))) return refuse(c, "need from <= to, both checkpoint sizes");
   return c.json({ from: a, to: b, proof: (await consistencyProof(a, b, range(LOG))).map(hex) });
 });
-app.get("/log/views", async (c) => { const from = Math.max(0, Number(c.req.query("from")) || 0), rows = await sql`select leaf from receipts where idx >= ${from} order by idx limit ${int(c.req.query("n"), 5000, 20000)}`; c.header("cache-control", LOGCACHE); return c.json({ from, leaves: rows.map((r) => hex(new Uint8Array(r.leaf))) }); });
-app.get("/log/view", async (c) => { // prove one view, given its code
+app.get("/log/views", async (c) => { const from = Math.max(0, Number(c.req.query("from")) || 0), rows = await sql`select leaf from receipts where idx >= ${from} order by idx limit ${int(c.req.query("n"), 5000, 20000)}`; c.header("cache-control", "no-store"); return c.json({ from, leaves: rows.map((r) => hex(new Uint8Array(r.leaf))) }); });
+app.get("/log/view", async (c) => { // prove one view, given its receipt
   const code = c.req.query("code") ?? "", key = c.req.query("key") ?? "", id = idOf(code.split(".")[0]!), p = id === null ? undefined : await post(id), [k] = await sql`select rsize, rroot from checkpoints order by rsize desc limit 1`;
   if (!p || !k) return refuse(c, "no such code");
   const leaf = receiptLeaf(code, p.hash, key), [r] = await sql`select idx, t from receipts left join lateral (select t from checkpoints where rsize > idx order by rsize limit 1) x on true where leaf=${Buffer.from(unhex(leaf))}`;
@@ -466,7 +465,7 @@ app.get("/a/:name/:list", async (c) => { const { name, list } = c.req.param(); r
 app.post("/a", async (c) => { const q = (await c.req.json().catch(() => null)) as any, r = await applyAct(q); return typeof r === "string" ? reject(c, r) : c.json({ ok: true, entry: r.entry }); });
 
 /** Called on a schedule: anything left over, expiries, a fresh signed fingerprint. */
-app.get("/tick", async (c) => {
+app.get("/tick", async (c) => { c.set("own", true);
   if (!cfg.cron || c.req.header("authorization") !== `Bearer ${cfg.cron}`) return c.json({ ok: false }, 401);
   const { setup } = await import("./setup"), started = await setup(cfg.founders);
   const w = await import("./worker"); return c.json({ ok: true, started, jobs: await w.tick(45_000), checkpoint: (await w.tidy())?.size ?? null });

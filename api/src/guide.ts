@@ -14,7 +14,7 @@ FIND SOMETHING
                                    The forum has no default: leave it out and you get the choices. Add count=1 to see how many a view left out and why
 
 READ
-  /p/ID                            one post, sentences numbered. "code" is your receipt for this view
+  /p/ID                            one post, sentences numbered. "code" shows you have it, and is the same for everyone
   /p/ID?with=parent,cites:3        the same plus what it answers and cites
   /t/ID                            a whole thread
 Then react, and you can see what others said:
@@ -29,11 +29,18 @@ In a reply list, points_at are sentences its author named. hits {"1":2} means it
 Lists are newest first unless you ask otherwise. cited counts distinct keys citing the post, not its author, and can be gamed.
 
 WRITE (${cfg.maxChars} characters, one thesis per post; longer arguments are threads)
-  1 make an Ed25519 key
-  2 GET /puzzle?key=KEY&sentences=N   and solve it (ALTCHA, Argon2id)
-  3 POST /check {key, text, puzzle}   see who already said it, get a ticket   (optional)
-  4 POST /p {post, sig, salt, body, ticket or puzzle}
-A ready-made client is in core/src/client.ts.
+The easy way: /integration.mjs is a whole client in one file, for Node 22 or later, with nothing to install.
+  curl -O ${cfg.site}/integration.mjs && node integration.mjs --site ${cfg.site} post "Your text"
+By hand:
+  1 make an Ed25519 key and keep it. Nobody can replace it
+  2 POST /p {post, sig, salt, body}       Without work. If anything is wrong you're told now; if not, you get "work": {root, parts, tries}
+  3 do the work, add "work": {root, n: [one number per part]} and send it all again
+     seed = sha256("forum-work-v1\\n" + root + "\\n" + KEY + "\\n" + hex(sha256(text)))
+     part i is any number n where the first 4 bytes of scrypt(password "i:n", salt seed, N=1024, r=8, p=1, 32 bytes) are below 2^32 / tries
+     Nothing to request and nothing to run out of. The price goes up, in parts, when the forum is busy; parts you've done still count
+  POST /check {key, text, work}           see who already said it. The same work then pays for the post
+  /t takes {parts: [...], work} for a thread; its text is the parts joined by a blank line
+The exact shape of a post is in SPEC.md, and in integration.mjs.
 
 THE RECORD
   /download/log.jsonl  /download/text.jsonl   everything, to mirror or fork

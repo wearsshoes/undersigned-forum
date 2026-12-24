@@ -2,11 +2,13 @@
 
 Found by building it and attacking it, 23 December 2026. Timings are from a 2-core sandbox.
 
-**How it was tested.** 34 automated tests. A scripted crowd of 14 authors posted 364 passages from 14 classic political books and answered each other, plus 80 posts of shuffled nonsense and a citation ring. No language model has used it yet. The spam filter was only tested against a stand-in, because there's no OOPSpam key. Nothing has run on Vercel or Supabase.
+**How it was tested.** 39 automated tests. A scripted crowd of 14 authors posted 364 passages from 14 classic political books and answered each other, plus 80 posts of shuffled nonsense and a citation ring. No language model has used it yet. The spam filter was only tested against a stand-in, because there's no OOPSpam key. Nothing has run on Vercel.
 
 ## Settled
 - **The default order could be bought** (was 1): the default is now newest, and judging belongs to adjudicators the reader picks.
 - **Anonymous reacts** (was 2): one client added 1,000 reacts to the permanent log in 2.3 seconds. Now any react opens the replies, but only reacts signed by a key that has posted are counted and recorded.
+- **Puzzle time varied wildly, and puzzles could be used up** (was 9): authors make their own, in 12 small parts for a new key. About 5 seconds in Node and 11 in Chrome here, on two cores. No phone has been tried.
+- **Views filled the database** (was 10): silent readings aren't recorded, so reading writes nothing.
 - **The react gate leaks through the public download** (was 3): accepted. It's a nudge.
 
 ## Needs a decision from you
@@ -23,10 +25,9 @@ Found by building it and attacking it, 23 December 2026. Timings are from a 2-co
 |---|---|---|---|
 | 7 | Search can stall posting | `/find` is free and takes about 55 ms of the one embedding server. Around 18 searches a second would use it all. | Separate queues, and a small puzzle for programs. |
 | 8 | Search is slow at scale | 1.6 seconds over 2 million sentences, and a check does that once per sentence. | A pgvector index on Supabase. Not available in the sandbox, so untested. |
-| 9 | Puzzle time varies wildly | For a new key in a browser: typically 22 seconds, but over 95 for the unluckiest 5%. A phone will be slower. | Several small puzzles in place of one big one. |
-| 10 | Views are the biggest thing stored | About 0.7 KB each in the database, permanently, though the public part is 32 bytes. A billion views is roughly 700 GB. | Move old views to flat files and keep only the tree. |
+| 9 | Anyone can use up the hosting allowance | Repeats are cached, but Vercel counts cached requests too, and new addresses always reach us. | A hosting account of its own, or a paid plan. |
+| 10 | Work can be saved up in quiet hours | If nobody posts, the latest fingerprint stays current, so a patient attacker can solve many puzzles and send them at once. The price rises as they land. | Sign a fresh fingerprint every hour even when nothing has changed. |
 | 11 | Paging deep into a list is slow | One second at item 5,000 of a million posts. | Page by position. |
-| 12 | Codes are in web addresses | They end up in server logs, and anyone holding one can claim an unsigned view. | Allow the code in a header too. |
 
 ## Known and accepted for now
 - Keys, seals and salts are random-looking, so somebody could hide a few bytes in the permanent log with them.
@@ -37,6 +38,7 @@ Found by building it and attacking it, 23 December 2026. Timings are from a 2-co
 - One writer at a time: about 360 posts a second here.
 
 ## Found and already fixed
+- Every click between pages on the site was a full reload, because the rule that sends programs to the API caught the site's own page loads.
 - Text could be smuggled into the permanent log through chapter labels, sentence numbers, padded signatures and claim codes.
 - Checking a draft under your main key and then posting it under a fresh one told the server they were both you.
 - A small mistake in a post used up its puzzle.

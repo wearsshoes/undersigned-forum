@@ -10,7 +10,7 @@ const stub = Bun.serve({ port: 0, async fetch(r) {
 } });
 export const spamCalls: any[] = [];
 const url = process.env.TEST_DATABASE_URL ?? "postgres://forum:forum@localhost:5432/forum_test";
-Object.assign(process.env, { DATABASE_URL: url, EMBED_URL: `http://127.0.0.1:${stub.port}/embed`, OOPSPAM_URL: `http://127.0.0.1:${stub.port}/spam`, OOPSPAM_KEY: "test", PUZZLE_MEMORY_KIB: "8", PUZZLE_COST: "1", HIT_CUTOFF: "300", KEYS_DIR: (await $`mktemp -d`.text()).trim(), POSTS_PER_HOUR: "12" });
+Object.assign(process.env, { DATABASE_URL: url, EMBED_URL: `http://127.0.0.1:${stub.port}/embed`, OOPSPAM_URL: `http://127.0.0.1:${stub.port}/spam`, OOPSPAM_KEY: "test", WORK_TRIES: "2", HIT_CUTOFF: "300", KEYS_DIR: (await $`mktemp -d`.text()).trim(), POSTS_PER_HOUR: "12" });
 await $`psql ${url} -q -c ${"drop schema public cascade; create schema public"}`.quiet();
 import { schema } from "../api/src/schema";
 await Bun.write("/tmp/forum-schema.sql", schema); await $`psql ${url} -q -f /tmp/forum-schema.sql`.quiet();

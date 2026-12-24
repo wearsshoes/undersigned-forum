@@ -11,15 +11,16 @@ export const cfg = {
   cloudflare: { account: env.CLOUDFLARE_ACCOUNT_ID ?? "", token: env.CLOUDFLARE_API_TOKEN ?? "" },
   background: !!env.VERCEL || env.BACKGROUND === "1", // do a post's background work in the same process
   cron: env.CRON_SECRET ?? "",
-  site: env.SITE_URL ?? "http://localhost:8800",
+  site: env.SITE_URL ?? (env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : undefined) ?? "http://localhost:8800",
   port: Number(env.PORT ?? 8800),
-  puzzle: { memory: Number(env.PUZZLE_MEMORY_KIB ?? 19456), cost: Number(env.PUZZLE_COST ?? 2), newKeyFactor: 3, secret: env.PUZZLE_SECRET ?? "dev-only-secret" },
+  work: { tries: Number(env.WORK_TRIES ?? 300), maxParts: 96, easyPerHour: Number(env.EASY_PER_HOUR ?? 200) }, // about 1 second a part in Node on one thread, 3 in a browser
+  callsPerMonth: Number(env.CALLS_PER_MONTH ?? 900_000), // Vercel's free plan allows a million, and going over pauses the whole account
   oopspam: { key: env.OOPSPAM_KEY ?? "", url: env.OOPSPAM_URL ?? "https://api.oopspam.com/v1/spamdetection", hideAt: 3 },
   maxChars: 3000, maxParts: 25, perHour: Number(env.POSTS_PER_HOUR ?? 30),
   cutoff: Number(env.HIT_CUTOFF ?? 320),
   checkpointMs: Number(env.CHECKPOINT_MS ?? 60_000),
 };
-if (env.NODE_ENV === "production" && env.NEXT_PHASE !== "phase-production-build") for (const k of ["PUZZLE_SECRET", "LOG_KEY", "OPERATOR_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "CRON_SECRET"]) if (!env[k]) throw new Error(`set ${k} before running in production`);
+if (env.NODE_ENV === "production" && env.NEXT_PHASE !== "phase-production-build") for (const k of ["LOG_KEY", "OPERATOR_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "CRON_SECRET"]) if (!env[k]) throw new Error(`set ${k} before running in production`);
 export const sql = postgres(cfg.url, { max: Number(env.DB_POOL ?? (env.VERCEL ? 3 : 10)), prepare: !env.VERCEL, onnotice: () => {}, types: { bigint: { to: 20, from: [20], parse: (x: string) => Number(x), serialize: (x: number) => String(x) } } });
 export type Tx = postgres.TransactionSql | typeof sql;
 

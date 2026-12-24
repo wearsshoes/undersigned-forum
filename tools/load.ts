@@ -1,5 +1,6 @@
-// How fast can one database take posts, with the puzzle already solved?
-import { Forum, solvePuzzle } from "@forum/core/client"; import { newKey } from "@forum/core";
-const base = process.env.API!, N = 300, fs = await Promise.all(Array.from({ length: N }, async () => new Forum(base, await newKey(), solvePuzzle)));
-const ready: any[] = []; for (const [i, f] of fs.entries()) ready.push({ ...(await f.pack({ text: `Load post ${i}. It has a second sentence. And a third one that is somewhat longer than the others.` })), puzzle: await f.puzzle(5) });
+// How fast can one database take posts, with the work already done? Run the server with WORK_TRIES=2 EASY_PER_HOUR=100000
+import { Forum, solve } from "@forum/core/client"; import { newKey } from "@forum/core";
+const base = process.env.API!, N = 300, fs = await Promise.all(Array.from({ length: N }, async () => new Forum(base, await newKey(), solve)));
+import { workSeed } from "@forum/core";
+const ready: any[] = []; for (const [i, f] of fs.entries()) { const text = `Load post ${i}. It has a second sentence. And a third one that is somewhat longer than the others.`, x = await f.pack({ text }), p = (await f.send("/p", x)).work; ready.push({ ...x, work: { root: p.root, n: await solve(workSeed(f.key!.pub, text, p.root), p, []) } }); }
 for (const k of [1, 8, 32]) { const mine = ready.splice(0, 100), lat: number[] = []; const t = performance.now(); let i = 0; await Promise.all(Array.from({ length: k }, async () => { while (i < 100) { const x = mine[i++]; const s = performance.now(); const r = await fs[0]!.send("/p", x); if (!r.ok) console.log(r.why); lat.push(performance.now() - s); } })); lat.sort((a, b) => a - b); console.log(`${k} at a time: ${(100 / ((performance.now() - t) / 1e3)).toFixed(0)} posts/s, median ${lat[50]!.toFixed(0)} ms`); }

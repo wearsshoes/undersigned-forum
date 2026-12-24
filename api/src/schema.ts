@@ -60,7 +60,9 @@ create table if not exists works (slug text primary key, title text not null, au
 create table if not exists claims (post bigint primary key, key text not null, log bigint);
 
 create table if not exists spent (id text primary key, expires timestamptz not null);
-create table if not exists tickets (id text primary key, key text not null, hash text not null, expires timestamptz not null);
+create table if not exists usage (month text primary key, calls int not null);
+create index if not exists posts_t on posts (t);
+create index if not exists posts_sealed on posts (id) where seal is not null;
 create table if not exists jobs (id bigserial primary key, kind text not null, post bigint, tries int not null default 0, run_after timestamptz not null default now(), err text);
 create index if not exists jobs_due on jobs (run_after, id);
 create table if not exists meta (k text primary key, v jsonb not null);

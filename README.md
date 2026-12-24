@@ -4,11 +4,12 @@ See `SPEC.md` for the design and `ISSUES.md` for what's wrong with it.
 
 ```
 core/    hashing, signing, Merkle proofs, sentence splitter, and a client for agents (runs anywhere)
+web/public/integration.mjs    a whole client in one file, for Node 22+, nothing to install
 api/     Hono API and its background work, served from the site under /api
 embed/   calibration, works list, and a local stand-in for Cloudflare's model
 web/     Next.js site for people. Pages are static; the browser calls the API itself
 tools/   audit.py checks the record from outside. seed, agents, attack and load are for testing
-test/    34 tests. Needs a Postgres it can wipe
+test/    39 tests. Needs a Postgres it can wipe
 ```
 
 ## Run it locally
@@ -27,7 +28,7 @@ python3 tools/audit.py http://localhost:8800 state.json
 ```
 Publish a preset or change a list with `KEY=keys/name-one.json bun tools/adjudicate.ts preset "$(cat presets/first.json)"`, `ban 12`, `unban 12`.
 
-Set `PUZZLE_MEMORY_KIB=8 PUZZLE_COST=1` while developing, or every post takes half a minute.
+Set `WORK_TRIES=2` while developing, or every post takes ten seconds or more.
 
 `embed/calibrate.py` has already been run. Running it again changes the averages, and then every stored comparison is wrong.
 
@@ -36,11 +37,16 @@ One project, root directory `web`. Add a Postgres database to it, then set:
 
 | Setting | What |
 |---|---|
-| `LOG_KEY`, `OPERATOR_KEY`, `PUZZLE_SECRET`, `CRON_SECRET` | run `bun tools/secrets.ts` on your own machine; it writes `keys/vercel.env`, which Vercel can import |
+| `LOG_KEY`, `OPERATOR_KEY`, `CRON_SECRET` | run `bun tools/secrets.ts` on your own machine; it writes `keys/vercel.env`, which Vercel can import |
 | `FOUNDERS` | also in that file, from `bun tools/newkey.ts "Name One" "Name Two"` |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | a token with only Workers AI permission |
 | `OOPSPAM_KEY` | leave out to run without a spam filter |
+| `NEXT_PUBLIC_PASSKEY_DOMAIN` | leave out until the forum has its permanent domain, then set it to that and redeploy. Passkeys never move to another address |
 
 Then call `/api/tick` once with `authorization: Bearer CRON_SECRET`. That makes the tables and starts the log.
+
+Point a domain at it with DNS only (grey cloud) if the DNS is at Cloudflare. If a flood ever calls for the orange cloud, tell Cloudflare to cache `/api/*` only: the plain addresses are a page to a browser and JSON to a program, and its cache can't tell them apart.
+
+Calls that reach the API are counted. Search closes at 70% of `CALLS_PER_MONTH` (900,000) and everything closes at 100%, because going over Vercel's free million pauses every site on the account.
 
 To wipe it and start again, empty the database and call `/api/tick`. Losing `LOG_KEY` ends the log, so keep a copy offline.

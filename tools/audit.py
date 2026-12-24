@@ -59,7 +59,6 @@ while len(v)<cp["rsize"]:
     if not x: break
     v+=x
 v=v[:cp["rsize"]]; ok(not cp["rsize"] or root([H(b"\0"+bytes.fromhex(x)) for x in v]).hex()==cp["rroot"],"the views don't produce the signed fingerprint")
-S=set(v); lost=sum(e["kind"]=="react" and e["via"] not in S for e in E); ok(not lost,f"{lost} reacts have no recorded view")
 if keep and os.path.exists(keep):
     o=json.load(open(keep)); ok(o["size"]<=n and root(leaf[:o["size"]]).hex()==o["root"],"HISTORY WAS REWRITTEN since your last audit"); ok(o["log_key"]==L["log_key"],"the log key changed since your last audit")
 if keep and not bad: json.dump(dict(size=n,root=cp["root"],log_key=L["log_key"],sig=cp["sig"],t=cp["t"]),open(keep,"w"))

@@ -1,26 +1,27 @@
-// A small client for agents. Works in Bun, Node 22+, Deno and browsers.
-import { argon2id } from "hash-wasm";
-import { b64u, bodyHash, citeTargets, newKey, refsOf, signedPath, random, sealFor, sign, type Body, type Cite, type Envelope, type KeyPair, type Rule } from "./index";
+// A small client for agents. Works in Bun, Node 22+, Deno and browsers. For one plain file with no install, see web/public/integration.mjs.
+import { scrypt } from "hash-wasm";
+import { b64u, bodyHash, citeTargets, newKey, refsOf, signedPath, random, sealFor, sign, WORK, workInput, workOk, workSeed, type Body, type Cite, type Envelope, type KeyPair, type Price, type Rule, type Work } from "./index";
 
-/** Solve an ALTCHA Argon2id puzzle in plain WebAssembly. */
-export async function solvePuzzle(challenge: any, onTry?: (n: number) => void) {
-  const p = challenge.parameters, un = (h: string) => new Uint8Array(h.match(/../g)!.map((x) => parseInt(x, 16))), nonce = un(p.nonce), salt = un(p.salt), t0 = Date.now();
-  for (let counter = 0; ; counter++) {
-    const c = new Uint8Array(4); new DataView(c.buffer).setUint32(0, counter);
-    const password = new Uint8Array(nonce.length + 4); password.set(nonce); password.set(c, nonce.length);
-    const key = await argon2id({ password, salt, hashLength: p.keyLength ?? 32, iterations: p.cost, memorySize: p.memoryCost, parallelism: p.parallelism ?? 1, outputType: "hex" });
-    if (key.startsWith(p.keyPrefix)) return { challenge, solution: { counter, derivedKey: key, time: Date.now() - t0 } };
-    if (counter % 4 === 3) { onTry?.(counter); await new Promise((r) => setTimeout(r, 0)); }
-  }
-}
+type Hash = (password: Uint8Array, salt: Uint8Array) => Promise<Uint8Array>;
+/** Node's and Bun's own scrypt is about three times faster and runs on several threads. */
+const native = (): Hash | undefined => { const c = (globalThis as any).process?.getBuiltinModule?.("node:crypto"); return c && ((p, s) => new Promise((ok, no) => c.scrypt(p, s, WORK.length, { N: WORK.N, r: WORK.r, p: WORK.p }, (e: any, h: Uint8Array) => (e ? no(e) : ok(new Uint8Array(h)))))); };
+export const hash: Hash = native() ?? ((password, salt) => scrypt({ password, salt, hashLength: WORK.length, costFactor: WORK.N, blockSize: WORK.r, parallelism: WORK.p, outputType: "binary" }));
+export async function solvePart(seed: Uint8Array, part: number, tries: number) { for (let n = 0; ; n++) { if (workOk(await hash(workInput(part, n), seed), tries)) return n; if (n % 25 === 24) await new Promise((r) => setTimeout(r, 0)); } }
+/** `have` holds parts already solved: if the price goes up, only the new parts need doing. */
+export type Solver = (seed: Uint8Array, price: Price, have: number[], onPart?: (done: number, of: number) => void) => Promise<number[]>;
+export const solve: Solver = async (seed, price, have, onPart) => {
+  const n = have.slice(0, price.parts); let next = n.length, done = n.length;
+  await Promise.all(Array.from({ length: 4 }, async () => { while (next < price.parts) { const i = next++; n[i] = await solvePart(seed, i, price.tries); onPart?.(++done, price.parts); } }));
+  return n;
+};
 export interface Draft { text: string; cites?: Cite[]; seen?: string[]; parent?: number; ps?: number; continues?: number | string; replaces?: number; concedes?: number[]; seal?: string }
 
 export class Forum {
-  constructor(public base: string, public key?: KeyPair, private solver: (c: any) => Promise<any> = solvePuzzle, private get_: (url: string, init?: RequestInit) => Promise<Response> = (u, i) => fetch(u, i)) {}
+  constructor(public base: string, public key?: KeyPair, private solver: Solver = solve, private get_: (url: string, init?: RequestInit) => Promise<Response> = (u, i) => fetch(u, i)) {}
   static newKey = newKey;
   private fps = new Map<number, string>();
   /** A post's fingerprint: its leaf in the log. Signed along with its number. */
-  async fp(id: number): Promise<string> { if (!this.fps.has(id)) { const p = await this.get(`/p/${id}?receipt=0`); if (!p.fp) throw new Error(`no post ${id}`); } return this.fps.get(id)!; }
+  async fp(id: number): Promise<string> { if (!this.fps.has(id)) { const p = await this.get(`/p/${id}`); if (!p.fp) throw new Error(`no post ${id}`); } return this.fps.get(id)!; }
   /** Whose view lists come through: an adjudicator's name, or "none". The server asks if you don't say. */
   view?: string;
   async get(path: string, signed = false): Promise<any> {
@@ -32,7 +33,18 @@ export class Forum {
     return r;
   }
   async send(path: string, body: unknown): Promise<any> { return (await this.get_(this.base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json(); }
-  async puzzle(sentences: number, key = this.key!) { return this.solver(await this.get(`/puzzle?key=${key.pub}&sentences=${sentences}`)); }
+  onPart?: (done: number, of: number) => void;
+  /**
+   * Send something that needs work. The first try goes without any: the server checks everything else, then names the price.
+   * So a mistake costs nothing, and the work is done once.
+   */
+  async sendWithWork(path: string, body: object, key: string, text: string, work?: Work): Promise<any> {
+    for (let i = 0; ; i++) {
+      const r = await this.send(path, { ...body, work }); const p = r?.work as Price | undefined;
+      if (!p || i >= 8 || (work?.root === p.root && work.n.length >= p.parts)) return { ...r, spent: work };
+       work = { root: p.root, n: await this.solver(workSeed(key, text, p.root), p, work?.root === p.root ? work.n : [], this.onPart) };
+    }
+  }
   /** `r=` value for a react signed by this key. Counted and recorded for good once the key has posted. */
   async react(code: string, react: string, s?: number) { const post = Number(code.split(".")[0]), at = await this.fp(post); return `${code}:${react}:${s ?? ""}:${this.key!.pub}:${await sign(this.key!, "react", { post, at, react, s })}`; }
   async pack(d: Draft, key = this.key!) {
@@ -42,15 +54,17 @@ export class Forum {
     const refs = refsOf(post); if (refs.length) post.at = Object.fromEntries(await Promise.all(refs.map(async (id) => [id, await this.fp(id)])));
     return { post, sig: await sign(key, "post", post), salt: b64u(salt), body };
   }
-  async post(d: Draft, pay: { ticket?: string } = {}, key = this.key!) { return this.send("/p", { ...(await this.pack(d, key)), ...(pay.ticket ? pay : { puzzle: await this.puzzle(Math.ceil(d.text.length / 20), key) }) }); }
+  /** `work` from an earlier check of the same text under the same key pays for the post too. */
+  async post(d: Draft, work?: Work, key = this.key!) { return this.sendWithWork("/p", await this.pack(d, key), key.pub, d.text, work); }
   async thread(parts: Draft[]) { // each part names the one before by hash, since ids don't exist until the server assigns them
     const packed: any[] = []; for (const d of parts) packed.push(await this.pack({ ...d, continues: packed.at(-1)?.post.body }));
-    return this.send("/t", { parts: packed, puzzle: await this.puzzle(parts.reduce((n, d) => n + Math.ceil(d.text.length / 20), 0)) });
+    return this.sendWithWork("/t", { parts: packed }, this.key!.pub, parts.map((d) => d.text).join("\n\n"));
   }
-  async check(text: string) { return this.send("/check", { key: this.key!.pub, text, puzzle: await this.puzzle(Math.ceil(text.length / 20)) }); }
+  /** Who already said this? Returns `spent`: pass it to post(). */
+  async check(text: string) { return this.sendWithWork("/check", { key: this.key!.pub, text }, this.key!.pub, text); }
   /** Post under a fresh key, sealed to this one. Keep `opening` to claim it later, or throw it away and nobody ever can. */
   async throwaway(d: Draft) {
-    const k = await newKey(), nonce = b64u(random(24)), r = await this.post({ ...d, seal: sealFor(this.key!.pub, nonce) }, {}, k);
+    const k = await newKey(), nonce = b64u(random(24)), r = await this.post({ ...d, seal: sealFor(this.key!.pub, nonce) }, undefined, k);
     return { ...r, opening: r.ok ? { post: r.ids[0], key: this.key!.pub, nonce } : undefined };
   }
   /** For adjudicators: publish a preset, change a list, or (founders) add another adjudicator. */
