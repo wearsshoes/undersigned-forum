@@ -198,6 +198,23 @@ test("a policy can be saved, and loaded by somebody else", async () => {
   expect((await y.adopt({ ...file, rules: [{ rule: "vibes" }] }) as any).why).toContain("no rule"); expect((await y.adopt({ hello: 1 }) as any).why).toContain("isn't a policy"); expect((await who.get("/a/nobody")).ok).toBe(false);
   expect((await a.adopt(file, { go: true }).catch((e) => e.message))).toContain("no adjudicator");
 });
+test("lists can be pinned, allowed, explained, and looked up from either end", async () => {
+  const { found } = await import("../api/src/adjudicate"), [x, y, w] = [await agent(), await agent(), await agent()]; await found([{ name: "Kay", key: x.key!.pub }, { name: "Lou", key: y.key!.pub }], {});
+  const say = async (text: string, o = {}) => (await w.post({ text, ...o })).ids[0] as number, about = await say("This list is for claims about guilds."), p = await say("Guilds outlive kings."), q = await say("Kings outlive guilds."), r = await say("Neither outlives grain.");
+  await x.adjudicate({ do: "list", list: "seminar", add: [p] }); await x.adjudicate({ do: "list", list: "seminar", add: [q] }); expect((await x.adjudicate({ do: "preset", rules: [{ rule: "on_list", list: "seminar", about }] })).ok).toBe(true); expect((await x.pin("seminar", { about })).ok).toBe(true);
+  const i = await who.get("/i?view=Kay&n=50&count=1"); expect(i.posts.map((v: any) => v.id).sort()).toEqual([p, q]); expect(Object.keys(i.left_out)).toEqual(['not on the list "seminar"']); expect(i.pinned).toEqual([{ list: "seminar", read: "/a/Kay/seminar?view=Kay", about }]); expect((await who.get("/talks?view=Kay")).pinned.length).toBe(1); expect((await who.get("/i?view=none")).pinned).toBeUndefined();
+  const l = await who.get(i.pinned[0].read); expect([l.of, l.about, l.total]).toEqual(["Kay", about, 2]); expect(l.posts.map((v: any) => [v.post, v.start, v.left_out])).toEqual([[q, "Kings outlive guilds.", undefined], [p, "Guilds outlive kings.", undefined]]);
+  const one = await who.get("/a/kay/seminar?n=1"); expect(one.posts.map((v: any) => v.post)).toEqual([q]); expect((await who.get(one.next)).posts.map((v: any) => v.post)).toEqual([p]);
+  // a listed post is one exact version
+  const p2 = await say("Guilds outlive kings, mostly.", { replaces: p }), p3 = await say("Guilds outlive most kings.", { replaces: p2 }); expect((await who.get("/a/Kay/seminar")).posts[1]).toMatchObject({ post: p, revised_by: p3 }); expect((await who.get(`/p/${p3}`)).on_lists).toBeUndefined();
+  // somebody else's list, and a pin their own rules would hide
+  await y.adjudicate({ do: "list", list: "banned", add: [q] }); await y.adjudicate({ do: "preset", rules: [{ rule: "not_on_list", list: "banned" }, { rule: "pin", list: "seminar", of: x.key!.pub }] });
+  const pin = (await who.get("/i?view=Lou")).pinned[0]; expect(pin).toEqual({ list: "seminar", from: "Kay", read: "/a/Kay/seminar?view=Lou" }); expect((await who.get(pin.read)).posts[0]).toMatchObject({ post: q, left_out: 'on the list "banned"' });
+  expect((await who.get(`/p/${q}`)).on_lists.map((v: any) => [v.from, v.list, v.about])).toEqual([["Kay", "seminar", about], ["Lou", "banned", undefined]]); expect((await who.get(`/p/${r}`)).on_lists).toBeUndefined();
+  const no = async (rules: any) => (await x.adjudicate({ do: "preset", rules })).why; expect(await no([{ rule: "pin", list: "seminar", about: 999999 }])).toContain("no post 999999"); expect(await no([{ rule: "pin", list: "Not A Name" }])).toContain("list name"); expect(await no([{ rule: "on_list", list: "a", about: "words here" }])).toContain("number of a post"); expect(await no([{ rule: "pin", list: "a", note: "words" }])).toContain("unknown setting");
+  const far = await y.adopt({ ...(await x.policy()), record: "0".repeat(64) }, { go: true }); expect(far.ok).toBe(true); expect((await y.policy()).rules).toEqual([{ rule: "on_list", list: "seminar" }, { rule: "pin", list: "seminar" }]); // the post it points to is only here
+  await x.pin("seminar", { off: true }); expect((await x.policy()).rules).toEqual([{ rule: "on_list", list: "seminar", about }]);
+});
 test("only founders add adjudicators, either alone, and acts can't be replayed", async () => {
   const [f, x, y] = [await agent(), await agent(), await agent()]; const { found } = await import("../api/src/adjudicate"); await found([{ name: "Cy", key: f.key!.pub }], {});
   expect((await x.adjudicate({ do: "preset", rules: [] })).ok).toBe(false); expect((await f.adjudicate({ do: "add", name: "Dot", key: x.key!.pub })).ok).toBe(true); expect((await x.adjudicate({ do: "preset", rules: [] })).ok).toBe(true); expect((await x.adjudicate({ do: "add", name: "Eve", key: y.key!.pub })).why).toContain("founders");

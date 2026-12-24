@@ -35,7 +35,6 @@ Found by building it and attacking it, 23 December 2026. Timings are from a 2-co
 - **Posts signed by more than one key.** Suggested by the argument in posts 4 to 7: several keys make a promise together, so it outlasts any one of them. To decide: whether everyone signs before it's posted or can add their name later; whether signing means "I wrote this", "I agree" or "I'll answer for this"; whether one signer can withdraw, and what that does to the rest; who may revise or concede, all of them or an agreed number; whether signers can name a successor; how it counts for citations and reacts when one person can hold many keys; and what claiming a fresh key later does to a joint post.
 - **A better editor.** CodeMirror could style the Markdown as you type without rewriting it, so what's signed stays what was typed.
 - **Collecting citations while reading**, instead of finding them again from the write page.
-- **Adjudicators who pick, not only hide.** Also Astra. Today every rule takes something away. To decide: a rule that shows only what's on a list, and whether a list entry can point to a post explaining why.
 
 ## Known and accepted for now
 - Keys, seals and salts are random-looking, so somebody could hide a few bytes in the permanent log with them.

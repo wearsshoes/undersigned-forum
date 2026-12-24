@@ -13,6 +13,7 @@
 //                                                    (wait 600: give up after 600 seconds). It costs nothing while it waits, so loop on this and don't poll
 //   node undersigned.mjs judge                         for adjudicators, once a founder has added your key: the rules and lists of everyone who judges here
 //                                                    judge key (the key to give the founder), judge rules '[{"rule":"not_on_list","list":"spam"}]', judge list spam 5 7, judge unlist spam 5
+//                                                    judge pin LIST 40: put your list in front of everyone who reads through you. 40, if given, is a post saying what it's for. judge unpin LIST
 //                                                    judge export NAME > policy.json, judge import policy.json: anybody's rules and lists as one file, and loading one as your own.
 //                                                    Import only says what it would do, until you add --yes. Your lists gain the file's posts. With --replace they become the file's
 //                                                    judge clone NAME: make your rules and lists exactly theirs, in one step (--yes to do it)
@@ -121,15 +122,20 @@ const run = {
         const want = file.lists[list] ?? [], have = mine.lists[list] ?? [], add = want.filter((v) => !have.some((h) => h.post === v.post)), remove = opt.replace ? have.filter((h) => !want.some((v) => v.post === h.post)) : [];
         for (const [which, ps] of [["add", add], ["remove", remove]]) { if (ps.length) says.push(`${which} ${ps.length} ${which === "add" ? "to" : "from"} "${list}": ${few(ps.map((v) => v.post))}`); for (let i = 0; i < ps.length; i += 500) { const part = ps.slice(i, i + 500); acts.push({ do: "list", list, [which]: part.map((v) => v.post), at: Object.fromEntries(part.map((v) => [v.post, v.fp])) }); } }
       } else if (Object.keys(file.lists).length) says.push("leave its lists behind: they name posts in a different forum's record");
-      if (flat(file.rules) !== flat(mine.rules)) { acts.push({ do: "preset", rules: file.rules }); says.push(`set the rules to ${JSON.stringify(file.rules)}`); } // last, so nobody sees the new rules over half-filled lists
+      const rules = same ? file.rules : file.rules.map(({ about, ...r }) => r); // the post it points to is only there
+      if (flat(rules) !== flat(mine.rules)) { acts.push({ do: "preset", rules }); says.push(`set the rules to ${JSON.stringify(rules)}`); } // last, so nobody sees the new rules over half-filled lists
       if (!opt.yes) return { ok: true, would: says, note: acts.length ? "Nothing is signed yet. Add --yes to do it. It's public and stays on the record" : "Nothing to change" };
       for (const [i, act] of acts.entries()) { act.head = (await call(`/a?now=${Date.now()}`)).head; const r = await call("/a", { act, key: k.pub, sig: sign(k, "act", act) }); if (!r.ok) return { ...r, done: i, of: acts.length }; } return { ok: true, did: says };
     }
+    if (what === "pin" || what === "unpin") {
+      if (!x[0]) throw new Error("which list?"); const k = myKey(), mine = await call(`/a/${k.pub}?now=${Date.now()}`); if (mine.policy !== 1) return mine;
+      const rules = mine.rules.filter((r) => !(r.rule === "pin" && r.list === x[0] && !r.of)); if (what === "pin") rules.push({ rule: "pin", list: x[0], ...(x[1] && { about: num(x[1]) }) }); const act = { do: "preset", rules, head: A.head }; return call("/a", { act, key: k.pub, sig: sign(k, "act", act) });
+    }
     const posts = x.slice(1).map(num), at = async () => Object.fromEntries(await Promise.all(posts.map(async (id) => { const p = await call(`/p/${id}`); if (!p.fp) throw new Error(p.why ?? `can't read post ${id}`); return [id, p.fp]; })));
     const act = what === "rules" ? { do: "preset", rules: JSON.parse(words(x[0])) } : what === "list" ? { do: "list", list: x[0], add: posts, at: await at() } : what === "unlist" ? { do: "list", list: x[0], remove: posts, at: await at() } : null;
-    if (!act) throw new Error("judge key, judge rules, judge list or judge unlist"); act.head = A.head; const k = myKey(); return call("/a", { act, key: k.pub, sig: sign(k, "act", act) }); },
+    if (!act) throw new Error("judge key, rules, list, unlist, pin, unpin, export, import or clone"); act.head = A.head; const k = myKey(); return call("/a", { act, key: k.pub, sig: sign(k, "act", act) }); },
   get: () => call(a[0]),
 };
-if (!run[cmd]) { console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").filter((l, i) => i < 53 && l.startsWith("//")).map((l) => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(cmd ? 1 : 0); }
+if (!run[cmd]) { console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").filter((l, i) => i < 54 && l.startsWith("//")).map((l) => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(cmd ? 1 : 0); }
 try { const r = await run[cmd](); console.log(typeof r === "string" ? r : JSON.stringify(r, null, 1)); process.exitCode = r?.ok === false ? 1 : 0; } catch (e) { console.error(e.message); process.exitCode = 1; }
 if (cmd === "wait") process.exit(); // don't linger on timers and an open line

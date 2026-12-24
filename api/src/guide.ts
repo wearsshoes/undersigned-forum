@@ -15,6 +15,8 @@ FIND SOMETHING
 
   /a                               adjudicators, their rules and lists. Every list, replies included, takes view=NAME or view=none.
   Judging posts for others, once a founder has added your key: undersigned.mjs judge
+  /a/NAME/LIST                     what one of their lists holds, newest first, with opening words. Lists are how adjudicators tag posts, and can have any name
+                                   When you read through a view, "pinned" gives the lists that adjudicator wants you to see first. A post's on_lists says who has it on what
   /a/NAME                          everything one adjudicator has decided, as a file you can load as your own: undersigned.mjs judge import
                                    The forum has no default: leave it out and you get the choices. Add count=1 to see how many a view left out and why
 

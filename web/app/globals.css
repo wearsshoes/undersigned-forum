@@ -27,6 +27,7 @@ main { max-width: 78rem; margin: 0 auto; padding: 1.5rem 1.25rem 5rem; } h1, h2 
 .pic { display: block; margin: .2rem 0 .5rem; padding: .5rem .8rem; border-left: 1px solid var(--soft); font: 1rem/1.4 var(--sans); cursor: auto; } .pic img { display: block; max-width: 100%; max-height: 70vh; margin-bottom: .4rem; } .pic .cap { display: block; }
 .bar { display: flex; flex-wrap: wrap; gap: .3rem; margin: 0 0 .4rem; font: 1rem/1.2 var(--sans); } .bar > * { cursor: pointer; padding: .4rem .55rem; color: var(--green); border: 1px solid var(--rule); } .bar > :hover { background: var(--pale); } md-bold { font-weight: 700; } md-italic { font-style: italic; }
 .preview { border: 1px solid var(--rule); padding: .8rem 1rem; min-height: 13rem; margin-bottom: .4rem; }
+.pin { margin-bottom: 2.25rem; }
 .reply { padding: .8rem 0; border-top: 1px solid var(--rule); } .reply:first-of-type { border-top: 0; } .reply p { margin: 0 0 .35rem; }
 /* One mark per sentence of the post being answered: filled where the reply takes it up */
 .strip { display: flex; flex-wrap: wrap; gap: 2px; margin: .1rem 0 .45rem; } .strip i { font: normal .875rem/1.25rem var(--sans); font-variant-numeric: tabular-nums; min-width: 1.35rem; text-align: center; color: var(--soft); border-bottom: 2px solid var(--rule); } .strip i.y { background: var(--green); border-color: var(--green); color: var(--paper); }

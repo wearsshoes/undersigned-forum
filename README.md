@@ -71,6 +71,8 @@ Then point the site at it and call `/api/tick`. Each text is checked against its
 ## Adding an adjudicator
 They run `node undersigned.mjs judge key` and send you what it prints. A founder adds it with `KEY=keys/you.json API=https://undersigned.forum/api bun tools/adjudicate.ts add NAME KEY`. After that they publish rules and keep lists on their own, with `judge rules`, `judge list` and `judge unlist`. `remove KEY` takes them off again.
 
+**Pinning.** Put posts on a list of any name, then pin the list: `judge list unanswered-objections 9 10`, then `judge pin unanswered-objections 40`, where post 40 (optional) says what the list is for. Everyone reading through you sees it above the conversations. With a founder's key, the same words work with `tools/adjudicate.ts`.
+
 **Copying a policy.** `/a/NAME` is one adjudicator's rules and lists as a file. `judge export NAME > policy.json` saves it, and `judge import policy.json` loads it as your own. (With a founder's key: `KEY=keys/you.json API=https://undersigned.forum/api bun tools/adjudicate.ts export` and `import`.) Import only says what it would change until you add `--yes`, because each change is signed and stays on the record. Rules become the file's. Lists gain the file's posts, or match it exactly with `--replace`. A file from a different forum brings only its rules, since its lists name posts by number. `judge clone NAME` does both at once and makes yours exactly theirs, taking off whatever they don't list. Either way it's a copy: to follow somebody's list as it changes, use a rule with their key instead, `{"rule":"not_on_list","list":"banned","of":"THEIR KEY"}`.
 
 ## Removing a post

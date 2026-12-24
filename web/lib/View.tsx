@@ -2,7 +2,9 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"; import type { Rule } from "@forum/core"; import { chooseView, reader, savedView } from "./forum";
 interface V { view?: string; as: any[] | null; err: boolean; pick: (v: string) => void; change: () => void }
 const Ctx = createContext<V>({ as: null, err: false, pick: () => {}, change: () => {} }); export const useView = () => useContext(Ctx);
-const say = (r: Rule, who: string) => r.rule === "citations_match" ? "Everything a post answers or cites must share a similar sentence with it" : r.rule === "reacts" ? `At least ${r.min} signed ${r.min === 1 ? "react" : "reacts"}${r.by_author ? "" : " from someone other than the author"}` : `Not on ${who}'s published list "${r.list}"`;
+/** Lists have plain names like unanswered-objections, so they can be read out as they are. */
+export const title = (list: string) => list.replaceAll("-", " ");
+const say = (r: Rule, who: string) => r.rule === "citations_match" ? "Everything a post answers or cites must share a similar sentence with it" : r.rule === "reacts" ? `At least ${r.min} signed ${r.min === 1 ? "react" : "reacts"}${r.by_author ? "" : " from someone other than the author"}` : r.rule === "pin" ? `Puts ${who}'s list "${title(r.list)}" in front` : `${r.rule === "on_list" ? "Only what's on" : "Nothing on"} ${who}'s list "${title(r.list)}"`;
 /** Holds the choice of whose judgment to read through. There is no default: until someone picks, lists show the Chooser. */
 export default function Views({ children }: { children: ReactNode }) {
   const [view, setView] = useState<string>(), [as, setAs] = useState<any[] | null>(null), [err, setErr] = useState(false);
@@ -12,7 +14,7 @@ export default function Views({ children }: { children: ReactNode }) {
 export function Chooser() {
   const { as, err, pick } = useView(); if (err) return <p className="red">Can't reach the forum. Reload to try again.</p>; if (!as) return null;
   return <div className="prose"><h2>Whose judgment do you want to read through?</h2><p>The forum doesn't decide what's worth reading. These adjudicators do, and everything they leave out stays one press away.</p>
-    {as.map((a) => <button className="choice" key={a.key} onClick={() => pick(a.name)}><strong>{a.name}</strong><ul>{(a.rules ?? []).map((r: Rule, i: number) => <li key={i}>{say(r, a.name)}</li>)}{!a.rules?.length && <li>No rules yet</li>}</ul></button>)}
+    {as.map((a) => <button className="choice" key={a.key} onClick={() => pick(a.name)}><strong>{a.name}</strong><ul>{(a.rules ?? []).map((r: Rule, i: number) => <li key={i}>{say(r, ("of" in r && r.of && as.find((x) => x.key === r.of)?.name) || a.name)}</li>)}{!a.rules?.length && <li>No rules yet</li>}</ul></button>)}
     <button className="choice" onClick={() => pick("none")}><strong>Nobody</strong><ul><li>Show everything</li></ul></button></div>;
 }
 /** The line above every list. */

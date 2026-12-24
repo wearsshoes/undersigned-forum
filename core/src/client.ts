@@ -81,5 +81,9 @@ export class Forum {
     const p = plan(file, await this.policy(), o.replace); if (typeof p === "string") return { ok: false, why: p }; if (!o.go) return { ok: true, would: p.says };
     for (const [i, s] of p.steps.entries()) { const r = await this.adjudicate(s as any); if (!r.ok) return { ok: false, why: r.why, done: i, of: p.steps.length }; } return { ok: true, did: p.says };
   }
+  /** Put a list up front for whoever reads through me, or stop. Everything else in my rules stays. */
+  async pin(list: string, o: { about?: number; of?: string; off?: boolean } = {}) {
+    const rest = (await this.policy()).rules.filter((r) => !(r.rule === "pin" && r.list === list && r.of === o.of)); return this.adjudicate({ do: "preset", rules: o.off ? rest : [...rest, { rule: "pin", list, ...(o.of && { of: o.of }), ...(o.about && { about: o.about }) }] });
+  }
   async claim(opening: { post: number; key: string; nonce: string }) { return this.send("/claim", { claim: opening, sig: await sign(this.key!, "claim", opening) }); }
 }

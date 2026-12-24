@@ -78,6 +78,7 @@ create table if not exists refusals (day date not null default (now() at time zo
 alter table edges add column if not exists matched boolean;   -- does any sentence of src match any of dst? null until compared
 create table if not exists adjudicators (key text primary key, name text unique not null, founder boolean not null default false, log bigint not null, last bigint not null, preset jsonb, preset_log bigint);
 create table if not exists list_items (owner text not null, list text not null, post bigint not null, log bigint not null, primary key (owner, list, post));
+create index if not exists list_items_post on list_items (post);
 create index if not exists log_removals on log (id) where kind in ('redact','restore');
 create index if not exists reacts_counted on reacts (post) where log is not null;
 

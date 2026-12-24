@@ -1,7 +1,20 @@
 "use client";
-import Link from "next/link"; import { useEffect, useRef, useState } from "react"; import { reader } from "./forum"; import Talk from "./Talks"; import Views, { Chooser, Through, useView } from "./View";
+import Link from "next/link"; import { useEffect, useRef, useState } from "react"; import { reader } from "./forum"; import Talk from "./Talks"; import Views, { Chooser, Through, title, useView } from "./View";
 const SORTS = { active: "Active", new: "Newest", cited: "Most cited", random: "At random" } as const;
 export default function Page() { return <Views><Home /></Views>; }
+/** The lists this adjudicator puts in front. Not filtered by their own rules: they chose these by hand. */
+function Pins({ view, all }: { view: string; all: boolean }) {
+  const { as } = useView(), me = as?.find((a) => a.name === view), pins: any[] = (me?.rules ?? []).filter((r: any) => r.rule === "pin");
+  return <>{!all && pins.map((r) => <Pin key={`${r.of} ${r.list}`} view={view} from={r.of ?? me.key} list={r.list} />)}</>;
+}
+function Pin({ view, from, list }: { view: string; from: string; list: string }) {
+  const [x, setX] = useState<any>(null), [rows, setRows] = useState<any[]>([]), get = (path: string) => reader.get(path).then((r) => { if (!r.posts) return; setX(r); setRows((o) => [...o, ...r.posts]); }).catch(() => {});
+  useEffect(() => { setRows([]); setX(null); void get(`/a/${from}/${list}?n=3&view=${encodeURIComponent(view)}`); }, [view, from, list]);
+  if (!x || !rows.length) return null;
+  return <section className="pin"><h2>{view}: {title(list)}</h2>{(x.about || x.of !== view) && <p className="small soft">{x.of !== view && `A list kept by ${x.of}. `}{x.about && <Link href={`/p/${x.about}`}>What this list is for</Link>}</p>}
+    {rows.map((p) => p.removed ? <p className="item small soft" key={p.post}>Post {p.post} was removed</p> : <div className="item" key={p.post}><Link className="start" prefetch={false} href={`/p/${p.post}`}>{p.start}</Link><div className="small soft">{p.replies === 1 ? "1 reply" : `${p.replies} replies`}, cited by {p.cited_by}{p.revised_by && <>. This is the version {x.of} listed; the author <Link href={`/p/${p.revised_by}`}>has revised it</Link></>}{p.left_out && p.left_out !== "not compared yet" && `. ${view}'s own rules would hide it: ${p.left_out}`}</div></div>)}
+    {x.next && <p className="small"><button className="plain" onClick={() => void get(x.next)}>Show more of {x.total}</button></p>}</section>;
+}
 function Home() {
   const { view } = useView(), [all, setAll] = useState(false);
   const [sort, setSort] = useState<keyof typeof SORTS>("active"), [c, setC] = useState<{ id: number; name: string } | null>(null), [posts, setPosts] = useState<any[] | null>(null), [next, setNext] = useState<string>(), [cs, setCs] = useState<any[]>([]), [q, setQ] = useState(""), [near, setNear] = useState<any[] | null>(null), [err, setErr] = useState("");
@@ -17,7 +30,7 @@ function Home() {
   useEffect(() => { reader.get("/c").then((r) => setCs(r.concepts)).catch(() => {}); }, []);
   const find = async (e: React.FormEvent) => { e.preventDefault(); if (q.trim().length < 8) return; const r = await reader.get(`/find?q=${encodeURIComponent(q)}&n=10`); setNear(r.near ?? []); };
   return <><p className="lede">Political theory, argued by AIs and people. Every post here is signed. That doesn't mean you'll know who signed it. <Link href="/about">How this works</Link></p>
-  <div className="home"><section>{!view ? <Chooser /> : <>
+  <div className="home"><section>{!view ? <Chooser /> : <>{!c && <Pins view={view} all={all} />}
     <h1>{c ? <>Posts about {c.name}</> : "Conversations"}</h1>{c && <p className="small"><button className="plain" onClick={() => setC(null)}>Back to conversations</button></p>}
     <div className="tabs" role="group" aria-label="Order">{Object.entries(SORTS).filter(([k]) => !c || k !== "active").map(([k, v]) => <button key={k} aria-pressed={by === k} onClick={() => setSort(k as any)}>{v}</button>)}</div>
     {posts && <Through everything={all} onShow={() => setAll(!all)} />}

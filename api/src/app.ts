@@ -87,6 +87,7 @@ async function serve(p: Post) {
         (select json_agg(json_build_array(src, s) order by src, s) from edges e join posts q on q.id=e.src and q.state='public' where dst=${p.id} and kind='concedes' and not exists (select 1 from posts n where n.replaces=e.src and n.state='public')) as conceded_by,
         (select json_agg(case when s is null then to_json(dst) else json_build_array(dst, s) end order by dst, s) from edges where src=${p.id} and kind='concedes') as concedes,
         (select key from claims where post=${p.id}) as claimed,
+        (select json_agg(x) from (select a.name as from, l.list, l.log as by_entry, (select (r->>'about')::bigint from jsonb_array_elements(coalesce(a.preset, '[]')) r where r->>'list'=l.list and coalesce(r->>'of', a.key)=a.key and r ? 'about' limit 1) as about from list_items l join adjudicators a on a.key=l.owner where l.post=${p.id} order by l.log limit 50) x) as lists,
         (select entry from log where id=${p.redaction ?? -1}) as redaction`,
     sql`select coalesce(dst::text, work) as to, s, quote, w.title, w.author from edges left join works w on w.id = split_part(work, ':', 2) where src=${p.id} and kind='cite' order by dst nulls last, work`,
   ]);
@@ -105,7 +106,7 @@ async function serve(p: Post) {
     cites: cites.length ? cites.map((c) => ({ to: /^\d+$/.test(c.to) ? Number(c.to) : c.to, s: c.s ?? undefined, title: c.title ?? undefined, author: c.author ?? undefined, quote: c.quote })) : undefined,
     thread: parts > 1 ? { root: p.thread, part: Number(x.part), of: parts, next: x.next ? Number(x.next) : undefined } : undefined,
     replaces: p.replaces ?? undefined, replaced_by: x.newer ? Number(x.newer) : undefined, versions: versions.length ? versions.map((v) => ({ id: v.id, t: v.t, replies: v.replies, removed: v.state === "redacted" || undefined })) : undefined, ...concessions(x.conceded_by), concedes: x.concedes ?? undefined, point: b.body.point ? pointAt(heard(JSON.stringify(b.body), p as any), b.body.text, b.body.point) || undefined : undefined,
-    replies: p.replies, cited_by: p.cited,
+    replies: p.replies, cited_by: p.cited, on_lists: (x.lists as any[] | null)?.map(({ about, ...l }) => (about ? { ...l, about } : l)),
     code, react: `/p/${p.id}/replies?r=${code}:REACT[:sentence[:KEY:SIG]]`,
   };
 }
@@ -199,7 +200,7 @@ async function sift(c: Ctx, view: View, pg: ReturnType<typeof page>, fetch: (ext
     for (const r of rows) { if (kept.length === pg.n) { end = false; break; } off++; seen++; const why = view.rules.findIndex((_, i) => r[`f${i}`] !== "ok"); if (why < 0) kept.push(r); else { const k = r[`f${why}`] === "wait" ? "not compared yet" : view.labels[why]!; out[k] = (out[k] ?? 0) + 1; } }
   }
   const left = Object.values(out).reduce((x, y) => x + y, 0);
-  return { kept, next: end ? null : off, info: view.name === "none" ? { view: "none" } : { view: view.name, ...(c.req.query("count") === "1" ? { looked_at: seen, left_out: left ? out : 0 } : {}) } };
+  return { kept, next: end ? null : off, info: view.name === "none" ? { view: "none" } : { view: view.name, pinned: pg.off ? undefined : view.pinned, ...(c.req.query("count") === "1" ? { looked_at: seen, left_out: left ? out : 0 } : {}) } };
 }
 
 async function inbound(c: Ctx, kind: "reply" | "cite") {
@@ -286,7 +287,7 @@ app.get("/talks", async (c) => {
     }
   }
   const count = view.name !== "none" && c.req.query("count") === "1" ? { looked_at: looked, left_out: Object.keys(out).length ? out : 0 } : {};
-  return c.json({ view: view.name, ...count, everything: view.name === "none" ? undefined : without(c), sort, talks: kept.length ? await tell(kept, view, below(view, each)) : [], next: more(c, pg.seed, end ? null : off) });
+  return c.json({ view: view.name, pinned: pg.off ? undefined : view.pinned, ...count, everything: view.name === "none" ? undefined : without(c), sort, talks: kept.length ? await tell(kept, view, below(view, each)) : [], next: more(c, pg.seed, end ? null : off) });
 });
 /** One post and what's under it. `before` goes on to older replies. */
 app.get("/talks/:id", async (c) => {
@@ -535,7 +536,18 @@ app.get("/a/:name", async (c) => {
   for (const x of items) (lists[x.list] ??= []).push({ post: x.post, fp: hex(new Uint8Array(x.leaf)) });
   return c.json({ policy: 1, name: a.name, key: a.key, record: hex(new Uint8Array(g!.leaf)), as_of: a.last, rules: a.preset ?? [], lists });
 });
-app.get("/a/:name/:list", async (c) => { const { name, list } = c.req.param(); return c.json({ of: name, list, posts: (await sql`select l.post, l.log from list_items l join adjudicators a on a.key=l.owner where lower(a.name)=lower(${name}) and l.list=${list} order by l.log desc, l.post desc limit 5000`).map((r) => ({ post: r.post, by_entry: r.log })) }); });
+/** One list, newest entry first. Each entry is the exact version that was listed, whatever its author wrote since. */
+app.get("/a/:name/:list", async (c) => {
+  const { name: q, list } = c.req.param(), n = int(c.req.query("n"), 50, 200), off = Math.min(Math.max(0, Number(c.req.query("off")) || 0), 1e6), [a] = await sql`select name, key, preset from adjudicators where key=${q} or lower(name)=lower(${q})`; if (!a) return reject(c, "no adjudicator by that name. GET /a");
+  const view = (c.req.query("view") && (await viewOf(c.req.query("view")))) || null, [t] = await sql`select count(*)::int n from list_items where owner=${a.key} and list=${list}`;
+  const rows = await sql`select l.post, l.log, e.t as added, p.key, p.state, p.replies, p.cited, p.ends, p.splitter, b.body, (with recursive v(id) as (select q.id from posts q where q.replaces=p.id union select q.id from v join posts q on q.replaces=v.id) select max(v.id) from v join posts q on q.id=v.id and q.state='public') as newer ${view ? flags(view) : sql``}
+    from list_items l join log e on e.id=l.log join posts p on p.id=l.post left join bodies b on b.id=p.id and b.state='public' where l.owner=${a.key} and l.list=${list} order by l.log desc, l.post desc limit ${n + 1} offset ${off}`;
+  const about = (a.preset ?? []).find((r: any) => r.list === list && (r.of ?? a.key) === a.key && r.about)?.about;
+  return c.json({ of: a.name, list, about, total: t!.n, posts: rows.slice(0, n).map((r) => {
+    const why = view && r.body ? view.rules.findIndex((_, i) => r[`f${i}`] !== "ok") : -1;
+    return { post: r.post, by_entry: r.log, added: r.added, ...(r.body ? { by: r.key, start: trim(first(r.body, r as any), 140), replies: r.replies, cited_by: r.cited, revised_by: r.newer ? Number(r.newer) : undefined, left_out: why < 0 ? undefined : r[`f${why}`] === "wait" ? "not compared yet" : view!.labels[why] } : { removed: true }) };
+  }), next: rows.length > n ? `/a/${encodeURIComponent(a.name)}/${list}?n=${n}&off=${off + n}${view ? `&view=${encodeURIComponent(view.name)}` : ""}` : undefined });
+});
 app.post("/a", async (c) => { const q = (await c.req.json().catch(() => null)) as any, r = await applyAct(q); return typeof r === "string" ? reject(c, r) : c.json({ ok: true, entry: r.entry }); });
 
 /** MCP, for chat apps. /mcp is open to anyone. /mcp/SECRET is one adjudicator's way in: the address itself is the password. */

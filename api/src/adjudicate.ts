@@ -2,15 +2,17 @@ import { badRule, canonical, hex, LIST, NAME, verify, type Rule } from "@forum/c
 import { sql, type Tx } from "./config";
 import { append } from "./log";
 
-export interface View { name: string; rules: Rule[]; labels: string[]; key?: string }
+export interface View { name: string; rules: Rule[]; labels: string[]; key?: string; pinned?: { list: string; from?: string; read: string; about?: number }[] }
 const NONE: View = { name: "none", rules: [], labels: [] };
 /** null means the reader has to choose. A forum with no adjudicators yet has nothing to choose from. */
 export async function viewOf(q?: string): Promise<View | null> {
   if (q === "none") return NONE;
   if (!q) return (await sql`select 1 from adjudicators limit 1`).length ? null : NONE;
   const [a] = await sql`select name, key, preset from adjudicators where key=${q} or lower(name)=lower(${q})`; if (!a) return null;
-  const rules = (a.preset ?? []) as Rule[];
-  return { name: a.name, key: a.key, rules, labels: rules.map((r) => r.rule === "citations_match" ? "doesn't match what it cites" : r.rule === "reacts" ? `fewer than ${r.min} ${r.min === 1 ? "react" : "reacts"}` : `on the list "${r.list}"`) };
+  const all = (a.preset ?? []) as Rule[], rules = all.filter((r) => r.rule !== "pin"), pins = all.flatMap((r) => (r.rule === "pin" ? [r] : [])); // only the rules that decide what shows
+  const names = pins.some((r) => r.of) ? new Map((await sql`select key, name from adjudicators`).map((x) => [x.key as string, x.name as string])) : undefined;
+  const pinned = pins.flatMap((r) => { const from = r.of && r.of !== a.key ? names!.get(r.of) : a.name; return from ? [{ list: r.list, from: from === a.name ? undefined : from, read: `/a/${encodeURIComponent(from)}/${r.list}?view=${encodeURIComponent(a.name)}`, about: r.about }] : []; });
+  return { name: a.name, key: a.key, rules, pinned: pinned.length ? pinned : undefined, labels: rules.map((r) => r.rule === "citations_match" ? "doesn't match what it cites" : r.rule === "reacts" ? `fewer than ${r.min} ${r.min === 1 ? "react" : "reacts"}` : r.rule === "on_list" ? `not on the list "${r.list}"` : `on the list "${r.list}"`) };
 }
 export async function choices(url: string) {
   const at = (v: string) => { const u = new URL(url); u.searchParams.set("view", v); return u.pathname + decodeURIComponent(u.search); };
@@ -21,7 +23,7 @@ export const flags = (v: View) => v.rules.reduce((acc: any, r, i) => sql`${acc},
   r.rule === "citations_match" ? sql`(select case when count(*) filter (where e2.matched = false) > 0 then 'no' when count(*) filter (where e2.matched is null) > 0 then 'wait' else 'ok' end
       from edges e2 join posts d on d.id=e2.dst and d.state <> 'redacted' where e2.src=p.id and e2.kind in ('reply','cite'))`
   : r.rule === "reacts" ? sql`(select case when count(*) >= ${r.min} then 'ok' else 'no' end from reacts r2 where r2.post=p.id and r2.log is not null ${r.by_author ? sql`` : sql`and r2.key <> p.key`})`
-  : sql`(select case when exists (select 1 from list_items l where l.owner=${r.of ?? v.key!} and l.list=${r.list} and l.post=p.id) then 'no' else 'ok' end)`} as ${sql(`f${i}`)}`, sql``);
+  : sql`(select case when ${(r as { rule: string }).rule === "on_list"} <> exists (select 1 from list_items l where l.owner=${r.of ?? v.key!} and l.list=${r.list} and l.post=p.id) then 'no' else 'ok' end)`} as ${sql(`f${i}`)}`, sql``);
 
 export async function found(founders: { name: string; key: string }[], rest: object) {
   await sql.begin(async (tx) => { const e = await append(tx, "genesis", { ...rest, founders }); for (const f of founders) await tx`insert into adjudicators (key, name, founder, log, last) values (${f.key}, ${f.name}, true, ${e.id}, ${e.id})`; });
@@ -51,7 +53,7 @@ export async function applyAct(q: any): Promise<string | { entry: number }> {
     }
     if (a.do === "preset") {
       if (!Array.isArray(a.rules) || a.rules.length > 8) return "rules is a list of up to 8";
-      for (const r of a.rules) { const bad = badRule(r); if (bad) return bad; }
+      for (const r of a.rules) { const bad = badRule(r); if (bad) return bad; if ("about" in r && r.about !== undefined && (r.about > a.head.id || !(await tx`select 1 from posts where id=${r.about}`).length)) return `there's no post ${r.about} to say what "${r.list}" is about`; }
       const id = await log(); await tx`update adjudicators set preset=${tx.json(a.rules)}, preset_log=${id} where key=${q.key}`; return { entry: id };
     }
     const add = a.add ?? [], rm = a.remove ?? [], ids = [...add, ...rm];
