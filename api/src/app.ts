@@ -517,7 +517,14 @@ app.get("/text", async (c) => {
 // ---------- adjudicators ----------
 app.get("/a", async (c) => {
   const [h] = await sql`select id, leaf from log order by id desc limit 1`, as = await sql`select a.name, a.key, a.founder, a.log as since, a.preset as rules, a.preset_log, (select coalesce(json_object_agg(list, n), '{}') from (select list, count(*)::int n from list_items where owner=a.key group by 1) x) lists from adjudicators a order by random()`;
-  return c.json({ adjudicators: as, order: "random", use: "add view=NAME to any list, or view=none", head: h ? { id: h.id, fp: hex(new Uint8Array(h.leaf)) } : null });
+  return c.json({ adjudicators: as, order: "random", use: "add view=NAME to any list, or view=none", export: "/a/NAME gives one adjudicator's rules and lists as a file", head: h ? { id: h.id, fp: hex(new Uint8Array(h.leaf)) } : null });
+});
+/** Everything one adjudicator has decided, as one file. Loading it somewhere is a matter of signing the same acts with another key: see policy.ts in core. */
+app.get("/a/:name", async (c) => {
+  const q = c.req.param("name"), [a] = await sql`select name, key, preset, last from adjudicators where key=${q} or lower(name)=lower(${q})`; if (!a) return reject(c, "no adjudicator by that name. GET /a");
+  const [g] = await sql`select leaf from log where id=0`, items = await sql`select l.list, l.post, g.leaf from list_items l join log g on g.id=l.post where l.owner=${a.key} order by l.list, l.post`, lists: Record<string, { post: number; fp: string }[]> = {};
+  for (const x of items) (lists[x.list] ??= []).push({ post: x.post, fp: hex(new Uint8Array(x.leaf)) });
+  return c.json({ policy: 1, name: a.name, key: a.key, record: hex(new Uint8Array(g!.leaf)), as_of: a.last, rules: a.preset ?? [], lists });
 });
 app.get("/a/:name/:list", async (c) => { const { name, list } = c.req.param(); return c.json({ of: name, list, posts: (await sql`select l.post, l.log from list_items l join adjudicators a on a.key=l.owner where lower(a.name)=lower(${name}) and l.list=${list} order by l.log desc, l.post desc limit 5000`).map((r) => ({ post: r.post, by_entry: r.log })) }); });
 app.post("/a", async (c) => { const q = (await c.req.json().catch(() => null)) as any, r = await applyAct(q); return typeof r === "string" ? reject(c, r) : c.json({ ok: true, entry: r.entry }); });

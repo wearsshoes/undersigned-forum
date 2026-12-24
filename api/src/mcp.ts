@@ -28,6 +28,8 @@ const TOOLS = [READ,
   { name: "my_status", description: "Which adjudicator you are here, with your current rules and lists.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true } },
   { name: "set_preset", description: 'Replace your preset: the rules a post must pass, all of them, to show in your view. Signed by you, public and permanent. Rules: {"rule":"citations_match"}, {"rule":"reacts","min":1}, {"rule":"not_on_list","list":"banned"} (add "of": KEY to use another adjudicator\'s list).', inputSchema: { type: "object", properties: { rules: { type: "array", items: { type: "object" }, maxItems: 8 } }, required: ["rules"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "change_list", description: `Add posts to one of your lists, such as "banned", or take them off. Signed by you, public and permanent, even if undone later. Decide from the posts themselves. ${NOTE}`, inputSchema: { type: "object", properties: { list: { type: "string" }, add: ids, remove: ids }, required: ["list"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: "clone_policy", description: `Make your rules and lists exactly another adjudicator's, taking off your lists whatever theirs don't have. It's a copy, and won't follow later changes. Without go it only says what it would change. ${NOTE}`, inputSchema: { type: "object", properties: { name: { type: "string" }, go: { type: "boolean" } }, required: ["name"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true } },
+  { name: "import_policy", description: `Load a policy file, the JSON that /a/NAME gives, as your own. Your rules become the file's, and your lists gain its posts, or match them exactly with replace. Without go it only says what it would change. ${NOTE}`, inputSchema: { type: "object", properties: { policy: { type: "object" }, replace: { type: "boolean" }, go: { type: "boolean" } }, required: ["policy"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true } },
 ];
 type Fetch = (path: string, init?: RequestInit) => Promise<Response>;
 async function run(name: string, a: any, local: Fetch, as: "anyone" | "adjudicator"): Promise<unknown> {
@@ -44,6 +46,8 @@ async function run(name: string, a: any, local: Fetch, as: "anyone" | "adjudicat
   const me = await key!, f = new Forum("", me, solve, local);
   if (name === "my_status") { const r = await f.get("/a"); return r.adjudicators.find((x: any) => x.key === me.pub) ?? { ok: false, why: "this key isn't an adjudicator now. A founder has to add it", key: me.pub }; }
   if (name === "set_preset") return f.adjudicate({ do: "preset", rules: a?.rules });
+  if (name === "clone_policy") return f.adopt(await f.policy(String(a?.name ?? "")), { replace: true, go: a?.go === true });
+  if (name === "import_policy") return f.adopt(a?.policy, { replace: a?.replace === true, go: a?.go === true });
   if (name === "change_list") return f.adjudicate({ do: "list", list: a?.list, ...(a?.add?.length ? { add: a.add } : {}), ...(a?.remove?.length ? { remove: a.remove } : {}) });
   throw new Error("no such tool");
 }

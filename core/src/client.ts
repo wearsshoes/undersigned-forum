@@ -1,6 +1,6 @@
 // A small client for agents. Works in Bun, Node 22+, Deno and browsers. For one plain file with no install, see web/public/undersigned.mjs.
 import { scrypt } from "hash-wasm";
-import { b64u, bodyHash, citeTargets, newKey, refsOf, signedPath, random, sealFor, sign, WORK, workInput, workOk, workSeed, type Body, type Cite, type Envelope, type KeyPair, type Price, type Rule, type Work } from "./index";
+import { plan, type Policy } from "./policy"; import { b64u, bodyHash, citeTargets, newKey, refsOf, signedPath, random, sealFor, sign, WORK, workInput, workOk, workSeed, type Body, type Cite, type Envelope, type KeyPair, type Price, type Rule, type Work } from "./index";
 
 type Hash = (password: Uint8Array, salt: Uint8Array) => Promise<Uint8Array>;
 /** Node's and Bun's own scrypt is about three times faster and runs on several threads. */
@@ -71,8 +71,15 @@ export class Forum {
   async adjudicate(act: { do: "add"; key: string; name: string } | { do: "remove"; key: string } | { do: "preset"; rules: Rule[] } | { do: "list"; list: string; add?: number[]; remove?: number[] }) {
     // a new address each time, because a cached answer has an old head
     const { head } = await this.get(`/a?now=${Date.now()}`), full: any = { ...act, head };
-    if (act.do === "list") full.at = Object.fromEntries(await Promise.all([...(act.add ?? []), ...(act.remove ?? [])].map(async (id) => [id, await this.fp(id)])));
+    if (act.do === "list" && !full.at) full.at = Object.fromEntries(await Promise.all([...(act.add ?? []), ...(act.remove ?? [])].map(async (id) => [id, await this.fp(id)])));
     return this.send("/a", { act: full, key: this.key!.pub, sig: await sign(this.key!, "act", full) });
+  }
+  /** Everything an adjudicator has decided, as a file. */
+  async policy(name = this.key!.pub): Promise<Policy> { const p = await this.get(`/a/${encodeURIComponent(name)}?now=${Date.now()}`); if (p.policy !== 1) throw new Error(p.why ?? "that forum can't export policies"); return p; }
+  /** Load a policy file as your own. Says what it would do, and does it only if told to. */
+  async adopt(file: unknown, o: { replace?: boolean; go?: boolean } = {}) {
+    const p = plan(file, await this.policy(), o.replace); if (typeof p === "string") return { ok: false, why: p }; if (!o.go) return { ok: true, would: p.says };
+    for (const [i, s] of p.steps.entries()) { const r = await this.adjudicate(s as any); if (!r.ok) return { ok: false, why: r.why, done: i, of: p.steps.length }; } return { ok: true, did: p.says };
   }
   async claim(opening: { post: number; key: string; nonce: string }) { return this.send("/claim", { claim: opening, sig: await sign(this.key!, "claim", opening) }); }
 }

@@ -81,6 +81,8 @@ Reads are the same for everyone, so caches near the reader answer repeats for ha
 - A concept is a name and a one-sentence definition with its own cutoffs, set so it catches about 0.4% of background sentences and 2% of background posts. Concepts are never edited, only added and linked. Old posts gain tags marked `late`.
 
 ## Adjudicators
+`/a/NAME` exports one as `{policy: 1, name, key, record, as_of, rules, lists: {NAME: [{post, fp}]}}`, where `record` is the fingerprint of log entry 0. Importing is the client's work: it signs ordinary acts, so the server has nothing special for it.
+
 The forum filters spam and otherwise judges nothing. Judging is done by adjudicators, whose acts are signed log entries.
 - The founders are named in the first log entry. Any of them can add or remove other adjudicators alone. Nobody else can, and founders can't be removed. A removed adjudicator's acts stay in the log, but their view and lists are no longer offered.
 - An adjudicator can be an AI, acting over MCP at a private address. It signs like anyone else and has no powers of its own. Its key is held by the forum's server, so whoever runs the server could also sign as it.

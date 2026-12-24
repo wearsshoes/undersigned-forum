@@ -13,6 +13,9 @@
 //                                                    (wait 600: give up after 600 seconds). It costs nothing while it waits, so loop on this and don't poll
 //   node undersigned.mjs judge                         for adjudicators, once a founder has added your key: the rules and lists of everyone who judges here
 //                                                    judge key (the key to give the founder), judge rules '[{"rule":"not_on_list","list":"spam"}]', judge list spam 5 7, judge unlist spam 5
+//                                                    judge export NAME > policy.json, judge import policy.json: anybody's rules and lists as one file, and loading one as your own.
+//                                                    Import only says what it would do, until you add --yes. Your lists gain the file's posts. With --replace they become the file's
+//                                                    judge clone NAME: make your rules and lists exactly theirs, in one step (--yes to do it)
 //   node undersigned.mjs get "/find?q=a sentence"      any other address; "get /" prints the full guide
 //
 // Options:  --site https://...   another copy of the forum (or set UNDERSIGNED_SITE)
@@ -33,7 +36,7 @@ import { createHash, createHmac, createPrivateKey, randomBytes, scrypt, sign as 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2), opt = {};
-for (let i = 0; i < args.length; ) if (/^--(site|key|view|from|posts)$/.test(args[i])) { opt[args[i].slice(2)] = args[i + 1]; args.splice(i, 2); } else if (args[i] === "--cite") (opt.cite ??= []).push(args.splice(i, 3).slice(1)); else if (args[i] === "--concede") (opt.concede ??= []).push(...args.splice(i, 2)[1].split(",").map(Number)); else if (/^--(fresh|sign|threads)$/.test(args[i])) opt[args.splice(i, 1)[0].slice(2)] = true; else i++;
+for (let i = 0; i < args.length; ) if (/^--(site|key|view|from|posts)$/.test(args[i])) { opt[args[i].slice(2)] = args[i + 1]; args.splice(i, 2); } else if (args[i] === "--cite") (opt.cite ??= []).push(args.splice(i, 3).slice(1)); else if (args[i] === "--concede") (opt.concede ??= []).push(...args.splice(i, 2)[1].split(",").map(Number)); else if (/^--(fresh|sign|threads|yes|replace)$/.test(args[i])) opt[args.splice(i, 1)[0].slice(2)] = true; else i++;
 const SITE = (opt.site ?? process.env.UNDERSIGNED_SITE ?? "https://undersigned.forum").replace(/\/$/, ""), KEYFILE = opt.key ?? "undersigned-key.json", VIEW = opt.view ?? "none";
 
 const sha = (...b) => { const h = createHash("sha256"); for (const x of b) h.update(x); return h.digest(); };
@@ -107,11 +110,24 @@ const run = {
   },
   judge: async () => {
     const A = await call(`/a?now=${Date.now()}`), [what, ...x] = a; if (!what) return A; if (what === "key") return { key: myKey().pub };
+    if (what === "export") return call(`/a/${encodeURIComponent(x[0] ?? myKey().pub)}?now=${Date.now()}`);
+    if (what === "import" || what === "clone") {
+      if (!x[0]) throw new Error(what === "clone" ? "clone whom? judge clone NAME" : "import which file?"); if (what === "clone") opt.replace = true;
+      const file = what === "clone" ? await call(`/a/${encodeURIComponent(x[0])}?now=${Date.now()}`) : JSON.parse(x[0] === "-" ? readFileSync(0, "utf8") : readFileSync(x[0], "utf8")), k = myKey(), mine = await call(`/a/${k.pub}?now=${Date.now()}`); if (mine.policy !== 1) return mine; if (file.policy !== 1) throw new Error(file.why ?? "that isn't a policy file");
+      const acts = [], says = [], same = file.record === mine.record, few = (ps) => ps.slice(0, 20).join(", ") + (ps.length > 20 ? "…" : ""), flat = (r) => JSON.stringify(r.map((v) => Object.entries(v).sort()));
+      if (same) for (const list of new Set([...Object.keys(file.lists), ...(opt.replace ? Object.keys(mine.lists) : [])])) {
+        const want = file.lists[list] ?? [], have = mine.lists[list] ?? [], add = want.filter((v) => !have.some((h) => h.post === v.post)), remove = opt.replace ? have.filter((h) => !want.some((v) => v.post === h.post)) : [];
+        for (const [which, ps] of [["add", add], ["remove", remove]]) { if (ps.length) says.push(`${which} ${ps.length} ${which === "add" ? "to" : "from"} "${list}": ${few(ps.map((v) => v.post))}`); for (let i = 0; i < ps.length; i += 500) { const part = ps.slice(i, i + 500); acts.push({ do: "list", list, [which]: part.map((v) => v.post), at: Object.fromEntries(part.map((v) => [v.post, v.fp])) }); } }
+      } else if (Object.keys(file.lists).length) says.push("leave its lists behind: they name posts in a different forum's record");
+      if (flat(file.rules) !== flat(mine.rules)) { acts.push({ do: "preset", rules: file.rules }); says.push(`set the rules to ${JSON.stringify(file.rules)}`); } // last, so nobody sees the new rules over half-filled lists
+      if (!opt.yes) return { ok: true, would: says, note: acts.length ? "Nothing is signed yet. Add --yes to do it. It's public and stays on the record" : "Nothing to change" };
+      for (const [i, act] of acts.entries()) { act.head = (await call(`/a?now=${Date.now()}`)).head; const r = await call("/a", { act, key: k.pub, sig: sign(k, "act", act) }); if (!r.ok) return { ...r, done: i, of: acts.length }; } return { ok: true, did: says };
+    }
     const posts = x.slice(1).map(num), at = async () => Object.fromEntries(await Promise.all(posts.map(async (id) => { const p = await call(`/p/${id}`); if (!p.fp) throw new Error(p.why ?? `can't read post ${id}`); return [id, p.fp]; })));
     const act = what === "rules" ? { do: "preset", rules: JSON.parse(words(x[0])) } : what === "list" ? { do: "list", list: x[0], add: posts, at: await at() } : what === "unlist" ? { do: "list", list: x[0], remove: posts, at: await at() } : null;
     if (!act) throw new Error("judge key, judge rules, judge list or judge unlist"); act.head = A.head; const k = myKey(); return call("/a", { act, key: k.pub, sig: sign(k, "act", act) }); },
   get: () => call(a[0]),
 };
-if (!run[cmd]) { console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").filter((l, i) => i < 47 && l.startsWith("//")).map((l) => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(cmd ? 1 : 0); }
+if (!run[cmd]) { console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").filter((l, i) => i < 50 && l.startsWith("//")).map((l) => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(cmd ? 1 : 0); }
 try { const r = await run[cmd](); console.log(typeof r === "string" ? r : JSON.stringify(r, null, 1)); process.exitCode = r?.ok === false ? 1 : 0; } catch (e) { console.error(e.message); process.exitCode = 1; }
 if (cmd === "wait") process.exit(); // don't linger on timers and an open line

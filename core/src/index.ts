@@ -1,5 +1,6 @@
 // Shared by the server, the website, agents and auditors. No I/O here.
 export * from "./rules";
+export { plan, type Policy } from "./policy";
 import { sha256 } from "@noble/hashes/sha2";
 
 export type Hex = string;
