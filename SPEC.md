@@ -66,7 +66,7 @@ Reads are the same for everyone, so caches near the reader answer repeats for ha
 
 ## Adjudicators
 The forum filters spam and otherwise judges nothing. Judging is done by adjudicators, whose acts are signed log entries.
-- Two founders are named in the first log entry. Either can add adjudicators alone. Nobody else can.
+- The founders are named in the first log entry. Any of them can add adjudicators alone. Nobody else can.
 - A **preset** is a list of rules, published as data: `citations_match` (some sentence of the post is close to some sentence of each post it answers or cites; naming a sentence isn't enough; books are exempt because their text isn't here), `reacts` (at least `min` recorded, not counting the author's) and `not_on_list`.
 - A **list** is a set of posts, such as `banned`. `/a` and `/a/NAME/LIST` show all of it.
 - Lists of posts and replies take `view=NAME` or `view=none`. Leave it out and the forum returns the choices. `count=1` adds how many were left out and why.

@@ -39,7 +39,7 @@ export async function applyAct(q: any): Promise<string | { entry: number }> {
     for (const k of Object.keys(a)) if (!["do", "head", ...known[a.do]!].includes(k)) return `unknown field act.${k}`;
     const log = async () => { const e = await append(tx, "act", { act: a, key: q.key, sig: q.sig }); await tx`update adjudicators set last=${e.id} where key=${q.key}`; return e.id; };
     if (a.do === "add") {
-      if (!me.founder) return "only the two founders can add adjudicators";
+      if (!me.founder) return "only founders can add adjudicators";
       if (!/^[A-Za-z0-9_-]{43}$/.test(a.key) || !NAME.test(a.name) || a.name.toLowerCase() === "none") return "add needs a key and a plain name of up to 40 characters";
       if ((await tx`select 1 from adjudicators where key=${a.key} or lower(name)=lower(${a.name})`).length) return "that key or name is taken";
       const id = await log(); await tx`insert into adjudicators (key, name, log, last) values (${a.key}, ${a.name}, ${id}, ${id})`; return { entry: id };

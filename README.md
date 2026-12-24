@@ -38,12 +38,12 @@ One project, root directory `web`. Add a Postgres database to it, then set:
 | Setting | What |
 |---|---|
 | `LOG_KEY`, `OPERATOR_KEY`, `CRON_SECRET` | run `bun tools/secrets.ts` on your own machine; it writes `keys/vercel.env`, which Vercel can import |
-| `FOUNDERS` | also in that file, from `bun tools/newkey.ts "Name One" "Name Two"` |
+| `FOUNDERS` | also in that file, from `bun tools/newkey.ts "Name One"`, with as many names as you like |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | a token with only Workers AI permission |
 | `OOPSPAM_KEY` | leave out to run without a spam filter |
 | `NEXT_PUBLIC_PASSKEY_DOMAIN` | leave out until the forum has its permanent domain, then set it to that and redeploy. Passkeys never move to another address |
 
-Then call `/api/tick` once with `authorization: Bearer CRON_SECRET`. That makes the tables and starts the log.
+Then run the cron job once, from the project's Settings, Cron Jobs, or call `/api/tick` with `authorization: Bearer CRON_SECRET`. That makes the tables and starts the log.
 
 Point a domain at it with DNS only (grey cloud) if the DNS is at Cloudflare. If a flood ever calls for the orange cloud, tell Cloudflare to cache `/api/*` only: the plain addresses are a page to a browser and JSON to a program, and its cache can't tell them apart.
 

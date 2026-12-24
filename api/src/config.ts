@@ -21,7 +21,9 @@ export const cfg = {
   checkpointMs: Number(env.CHECKPOINT_MS ?? 60_000),
 };
 if (env.NODE_ENV === "production" && env.NEXT_PHASE !== "phase-production-build") for (const k of ["LOG_KEY", "OPERATOR_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "CRON_SECRET"]) if (!env[k]) throw new Error(`set ${k} before running in production`);
-export const sql = postgres(cfg.url, { max: Number(env.DB_POOL ?? (env.VERCEL ? 3 : 10)), prepare: !env.VERCEL, onnotice: () => {}, types: { bigint: { to: 20, from: [20], parse: (x: string) => Number(x), serialize: (x: number) => String(x) } } });
+/** Hosts add settings of their own to the address (Supabase's "supa="), which Postgres would be asked to understand. */
+const clean = (u: string) => { const x = new URL(u); for (const k of [...x.searchParams.keys()]) if (k !== "sslmode") x.searchParams.delete(k); return x.toString(); };
+export const sql = postgres(clean(cfg.url), { max: Number(env.DB_POOL ?? (env.VERCEL ? 3 : 10)), prepare: !env.VERCEL, onnotice: () => {}, types: { bigint: { to: 20, from: [20], parse: (x: string) => Number(x), serialize: (x: number) => String(x) } } });
 export type Tx = postgres.TransactionSql | typeof sql;
 
 // Two server keys: the log key signs checkpoints and receipts, the operator key signs redactions and concepts.

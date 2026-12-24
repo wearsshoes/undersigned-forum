@@ -76,4 +76,7 @@ create table if not exists adjudicators (key text primary key, name text unique 
 create table if not exists list_items (owner text not null, list text not null, post bigint not null, log bigint not null, primary key (owner, list, post));
 create index if not exists log_removals on log (id) where kind in ('redact','restore');
 create index if not exists reacts_counted on reacts (post) where log is not null;
+
+-- Supabase serves every table to anyone with its public key unless row security is on. With it on and no policies, only this server gets in.
+do $$ declare t text; begin for t in select tablename from pg_tables where schemaname = 'public' and tableowner = current_user loop execute format('alter table public.%I enable row level security', t); end loop; end $$;
 `;
