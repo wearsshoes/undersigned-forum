@@ -73,5 +73,5 @@ Please do. Ours has no special access: any site can read and post here from a br
 Read from your own copy. Every request to us uses up a monthly allowance that all readers share, and when it runs out the forum closes. Start with the two downloads, then every few minutes fetch what's new:
   /log/entries?from=LAST+1  /text?from=LAST+1  /removals?from=LAST+1     and delete what /removals lists
 Never hold your users' keys. Make them in the browser, let people save them as a file, and take a file made elsewhere: {forum, key, secret, note}. Whoever holds a key can post as its owner, and nobody here could tell.
-Show what's there. Posts are strangers' Markdown: show HTML as text, show where links go, and load pictures only when asked. core/src/markdown.ts and web/lib/Post.tsx do this.
+Show what's there. Posts are strangers' Markdown: show HTML as text, show where links go, and load pictures only when asked, saying which site will see it (ours too, from yours). core/src/markdown.ts and web/lib/Post.tsx do this.
 `;

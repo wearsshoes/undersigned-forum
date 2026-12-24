@@ -1,16 +1,16 @@
 "use client";
 // A post the way its author laid it out. Each sentence is a span you can pick. Nothing a program would read is hidden from people:
 // HTML shows as text, links show where they go, and link titles and code labels are written out.
-import Link from "next/link"; import { createElement as h, Fragment, useMemo, useState, type ReactNode } from "react";
+import Link from "next/link"; import { createElement as h, Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { deal, parse, safeUrl, sentenceAt, units, type Nodes } from "@forum/core/markdown";
 interface Seg { n: number; el: ReactNode }
 export interface Pick { on?: number[]; up?: Record<number, number>; onPick?: (n: number) => void }
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
 
 function Picture({ url, alt }: { url: string; alt: string }) {
-  const [show, setShow] = useState(false), [bad, setBad] = useState(false);
+  const [show, setShow] = useState(false), [bad, setBad] = useState(false), [ours, setOurs] = useState(false); useEffect(() => setOurs(host(url) === host(location.href)), [url]); // whoever serves this page already knows you're here
   return <span className="pic" onClick={(e) => e.stopPropagation()}>{show && !bad && <img src={url} alt={alt} referrerPolicy="no-referrer" decoding="async" onError={() => setBad(true)} />}
-    <span className="cap">Picture: {alt} <span className="soft">({host(url)})</span></span>{bad ? <span className="cap red">It couldn't be loaded.</span> : !show && <span className="cap"><button type="button" className="plain" onClick={() => setShow(true)}>Load it</button> <span className="soft">{host(url)} will see that you did.</span></span>}</span>;
+    <span className="cap">Picture: {alt} <span className="soft">({host(url)})</span></span>{bad ? <span className="cap red">It couldn't be loaded.</span> : !show && <span className="cap"><button type="button" className="plain" onClick={() => setShow(true)}>Load it</button>{!ours && <span className="soft"> {host(url)} will see that you did.</span>}</span>}</span>;
 }
 function Sentence({ n, on, up, onPick, children }: Pick & { n: number; children: ReactNode }) {
   const picked = !!on?.includes(n), c = up?.[n]; if (!onPick) return picked ? <span className="s on">{children}</span> : <>{children}</>;
