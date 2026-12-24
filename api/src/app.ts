@@ -487,8 +487,8 @@ app.get("/new", async (c) => { const h = await sql`select max(id) id from log`, 
   c.header("cache-control", "public, max-age=0, s-maxage=5"); c.header("vary", "accept"); return c.json({ ...(await feed(from, int(c.req.query("n"), 200, 500))), bell: cfg.bell || undefined }); });
 app.get("/stats", async (c) => { await flush(); return c.json(await stats(int(c.req.query("days"), 14, 400))); });
 app.get("/removals", async (c) => {
-  const from = Math.max(0, Number(c.req.query("from")) || 0), n = int(c.req.query("n"), 500, 2000), r = await sql`select id, entry from log where kind in ('redact','restore') and id >= ${from} order by id limit ${n + 1}`;
-  const [h] = await sql`select max(id) id from log`; return c.json({ from, entries: r.slice(0, n).map((x) => x.entry), next: r.length > n ? r[n]!.id : Number(h!.id ?? -1) + 1, more: r.length > n, ask: "If you hold a copy, delete the text and salt of each post named here, and anything worked out from them." });
+  const from = Math.max(0, Number(c.req.query("from")) || 0), n = int(c.req.query("n"), 500, 2000), [h] = await sql`select max(id) id from log`, end = Number(h!.id ?? -1); // the end first, or a removal landing in between would be missed for good
+  const r = await sql`select id, entry from log where kind in ('redact','restore') and id between ${from} and ${end} order by id limit ${n + 1}`; return c.json({ from, entries: r.slice(0, n).map((x) => x.entry), next: r.length > n ? r[n]!.id : Math.max(from, end + 1), more: r.length > n, ask: "If you hold a copy, delete the text and salt of each post named here, and anything worked out from them." });
 });
 app.get("/log/proof", async (c) => {
   const id = Number(c.req.query("id")), size = Number(c.req.query("size")), [m] = await sql`select max(size) n from checkpoints`;

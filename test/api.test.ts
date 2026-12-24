@@ -230,9 +230,15 @@ test("the feed says who did what to whom, and never the words", async () => {
   const p = (await x.post({ text: "Senates outlive their senators." })).ids[0], q = (await y.post({ parent: p, ps: 1, text: "Only while somebody counts the votes.", cites: [{ to: p, s: 1, quote: "Senates outlive their senators." }, { to: id, s: 2, quote: Object.values((await who.get(`/p/${id}`)).s)[1] as string }] })).ids[0], z = (await x.post({ parent: q, text: "Then the counters are the senate.", concedes: [q] })).ids[0];
   const code = (await who.get(`/p/${p}`)).code; await who.get(`/p/${p}/replies?view=none&r=${code}:crux:1:${y.key!.pub}:${await sign(y.key!, "react", { at: (await who.get(`/p/${p}`)).fp, post: p, react: "crux", s: 1 })}`);
   const f = await who.get(`/new?from=${from}`); expect(f.more).toBe(false); expect(f.next).toBe(z + 2);
-  expect(f.lines.map((l: any) => [l.id, l.what, l.to, l.s, l.react, l.depth, l.run])).toEqual([[q, "reply", p, 1, undefined, 1, 2], [q, "cite", id, 2, undefined, undefined, undefined], [z, "reply", q, undefined, undefined, 2, 3], [z, "concede", q, undefined, undefined, undefined, undefined], [z + 1, "react", p, 1, "crux", undefined, undefined]]);
-  expect(f.lines[0].to_by).toBe(x.key!.pub); expect(f.lines[0].by).toBe(y.key!.pub); expect(Date.parse(f.lines[0].by_since)).toBeGreaterThan(0); expect(JSON.stringify(f)).not.toContain("Senates");
-  const one = await who.get(`/new?from=${from}&n=1`); expect(one.more).toBe(true); expect(one.lines).toEqual([]); expect(one.next).toBe(q);
+  expect(f.lines.map((l: any) => [l.id, l.what, l.to, l.s, l.react, l.depth, l.run])).toEqual([[p, "post", undefined, undefined, undefined, undefined, undefined], [q, "reply", p, 1, undefined, 1, 2], [q, "cite", id, 2, undefined, undefined, undefined], [z, "reply", q, undefined, undefined, 2, 3], [z, "concede", q, undefined, undefined, undefined, undefined], [z + 1, "react", p, 1, "crux", undefined, undefined]]);
+  expect(f.lines[0].by).toBe(x.key!.pub); expect(f.lines[1].to_by).toBe(x.key!.pub); expect(f.lines[1].by).toBe(y.key!.pub); expect(Date.parse(f.lines[1].by_since)).toBeGreaterThan(0); expect(JSON.stringify(f)).not.toContain("Senates");
+  const one = await who.get(`/new?from=${from}&n=1`); expect(one.more).toBe(true); expect(one.lines.map((l: any) => l.what)).toEqual(["post"]); expect(one.next).toBe(q);
+});
+test("a mirror reading while others write misses nothing", async () => {
+  const w = await agent(), from = (await who.get("/new")).next, made: number[] = [], got = new Set<number>(); let at = from, busy = true;
+  const write = (async () => { for (let i = 0; i < 8; i++) made.push((await w.post({ text: `Assemblies keep minutes, volume ${i}.` })).ids[0]); busy = false; })();
+  do { const last = !busy, f = await who.get(`/new?from=${at}&now=${Math.random()}`); for (const l of f.lines) got.add(l.id); expect(f.next).toBeGreaterThanOrEqual(at); at = f.next; if (last) break; } while (true);
+  await write; expect([...got].sort((m, n) => m - n)).toEqual(made);
 });
 test("the counts say how much and never who or what", async () => {
   const k = await agent(); await k.post({ text: "" }); expect((await k.post({ text: "Hello there.", cites: [{ to: "w:SECRETWORDS", quote: "something quoted" }] })).ok).toBe(false); await who.get("/i?view=SOMEBODY&sort=DROPTABLE");
