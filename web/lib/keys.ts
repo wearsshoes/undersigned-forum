@@ -81,5 +81,5 @@ export async function newPasskey() {
   if (!c.getClientExtensionResults().prf?.enabled) { void (PublicKeyCredential as any).signalUnknownCredential?.({ rpId: domain, credentialId: b64u(new Uint8Array(c.rawId)) })?.catch(() => {}); return; } // ask the device to drop the useless one
   const seed = (await seedOf(c)) ?? (await seedOf(await ask(c.rawId))); return seed && adopt(seed, { passkey: true });
 }
-export const why = (e: any, making = false) => (e?.name === "NotAllowedError" ? (making ? "No passkey was created. It may have been cancelled." : "No passkey was used. Either it was cancelled, or this device has none for this forum.") : (e?.message ?? "That didn't work."));
+export const why = (e: any, making = false) => (e?.name === "NotAllowedError" ? (making ? "No passkey was created. It may have been cancelled." : `No passkey was used. Either it was cancelled, or this device didn't find one for this forum.${/iPhone|iPad|Macintosh/.test(navigator.userAgent) ? " If yours is in Apple's Passwords app, open Settings, then General, then AutoFill & Passwords, and make sure Passwords is turned on. It can be off if you use another password manager." : ""}`) : (e?.message ?? "That didn't work."));
 export async function usePasskey() { const seed = await seedOf(await ask()); return seed && adopt(seed, { passkey: true }); }
