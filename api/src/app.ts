@@ -9,9 +9,10 @@ import { embed } from "./embed";
 import { fault } from "@forum/core/markdown";
 import { feed, ring } from "./feed";
 import { asker, due, flush, note, note as count, shape, stats } from "./metrics";
-import { cut, heard, markdown, opening, own, read } from "./text";
+import { cut, first, heard, markdown, opening, own, read } from "./text";
 import { applyAct, choices, flags, viewOf, type View } from "./adjudicate";
 import { screen } from "./spam";
+import { details, grow, ready, roots, type Branch } from "./talks";
 import { find as findWork, Unreachable, work, WORK_ID } from "./works";
 import * as puzzle from "./puzzle";
 import { GUIDE } from "./guide";
@@ -252,6 +253,44 @@ async function list(c: Ctx, where: any, head: object = {}) {
   return c.json({ ...head, ...info, everything: view.name === "none" ? undefined : without(c), sort: pg.sort, posts: kept.map((r) => ({ id: r.id, start: trim(heard(r.body, r as any).map((u) => u.text).join(" "), 80), about: r.about?.slice(0, 3) ?? undefined, reply_to: r.parent ?? undefined, replies: r.replies, cited_by: r.cited })), next: more(c, pg.seed, next) });
 }
 app.get("/i", (c) => list(c, c.req.query("roots") === "1" ? sql`p.parent is null and p.id=p.thread` : sql`p.id=p.thread`));
+/** Conversations: posts that answer nothing, each with the replies under it, in reading order. Opening words only, as in every list. */
+async function tell(bs: Branch[], view: View, url: (id: number, before: number | true) => string) {
+  const at = new Map((await details(bs)).map((r) => [r.node as number, r]));
+  return bs.map((b) => {
+    const posts: object[] = [], shown = (x: Branch["head"]) => x.face ?? x.newest ?? x.id, by = new Map(b.nodes.map((x) => [x.id, x])), top = at.get(b.head.id)!;
+    const tell = (x: Branch["head"], depth: number) => {
+      const r = at.get(x.id)!, up = x.up === null ? undefined : shown(by.get(x.up)!), left = b.more.get(x.id), vs = r.versions as number[];
+      posts.push({ id: shown(x), depth, ...(x.face && r.body ? { by: r.key, start: trim(first(r.body, r as any), 80), about: r.about?.slice(0, 3) ?? undefined } : x.why ? { left_out: x.why } : { removed: true }),
+        reply_to: r.parent ?? undefined, reply_to_s: (r.said === r.parent ? r.said_s ?? undefined : r.ps ?? undefined), under: up !== undefined && up !== r.parent ? up : undefined,
+        replies: x.kids, cited_by: x.cited, more_parts: r.parts || undefined, versions: vs.length > 1 ? vs : undefined, more: left, next: left ? url(x.id, b.next.get(x.id)!) : undefined });
+      for (const k of b.nodes) if (k.up === x.id) tell(k, depth + 1);
+    };
+    tell(b.head, 0); return { id: shown(b.head), in: top.root === b.head.id ? undefined : top.root as number, total: top.root === b.head.id ? top.n as number : undefined, latest: top.last as number ?? undefined, posts };
+  });
+}
+const NOTYET = "conversations are being put in order after an update. Try again in a minute, or read the plain list";
+const below = (view: View, each: number) => (id: number, before: number | true) => `/talks/${id}?view=${encodeURIComponent(view.name)}${each < 30 ? `&each=${each}` : ""}${before === true ? "" : `&before=${before}`}`;
+app.get("/talks", async (c) => {
+  const pg = { ...page(c), n: int(c.req.query("n"), 10, 10) }, q = c.req.query("sort") ?? "", sort = ["new", "cited", "random"].includes(q) ? q : "active", each = int(c.req.query("each"), 30, 30);
+  const view = await viewOf(c.req.query("view")); if (!view) return refuse(c, "choose whose view to use, or none", { choices: await choices(c.req.url) }); if (!(await ready())) return refuse(c, NOTYET, { do: `/i?view=${view.name}` });
+  const kept: Branch[] = [], out: Record<string, number> = {}; let off = pg.off, end = false, looked = 0, tried = 0;
+  while (kept.length < pg.n && !end && tried < 100) { // a view can turn down whole conversations. Look at 100 at most, then say where it stopped
+    const size = view.rules.length ? pg.n * 2 : pg.n, rows = await roots(sort, parseInt(pg.seed, 16) / 0x1000000, size + 1, off); end = rows.length <= size;
+    for (const b of await grow(rows.slice(0, size).map((r) => r.post), view, each)) {
+      if (kept.length === pg.n) { end = false; break; } off++; tried++; looked += b.looked; for (const [k, v] of Object.entries(b.out)) out[k] = (out[k] ?? 0) + v; if (b.head.keep) kept.push(b);
+    }
+  }
+  const count = view.name !== "none" && c.req.query("count") === "1" ? { looked_at: looked, left_out: Object.keys(out).length ? out : 0 } : {};
+  return c.json({ view: view.name, ...count, everything: view.name === "none" ? undefined : without(c), sort, talks: kept.length ? await tell(kept, view, below(view, each)) : [], next: more(c, pg.seed, end ? null : off) });
+});
+/** One post and what's under it. `before` goes on to older replies. */
+app.get("/talks/:id", async (c) => {
+  const id = idOf(c.req.param("id")), each = int(c.req.query("each"), 30, 30), before = idOf(c.req.query("before") ?? "") ?? undefined;
+  const view = await viewOf(c.req.query("view")); if (!view) return refuse(c, "choose whose view to use, or none", { choices: await choices(c.req.url) }); if (!(await ready())) return refuse(c, NOTYET);
+  const [x] = id === null ? [] : await sql`select node from places where post=${id}`; if (!x) return refuse(c, `no post ${c.req.param("id")}`);
+  const [b] = await grow([x.node], view, each, before), count = view.name !== "none" && c.req.query("count") === "1" ? { looked_at: b!.looked, left_out: Object.keys(b!.out).length ? b!.out : 0 } : {};
+  return c.json({ view: view.name, ...count, everything: view.name === "none" ? undefined : without(c), ...(await tell([b!], view, below(view, each)))[0] });
+});
 app.get("/c", async (c) => c.json({ concepts: await sql`select c.id, c.name, c.def, (select count(*)::int from tags t join posts p on p.id=t.post and p.state='public' where t.concept=c.id and t.n=0) posts from concepts c order by 4 desc, 2` }));
 app.get("/c/:id", async (c) => {
   const id = idOf(c.req.param("id")), [k] = id === null ? [] : await sql`select id, name, def, link from concepts where id=${id}`;

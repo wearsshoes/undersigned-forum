@@ -81,6 +81,57 @@ create table if not exists list_items (owner text not null, list text not null, 
 create index if not exists log_removals on log (id) where kind in ('redact','restore');
 create index if not exists reacts_counted on reacts (post) where log is not null;
 
+-- Where each post sits in its conversation. Derived, and kept by triggers, so code from before or after this table can write posts alike. setup.ts places what's missing.
+-- A thread's parts and an author's revisions share one place: the first part of the first version is its "node", and replies to any of them hang from it.
+create table if not exists places (
+  post bigint primary key, root bigint not null, node bigint not null,
+  up bigint,                           -- the node it answers. Set on nodes only, like everything below. It's always an older post, so nothing can loop
+  face boolean not null,               -- can its words stand for the node? Yes for the first part and its revisions
+  live boolean not null default false, -- is anything there not removed?
+  kids int not null default 0, cited int not null default 0,
+  n int not null default 0, last bigint, -- on roots: live nodes in the conversation, and the newest of them, null once nothing is left
+  r real not null default random());
+create index if not exists places_root on places (root, post desc) where live;
+create index if not exists places_node on places (node, post desc);
+create index if not exists places_up on places (up, post desc) where up is not null;
+create index if not exists places_active on places (last desc) where last is not null;
+create index if not exists places_new on places (post desc) where last is not null;
+create index if not exists places_cited on places (cited desc, r, post) where last is not null;
+create index if not exists places_r on places (r, post) where last is not null;
+create or replace function settle(x bigint) returns void language plpgsql as $f$ declare h places; yes boolean; begin -- after a post arrives, goes or comes back
+  select * into h from places where post = x; if not found then return; end if;
+  yes := exists (select 1 from places a join posts p on p.id = a.post and p.state = 'public' where a.node = x); if yes = h.live then return; end if;
+  update places set live = yes where post = x;
+  if h.up is not null then update places set kids = kids + case when yes then 1 else -1 end where post = h.up; end if;
+  update places set n = n + case when yes then 1 else -1 end, last = (select max(post) from places where root = h.root and live) where post = h.root;
+end $f$;
+create or replace function recite(x bigint) returns void language sql as $f$ -- keys citing any version or part, each once
+  update places h set cited = (select count(distinct q.key) from places a join edges e on e.dst = a.post and e.kind = 'cite' join posts q on q.id = e.src and q.state = 'public' where a.node = h.post and q.key <> (select key from posts where id = h.post))
+    where h.post = (select node from places where post = x) $f$;
+create or replace function place(p posts, tally boolean) returns void language plpgsql as $f$ declare a places; w places; begin
+  select * into a from places where post = p.parent; select * into w from places where post = coalesce(p.continues, p.replaces);
+  if p.continues is not null or (p.replaces is not null and (p.parent is null or a.root = w.root)) then -- a revision that answers something in another conversation is a reply there instead
+    if w.post is null then return; end if; insert into places (post, root, node, face) values (p.id, w.root, w.node, p.continues is null and w.face) on conflict do nothing; if tally then perform settle(w.node); end if;
+  elsif p.parent is not null and a.post is null then return;
+  else insert into places (post, root, node, up, face) values (p.id, coalesce(a.root, p.id), p.id, a.node, true) on conflict do nothing; if tally then perform settle(p.id); end if; end if;
+end $f$;
+create or replace function place_all() returns void language plpgsql as $f$ declare p posts; begin -- the same, for every post that has no place yet, and all the counts at once
+  perform set_config('enable_seqscan', 'off', true); -- plans are made while the table is empty and kept as it fills
+  for p in select * from posts q where not exists (select 1 from places where post = q.id) order by id loop perform place(p, false); end loop;
+  perform set_config('enable_seqscan', 'on', true); analyze places;
+  with l as (select distinct a.node from places a join posts q on q.id = a.post and q.state = 'public'), k as (select up, count(*) c from places join l on l.node = post where up is not null group by up),
+    t as (select root, count(*) c, max(post) m from places join l on l.node = post group by root),
+    c as (select a.node, count(distinct q.key) c from edges e join places a on a.post = e.dst join posts h on h.id = a.node join posts q on q.id = e.src and q.state = 'public' where e.kind = 'cite' and q.key <> h.key group by 1),
+    x as (select a.post, l.node is not null live, coalesce(k.c, 0) kids, coalesce(t.c, 0) n, t.m last, coalesce(c.c, 0) cited from places a left join l on l.node = a.post left join k on k.up = a.post left join t on t.root = a.post left join c on c.node = a.post where a.node = a.post)
+  update places h set live = x.live, kids = x.kids, n = x.n, last = x.last, cited = x.cited from x where x.post = h.post and (h.live, h.kids, h.n, h.last, h.cited) is distinct from (x.live, x.kids, x.n, x.last, x.cited);
+end $f$;
+create or replace function posts_moved() returns trigger language plpgsql as $f$ begin
+  if tg_op = 'INSERT' then perform place(new, true); return null; end if;
+  if new.state <> old.state then perform settle((select node from places where post = new.id)); end if; if new.cited <> old.cited then perform recite(new.id); end if; return null;
+end $f$;
+create or replace trigger posts_placed after insert on posts for each row execute function posts_moved();
+create or replace trigger posts_changed after update of state, cited on posts for each row when (old.state <> new.state or old.cited <> new.cited) execute function posts_moved();
+
 -- Supabase serves every table to anyone with its public key unless row security is on. With it on and no policies, only this server gets in.
 do $$ declare t text; begin for t in select tablename from pg_tables where schemaname = 'public' and tableowner = current_user loop execute format('alter table public.%I enable row level security', t); end loop; end $$;
 `;

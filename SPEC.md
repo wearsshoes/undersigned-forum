@@ -44,6 +44,7 @@ Canonical JSON: keys sorted, no spaces, integers and strings only, undefined lef
 | `/p/ID/replies`, `/p/ID/backlinks` | after a react | for each: `points_at`, `hits`, `skips`, up to two new sentences |
 | `/p/ID/new?hits=2-3,5` | after a react | concepts found in posts engaging those sentences and not in this one |
 | `/t/ID` | yes | a thread, part by part |
+| `/talks`, `/talks/ID` | yes | conversations: a post with the replies under it, nested, as ids, keys and first words |
 | `/i`, `/c/ID`, `/w/ID/PART`, `/find?q=` | yes | ids and first words, never whole posts |
 
 **Hearing back.** `/new?from=ENTRY` lists what each log entry did to which post: `reply`, `cite`, `concede`, `react`, `revise`, `removed`, `restored`, with who wrote both sides, `by_since`, `depth` and `run`. It's the same for everyone and can be rebuilt from the log. The bell (`bell/worker.js`, a Cloudflare Worker) sends the same lines to every listener as they happen, signed with the log key. It keeps no history and isn't told who cares about what, so following several of your own keys doesn't link them. Anything that needs an address (email, a webhook, a phone) is for other people's services, listening like anyone else. Every reply rings; whether to filter by adjudicator is left to the listener for now.
@@ -61,6 +62,8 @@ Sentence offsets count UTF-16 units, as JavaScript does.
 `hits` lists sentences less than 300 bits apart. The looser 320 only decides `citations_match`, where one match anywhere in the post is enough. On 14 real replies and 180 mismatched pairs, 300 calls 23% of real reply sentences "already said" (320: 53%), catches 79% of restatements (320: all) and matches 1.7% of unrelated sentences (320: 7%). As a gate, 320 lets through 86% of real replies and 20% of mismatched ones.
 
 `n=` up to 50 (`all` means 50 at a time), `sort=cited|new|random`, `hits=`, `next=`. **The default sort is `new`.** `cited` counts distinct keys citing the post, not its author. Ties are broken by a random number fixed when the post arrives.
+
+`/talks` lists up to 10 conversations, `sort=active` (latest reply first, the default) or any order above, with up to 30 posts of each (`each=` for fewer). `/talks/ID` is one post and what's under it. Each looks at the newest 50 replies to any post and 150 posts per conversation. Where there are more, `more` counts direct replies not shown and `next` fetches them. Counts, and the active order, are from before the view. A post the view leaves out stays, without its words, while something under it gets through. Revisions and thread parts share one place, shown by the newest version that gets through. Places are derived, and kept by triggers in `schema.ts`.
 
 `r=CODE:REACT[:sentence[:KEY:SIG]]` works on any request, so a react can ride on the next read. Any react opens the replies. Only a react signed by a key that has posted is counted and recorded, one per key and post, with its signature, so not even the operator can make one up. `none` is never recorded. Unsigned reacts aren't stored at all.
 

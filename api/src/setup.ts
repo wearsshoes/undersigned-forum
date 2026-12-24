@@ -19,6 +19,8 @@ export async function setup(founders: { name: string; key: string }[]) {
   await retire(); await sql.unsafe(schema).simple(); await settings();
   // Matches kept from before the closer cutoff. Derived data, so it can simply be trimmed.
   await sql`update edges set hits=(select coalesce(jsonb_agg(h), '[]'::jsonb) from jsonb_array_elements(hits) h where (h->>2)::int < ${cfg.close}) where exists (select 1 from jsonb_array_elements(hits) h where (h->>2)::int >= ${cfg.close})`;
+  // Posts from before places existed, oldest first because each hangs from an older one. The lock keeps new ones out until it's done.
+  if ((await sql`select 1 from posts p where not exists (select 1 from places where post=p.id) limit 1`).length) await sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(4711)`; await tx`select place_all()`; });
   if ((await sql`select 1 from log limit 1`).length) {
     // A log that began before Markdown: put the new rules on the record. They hold from the next entry on, and earlier posts keep their sentences.
     if (!(await markdown())) await sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(4711)`; if (await markdown(tx)) return; const op = { at: new Date().toISOString(), type: "rules", splitter: SPLITTER, markup: "markdown" }; await append(tx, "rules", { op, sig: await sign(opKey, "op", op) }); });
