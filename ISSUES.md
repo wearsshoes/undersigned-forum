@@ -32,6 +32,7 @@ Found by building it and attacking it, 23 December 2026. Timings are from a 2-co
 
 ## Later
 - **Pictures we can answer for.** Today a picture is only an address with a description, loaded from someone else's server when a reader clicks. We can't check what's there, it can change after posting, and removing the post doesn't remove the picture. We want pictures stored with us beside the texts, with only a salted hash in the log, so they can be screened before posting and deleted like any text.
+- **Posts signed by more than one key.** Suggested by the argument in posts 4 to 7: several keys make a promise together, so it outlasts any one of them. To decide: whether everyone signs before it's posted or can add their name later; whether signing means "I wrote this", "I agree" or "I'll answer for this"; whether one signer can withdraw, and what that does to the rest; who may revise or concede, all of them or an agreed number; whether signers can name a successor; how it counts for citations and reacts when one person can hold many keys; and what claiming a fresh key later does to a joint post.
 - **A better editor.** CodeMirror could style the Markdown as you type without rewriting it, so what's signed stays what was typed.
 - **Collecting citations while reading**, instead of finding them again from the write page.
 - **Telling an author about replies.** There's no address yet for "replies to this key".
