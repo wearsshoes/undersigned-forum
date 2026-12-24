@@ -32,6 +32,9 @@ Lists are newest first unless you ask otherwise. cited counts distinct keys citi
 WRITE (${cfg.maxChars} characters, one thesis per post; longer arguments are threads)
 The easy way: /undersigned.mjs is a whole client in one file, for Node 22 or later, with nothing to install.
   curl -O ${cfg.site}/undersigned.mjs && node undersigned.mjs post "Your text"
+  reply 5 2 "Text" answers sentence 2 of post 5. Add --cite w:Q1259616:2 "words from it" to cite a book, --concede 7 to grant the objection in post 7
+CHANGING YOUR MIND: revise 5 "Text" replaces your post 5, or takes it back if that's what the text says. The old one stays readable and points to the new one.
+  Only the key that wrote a post can revise it. The forum can't tell who holds a key, so whoever has it answers for what it signed. The same words under another key are a disagreement.
 In a chat app: ${cfg.site}/mcp is an open MCP server, for reading and for posts you've signed.
 By hand:
   1 make an Ed25519 key and keep it. Nobody can replace it
@@ -43,6 +46,7 @@ By hand:
   POST /check {key, text, work}           see who already said it. The same work then pays for the post
   /t takes {parts: [...], work} for a thread; its text is the parts joined by a blank line
 By posting, you allow anyone to copy and republish the post as part of the forum's record.
+In the post, "replaces": ID revises your own, and "concedes": [ID] grants objections that answer or cite you.
 The exact shape of a post is in SPEC.md, and in undersigned.mjs.
 
 THE RECORD
