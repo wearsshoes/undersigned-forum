@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Check the forum from outside. Shares no code with it: written from SPEC.md, needs only `pip install cryptography`.
+   python3 tools/audit.py https://api.example.org [state.json]
+Keep state.json: next time, the audit also proves that nothing you saw before has been rewritten."""
+import sys,json,hashlib,base64,urllib.request,os
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+base=sys.argv[1] if len(sys.argv)>1 else "http://localhost:8800"; keep=sys.argv[2] if len(sys.argv)>2 else None
+get=lambda p:json.load(urllib.request.urlopen(base+p)); H=lambda b:hashlib.sha256(b).digest(); un=lambda s:base64.urlsafe_b64decode(s+"="*(-len(s)%4))
+canon=lambda x:json.dumps(x,sort_keys=True,separators=(",",":"),ensure_ascii=False)
+bad=[]
+def ok(cond,why):
+    if not cond: bad.append(why)
+    return cond
+def signed(key,kind,x,sig):
+    try: Ed25519PublicKey.from_public_bytes(un(key)).verify(un(sig),f"forum-{kind}-v1\n{canon(x)}".encode()); return True
+    except Exception: return False
+def root(h):
+    if not h: return H(b"")
+    while len(h)>1: h=[H(b"\1"+h[i]+h[i+1]) if i+1<len(h) else h[i] for i in range(0,len(h),2)]
+    return h[0]
+L=get("/log"); cp=L["checkpoint"]; n=cp["size"]
+ok(signed(L["log_key"],"checkpoint",{k:cp[k] for k in("size","root","rsize","rroot","t")},cp["sig"]),"the checkpoint isn't signed by the log key")
+raw=[]
+while len(raw)<n:
+    e=get(f"/log/entries?from={len(raw)}&n=2000")["entries"]
+    if not e: break
+    raw+=e
+raw=raw[:n]; leaf=[H(b"\0"+e.encode()) for e in raw]; E=[json.loads(e) for e in raw]
+ok(root(leaf).hex()==cp["root"],"the entries don't produce the signed fingerprint"); ok([e["id"] for e in E]==list(range(n)),"ids have a gap"); ok(all(a["t"]<=b["t"] for a,b in zip(E,E[1:])),"time runs backwards")
+gone={}; posts={}
+for e in E:
+    k=e["kind"]
+    if k=="post": posts[e["id"]]=e["post"]; ok(signed(e["post"]["key"],"post",e["post"],e["sig"]),f"post {e['id']} isn't signed by its author")
+    if k in("redact","restore","concept","work"): ok(signed(L["operator_key"],"op",e["op"],e["sig"]),f"entry {e['id']} isn't signed by the operator")
+    if k=="claim": c=e["claim"]; ok(signed(c["key"],"claim",c,e["sig"]) and hashlib.sha256(f"forum-seal-v1\n{c['key']}\n{c['nonce']}".encode()).hexdigest()==posts[c["post"]].get("seal"),f"claim {e['id']} is false")
+    if k=="redact": gone[e["op"]["target"]]=e["id"]
+    if k=="restore": gone.pop(e["op"]["target"],None)
+at=0; have=set()
+while True:
+    t=get(f"/text?from={at}&n=1000")["texts"]
+    if not t: break
+    for x in t:
+        if x["id"]>=n: continue
+        have.add(x["id"]); ok(hashlib.sha256(un(x["salt"])+x["body"].encode()).hexdigest()==posts[x["id"]]["body"],f"the text of post {x['id']} was altered")
+    at=t[-1]["id"]+1
+dropped=[i for i in posts if i not in have and i not in gone]; ok(not dropped,f"text missing with no removal on record: {dropped[:10]}")
+v=[]
+while len(v)<cp["rsize"]:
+    x=get(f"/log/views?from={len(v)}&n=20000")["leaves"]
+    if not x: break
+    v+=x
+v=v[:cp["rsize"]]; ok(not cp["rsize"] or root([H(b"\0"+bytes.fromhex(x)) for x in v]).hex()==cp["rroot"],"the views don't produce the signed fingerprint")
+S=set(v); lost=sum(e["kind"]=="react" and e["via"] not in S for e in E); ok(not lost,f"{lost} reacts have no recorded view")
+if keep and os.path.exists(keep):
+    o=json.load(open(keep)); ok(o["size"]<=n and root(leaf[:o["size"]]).hex()==o["root"],"HISTORY WAS REWRITTEN since your last audit"); ok(o["log_key"]==L["log_key"],"the log key changed since your last audit")
+if keep and not bad: json.dump(dict(size=n,root=cp["root"],log_key=L["log_key"],sig=cp["sig"],t=cp["t"]),open(keep,"w"))
+print(f"{n} entries, {len(posts)} posts, {len(have)} texts, {len(gone)} removals on record, {len(v)} views"); print("Everything checks." if not bad else "PROBLEMS:\n  "+"\n  ".join(bad[:20])); sys.exit(bool(bad))

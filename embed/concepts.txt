@@ -1,0 +1,110 @@
+consent of the governed|A government is legitimate only if the people subject to it have agreed to be ruled.
+tacit consent|Living in a country or using its benefits counts as agreeing to its laws without saying so.
+right of exit|People must be free to leave a state or community whose rule they reject.
+social contract|Political order is justified as an agreement that everyone would make with everyone else.
+state of nature|What life among people would be like if there were no government at all.
+absolute sovereignty|A ruler with undivided and unlimited power is needed to prevent civil war.
+popular sovereignty|Supreme political power belongs to the people and rulers only borrow it.
+divine right of kings|Monarchs hold their authority directly from God and answer only to God.
+hereditary monarchy|Whether political power should pass by birth within one family.
+majority tyranny|A majority can use democratic power to oppress a minority.
+faction|Groups united by a common interest pursue it against the rights of others or the public good.
+separation of powers|Making, executing and judging laws should be placed in different hands.
+checks and balances|Each branch of government is given the means and motive to resist the others.
+rule of law|Rulers and officials are bound by the same known public rules as everyone else.
+constitutional limits|A higher law fixes what government may do and cannot be changed by ordinary legislation.
+federalism|Power is divided between a central government and self-governing states or provinces.
+small republics|Self-government can only survive in small and homogeneous territories.
+large republics|A large and diverse republic protects liberty better than a small one.
+representation|Whether elected deputies should act on their own judgment or on the wishes of those who chose them.
+direct democracy|Citizens should decide laws themselves rather than through elected deputies.
+sortition|Public offices should be filled by random lot instead of election.
+epistocracy|People with more knowledge should have more political power.
+democratic boundary problem|Voting cannot settle who counts as part of the people entitled to vote.
+universal suffrage|Every adult should have an equal right to vote.
+deliberative democracy|Decisions are legitimate when they come out of free public reasoning among citizens.
+general will|The common interest of the whole people, as distinct from the sum of private wants.
+public reason|Laws must be justified by reasons that citizens of every faith and outlook could accept.
+aristocracy|Rule by a small class held to be best in virtue or birth.
+oligarchy|The rich few rule in their own interest.
+philosopher rulers|The wise should govern because only they know what is good for the city.
+mixed government|A stable constitution combines monarchical, aristocratic and popular elements.
+tyranny|Rule by one person for his own benefit and against the law.
+right of revolution|A people may overthrow a government that betrays its trust or tramples its rights.
+civil disobedience|Openly breaking an unjust law on grounds of conscience and accepting the penalty.
+political obligation|Why, if at all, a citizen has a moral duty to obey the law.
+anarchism|No state has rightful authority and society would be better without one.
+legitimate violence|The state claims the sole right to use force within its territory.
+harm principle|Power may be used against a person only to prevent harm to others.
+paternalism|Interfering with people for their own good and against their will.
+negative liberty|Freedom is the absence of interference by other people.
+positive liberty|Freedom requires the real means and capacity to act on one's own choices.
+republican liberty|Freedom means not being subject to anyone's arbitrary power, even if it goes unused.
+freedom of speech|Opinions must be allowed to be expressed even when most people think them false or offensive.
+liberty of conscience|The state must not force religious belief or punish people for it.
+separation of church and state|Religious bodies and civil government should have no authority over one another.
+civil religion|A state needs shared sacred beliefs to hold its citizens together.
+custom and prejudice|Society presses everyone to conform and mistakes its habits for reason.
+individuality|People should develop their own character and way of living rather than copy others.
+tradition|Inherited institutions carry the wisdom of generations and should be reformed with caution.
+abstract rights|Rights derived from pure reason are a dangerous guide to politics, which depends on circumstance.
+natural rights|People have rights by nature that exist before any government and that none may take away.
+natural law|Moral rules discoverable by reason bind all people whatever their governments decree.
+natural equality|People are born equal, with none having natural authority over another.
+property from labour|A person comes to own something by mixing their labour with it.
+private property|Whether individuals should hold exclusive control over land and goods.
+common ownership|Land and the means of production should belong to the community.
+origin of inequality|Social and economic inequality arose from historical development and not from nature.
+redistribution|Wealth should be taxed from the rich and moved to the poor.
+public relief of poverty|Society owes the poor, the old and the sick support as a right and not as charity.
+taxation|When and with whose agreement the state may take part of its subjects' property.
+public debt|Governments borrow and leave the burden to later taxpayers.
+exploitation|Owners gain by taking the value that workers produce.
+class struggle|History is driven by conflict between economic classes.
+alienation|Workers lose control over their work and its products and become estranged from themselves.
+division of labour|Work is split into specialised tasks and people come to depend on one another.
+free market|Prices and voluntary exchange coordinate people better than central planning can.
+collective action problem|Everyone would gain from cooperating but each has reason to leave it to others.
+tragedy of the commons|A resource open to all is ruined because each user gains by taking more.
+trust and covenants|Promises have no force without a power to make people keep them.
+fear and security|People submit to government mainly out of fear and desire for safety.
+human nature as selfish|People are driven by self-interest, pride and the desire for power.
+natural sociability|Human beings are by nature political animals who can flourish only in a community.
+civic virtue|A free state depends on citizens who put the common good before private gain.
+moral education|The state should shape the character of its citizens through education.
+corruption|Private interest or money bends public office away from the common good.
+the end justifies the means|Rulers may act cruelly or deceitfully when the safety of the state requires it.
+reputation of rulers|A ruler must manage how he appears and is feared or loved by his subjects.
+luxury and decline|Wealth and refinement corrupt morals and weaken nations.
+standing armies|A permanent professional army in peacetime threatens the liberty of the people.
+citizen militia|A country should be defended by its own armed citizens and not by hired soldiers.
+just war|The conditions under which it is right to go to war and how it may be fought.
+right of conquest|Whether victory in war gives a victor lawful authority over the defeated.
+slavery|One person is held as the property of another.
+colonial independence|A distant colony is entitled to separate from the country that rules it.
+national self-determination|A people with a shared identity is entitled to govern itself.
+patriotism|Special love and loyalty owed to one's own country.
+open borders|People should be free to move and settle in whatever country they choose.
+perpetual union|Whether member states of a union may withdraw or are bound together permanently.
+treaties and alliances|How independent states should make and keep agreements with each other.
+equality of women|Women are entitled to the same education, rights and independence as men.
+marriage and family|Authority between husbands and wives and between parents and children.
+paternal authority|Whether political power derives from a father's natural power over his family.
+rights of the living|No generation may bind those that come after it by its laws.
+future generations|People not yet born have claims on how we act now.
+punishment|What gives the state the right to punish and how much is deserved.
+judicial independence|Judges must be secure from pressure by rulers and legislators.
+executive energy|A government needs a single vigorous executive able to act quickly.
+bureaucracy|Offices and officials multiply and serve their own interests.
+public opinion|Governments rest on what the people believe and tolerate.
+flattery and demagogues|Popular leaders win power by telling the people what they want to hear.
+gradual reform|Change should be made piece by piece within existing institutions.
+sweeping revolution|Society should be remade from its foundations all at once.
+justice as each doing their part|Justice is each class and each part of the soul doing its own proper work.
+justice as the interest of the stronger|What is called just is only what serves those who hold power.
+justice as fairness|Fair rules are the ones people would choose without knowing their own position in society.
+utility|Laws should be judged by how much happiness they produce overall.
+moral status of artificial minds|Whether thinking machines can hold rights or be members of a political community.
+political standing of non-citizens|What a state owes to people subject to its power who have no vote.
+algorithmic rule|Decisions about people made by automated systems instead of accountable officials.
+animal standing|Whether animals have claims that political communities must respect.

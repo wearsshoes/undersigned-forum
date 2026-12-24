@@ -1,0 +1,433 @@
+import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { cors } from "hono/cors";
+import { b64u, bodyHash, canonical, citeTargets, consistencyProof, hex, inclusionProof, leafHash, random, REACTS, receiptLeaf, sealFor, sign, split, squash, unb64u, unhex, utf8, verify, type Body, type Envelope } from "@forum/core";
+import { cfg, logKey, opKey, sql, type Tx } from "./config";
+import { append, LOG, range, VIEWS } from "./log";
+import { embed } from "./embed";
+import * as puzzle from "./puzzle";
+import { GUIDE } from "./guide";
+
+export const app = new Hono();
+app.use("*", cors({ origin: "*", allowHeaders: ["content-type", "x-forum-key", "x-forum-time", "x-forum-sig"] }));
+app.use("*", bodyLimit({ maxSize: 1 << 20, onError: (c) => c.json({ ok: false, why: "that request is over 1 MB" }, 413) }));
+app.use("*", async (c, next) => { await next(); if (!c.res.headers.has("cache-control")) c.header("cache-control", "no-store"); });
+app.onError((e, c) => { console.error(e); return c.json({ ok: false, why: "something broke on our side" }, 500); });
+
+// ---------- helpers ----------
+const refuse = (c: Context, why: string, extra: object = {}) => c.json({ ok: false, why, ...extra }); // 200 on purpose: agents' tools often hide error pages
+const reject = (c: Context, why: string, code: 400 | 401 | 409 | 422 | 429 = 422) => c.json({ ok: false, why }, code);
+const int = (x: string | undefined, d: number, max: number) => { const n = Number(x); return x === "all" ? max : Number.isInteger(n) && n > 0 ? Math.min(n, max) : d; };
+const idOf = (x: string) => (/^\d{1,12}$/.test(x) ? Number(x) : null);
+const ranges = (x?: string) => { // "3-6,8" -> [3,4,5,6,8]
+  if (!x) return null; const out = new Set<number>();
+  for (const p of x.split(",")) { const m = /^(\d{1,3})(?:-(\d{1,3}))?$/.exec(p.trim()); if (!m) continue; for (let i = +m[1]!; i <= Math.min(+(m[2] ?? m[1]!), +m[1]! + 200); i++) out.add(i); }
+  return out.size ? [...out] : null;
+};
+const WORK = /^w:([a-z0-9-]{1,40})(?::([a-z0-9.-]{1,16}))?$/;
+const isKey = (k: unknown): k is string => typeof k === "string" && /^[A-Za-z0-9_-]{43}$/.test(k);
+const isSig = (x: unknown): x is string => typeof x === "string" && /^[A-Za-z0-9_-]{86}$/.test(x); // strict: a loose decoder would let text into the permanent log
+const isHash = (h: unknown): h is string => typeof h === "string" && /^[0-9a-f]{64}$/.test(h);
+
+/** Optional signed GET. Returns the key, "" if unsigned, or null if the signature is bad. */
+async function reader(c: Context): Promise<string | null> {
+  const key = c.req.header("x-forum-key"); if (!key) return "";
+  const t = c.req.header("x-forum-time") ?? "", u = new URL(c.req.url);
+  if (Math.abs(Date.now() - Date.parse(t)) > 300_000 || Number.isNaN(Date.parse(t))) return null;
+  return (await verify(key, "get", { path: u.pathname + u.search, t }, c.req.header("x-forum-sig") ?? "")) ? key : null;
+}
+type Post = Record<string, any>;
+const post = async (id: number): Promise<Post | undefined> => (await sql`select * from posts where id=${id}`)[0];
+const bodyOf = async (id: number): Promise<{ body: Body; salt: Uint8Array } | null> => {
+  const [r] = await sql`select body, salt from bodies where id=${id} and state='public'`;
+  return r ? { body: JSON.parse(r.body), salt: new Uint8Array(r.salt) } : null;
+};
+export const cut = (text: string, ends: number[]) => ends.map((e, i) => text.slice(i ? ends[i - 1] : 0, e));
+const numbered = (s: string[]) => Object.fromEntries(s.map((x, i) => [i + 1, x]));
+
+/** Serve one post and issue its receipt. Every reading of a post goes through here. */
+async function serve(p: Post, who: string, opts: { receipt?: boolean } = {}) {
+  const [b, extra, cites] = await Promise.all([
+    bodyOf(p.id),
+    sql`select (select min(id) from posts where continues=${p.id} and key=${p.key}) as next, (select max(id) from posts where replaces=${p.id}) as newer,
+        (select count(*) from posts where thread=${p.thread}) as parts, (select count(*) from posts where thread=${p.thread} and id<=${p.id}) as part,
+        (select json_agg(distinct src) from edges where dst=${p.id} and kind='concedes') as conceded_by,
+        (select key from claims where post=${p.id}) as claimed,
+        (select entry from log where id=${p.redaction ?? -1}) as redaction`,
+    sql`select coalesce(dst::text, work) as to, s, quote from edges where src=${p.id} and kind='cite' order by dst nulls last, work`,
+  ]);
+  const x = extra[0]!;
+  if (!b) {
+    const r = x.redaction ? JSON.parse(x.redaction) : null;
+    return { id: p.id, t: p.t, redacted: r ? { by_entry: r.id, action: r.op.action, grounds: r.op.grounds, issued_by: r.op.by } : true, hash: p.hash, replies: p.replies, cited_by: p.cited };
+  }
+  let code: string | undefined;
+  if (opts.receipt !== false) {
+    code = `${p.id}.${b64u(random(16))}`;
+    await sql`insert into receipts (leaf, post, key) values (${Buffer.from(unhex(receiptLeaf(code, p.hash, who)))}, ${p.id}, ${who || null})`;
+  }
+  const parts = Number(x.parts);
+  return {
+    id: p.id, t: p.t, by: p.key, claimed_by: x.claimed ?? undefined, s: numbered(cut(b.body.text, p.ends)),
+    parent: p.parent ?? undefined, parent_s: p.ps ?? undefined,
+    cites: cites.length ? cites.map((c) => ({ to: /^\d+$/.test(c.to) ? Number(c.to) : c.to, s: c.s ?? undefined, quote: c.quote })) : undefined,
+    thread: parts > 1 ? { root: p.thread, part: Number(x.part), of: parts, next: x.next ? Number(x.next) : undefined } : undefined,
+    replaces: p.replaces ?? undefined, replaced_by: x.newer ? Number(x.newer) : undefined, conceded_by: x.conceded_by ?? undefined,
+    hidden: p.state === "hidden" || undefined, replies: p.replies, cited_by: p.cited,
+    code, react: code ? `/p/${p.id}/replies?r=${code}:REACT[:sentence]` : undefined,
+  };
+}
+
+/** r=CODE:react[:sentence], comma separated. May ride on any request. */
+async function applyReacts(c: Context, who: string): Promise<{ ok: Set<number>; note?: string }> {
+  const ok = new Set<number>(); let note: string | undefined;
+  for (const item of (c.req.query("r") ?? "").split(",").filter(Boolean).slice(0, 10)) {
+    const [code = "", react, s] = item.split(":"), id = idOf(code.split(".")[0] ?? ""), p = id === null ? undefined : await post(id);
+    if (!p) { note = `no such post in ${code}`; continue; }
+    let leaf: Buffer | null = null, key: string | null = null;
+    for (const k of new Set([who, ""])) { const l = Buffer.from(unhex(receiptLeaf(code, p.hash, k))); if ((await sql`select 1 from receipts where leaf=${l}`).length) { leaf = l; key = k || null; break; } }
+    if (!leaf) { note = `${code} isn't a code we issued to you`; continue; }
+    if (react !== undefined) {
+      if (!(react in REACTS)) { note = `no react called "${react}". Choose one of: ${Object.keys(REACTS).join(", ")}`; continue; }
+      const n = s && /^\d+$/.test(s) && +s >= 1 && +s <= p.ends.length ? +s : null;
+      await sql.begin(async (tx) => {
+        const [ins] = await tx`insert into reacts (post, react, s, leaf, key) values (${p.id}, ${react}, ${n}, ${leaf}, ${key}) on conflict do nothing returning id`;
+        if (ins && react !== "none") { // "none" is counted but not logged
+          const e = await append(tx, "react", { post: p.id, react, s: n ?? undefined, via: hex(leaf!), key: key ?? undefined });
+          await tx`update reacts set log=${e.id} where id=${ins.id}`;
+        }
+      });
+    }
+    if ((await sql`select 1 from reacts where post=${p.id} and (leaf=${leaf} or key=${key || " "})`).length) ok.add(p.id);
+    else note = `add a react: r=${code}:none is fine`;
+  }
+  return { ok, note };
+}
+const reacted = async (id: number, who: string, ok: Set<number>) => ok.has(id) || (!!who && (await sql`select 1 from reacts where post=${id} and key=${who}`).length > 0);
+const gate = (c: Context, p: Post, note?: string) => refuse(c, note ?? "react to this post first, then you can see what others said", {
+  replies: p.replies, cited_by: p.cited, do: `GET /p/${p.id} for a code, then ${new URL(c.req.url).pathname}?r=CODE:REACT`, reacts: REACTS });
+
+async function start(c: Context, id: string) {
+  const who = await reader(c); if (who === null) return { err: reject(c, "that signature doesn't check out", 401) };
+  const n = idOf(id), p = n === null ? undefined : await post(n), r = await applyReacts(c, who);
+  if (!p) return { err: refuse(c, `no post ${id}`) };
+  return { who, p, ...r };
+}
+
+// ---------- reading ----------
+app.get("/", (c) => c.text(GUIDE));
+app.get("/p/:id", async (c) => {
+  const s = await start(c, c.req.param("id")); if (s.err) return s.err;
+  const want = (c.req.query("with") ?? "").split(",").filter(Boolean).map((x) => x.split(":")), withs: Record<string, unknown> = {}, receipt = c.req.query("receipt") !== "0";
+  const out = await serve(s.p, s.who, { receipt });
+  for (const [k, n] of want) {
+    if (k === "parent" && s.p.parent) { const q = await post(s.p.parent); if (q) withs.parent = await serve(q, s.who, { receipt }); }
+    if (k === "cites") {
+      const ids = (await sql`select distinct dst from edges where src=${s.p.id} and kind='cite' and dst is not null order by dst limit ${int(n, 3, 5)}`).map((r) => r.dst);
+      withs.cites = await Promise.all(ids.map(async (i) => serve((await post(i))!, s.who, { receipt })));
+    }
+    if (k === "replies" || k === "backlinks") withs[k!] = { ok: false, why: "react first", do: `/p/${s.p.id}/${k}?r=CODE:REACT` };
+  }
+  return c.json({ ...out, with: want.length ? withs : undefined, note: s.note });
+});
+app.get("/p/:id/parent", async (c) => {
+  const s = await start(c, c.req.param("id")); if (s.err) return s.err;
+  const q = s.p.parent ? await post(s.p.parent) : null; return q ? c.json(await serve(q, s.who)) : refuse(c, "this post isn't a reply");
+});
+app.get("/p/:id/cites", async (c) => {
+  const s = await start(c, c.req.param("id")); if (s.err) return s.err;
+  return c.json({ of: s.p.id, cites: await sql`select coalesce(dst::text, work) as to, s, quote from edges where src=${s.p.id} and kind='cite' order by dst nulls last, work limit ${int(c.req.query("n"), 10, 100)}` });
+});
+
+const trim = (x: string, n = 140) => { const y = squash(x); return y.length > n ? y.slice(0, n - 1).replace(/[\s,;:]+\S*$/, "") + "…" : y; };
+const order = (sort: string) => sort === "new" ? sql`p.id desc` : sort === "random" ? sql`p.r, p.id` : sql`p.cited desc, p.r, p.id`;
+/** Random order starts at the seed's place on the 0..1 line. */
+const after = (pg: { sort: string; seed: string }) => pg.sort === "random" ? sql`and p.r >= ${parseInt(pg.seed, 16) / 0x1000000}` : sql``;
+const page = (c: Context) => {
+  const sort = ["new", "random"].includes(c.req.query("sort") ?? "") ? c.req.query("sort")! : "cited", [seed, off] = (c.req.query("next") ?? "").split(".");
+  return { sort, n: int(c.req.query("n"), 5, 50), seed: seed && /^[0-9a-f]{6}$/.test(seed) ? seed : hex(random(3)), off: Math.min(Number(off) || 0, 1e6), hidden: c.req.query("include") === "hidden" };
+};
+const more = (c: Context, pg: ReturnType<typeof page>, got: number) => { if (got <= pg.n) return undefined; const u = new URL(c.req.url); for (const k of ["r"]) u.searchParams.delete(k); u.searchParams.set("next", `${pg.seed}.${pg.off + pg.n}`); return u.pathname + decodeURIComponent(u.search); };
+
+async function inbound(c: Context, kind: "reply" | "cite") {
+  const s = await start(c, c.req.param("id")!); if (s.err) return s.err;
+  if (!(await reacted(s.p.id, s.who, s.ok))) return gate(c, s.p, s.note);
+  const pg = page(c), hits = ranges(c.req.query("hits"));
+  const rows = await sql`select p.*, e.hits, b.body from posts p join (select src, (array_agg(hits))[1] hits from edges where dst=${s.p.id} and kind=${kind} group by src) e on e.src=p.id left join bodies b on b.id=p.id and b.state='public'
+    where (${pg.hidden} or p.state <> 'hidden') and p.state <> 'redacted' ${hits ? sql`and exists (select 1 from jsonb_array_elements(e.hits) h where (h->>1)::int = any(${hits}))` : sql``}
+    order by ${order(pg.sort)} limit ${pg.n + 1} offset ${pg.off}`;
+  const re = await sql`select react, count(*)::int n, count(key)::int signed from reacts where post=${s.p.id} group by react order by 2 desc`;
+  const nDst = s.p.ends.length;
+  const items = rows.slice(0, pg.n).map((r) => {
+    const base = { id: r.id, replies: r.replies, cited_by: r.cited };
+    if (!r.hits || !r.body) return { ...base, hits: null, start: r.body ? trim(cut(JSON.parse(r.body).text, r.ends)[0]!) : undefined, note: "not compared yet" };
+    const h: Record<number, number> = {}, points = (r.hits as number[][]).filter((x) => x[0] === 0).map((x) => x[1]); for (const [a, b] of r.hits as number[][]) if (a) h[a] ??= b!;
+    const sents = cut(JSON.parse(r.body).text, r.ends), adds = sents.filter((_, i) => !(i + 1 in h)), hit = new Set((r.hits as number[][]).map((x) => x[1]));
+    return { ...base, points_at: points.length ? points : undefined, hits: h, skips: Array.from({ length: nDst }, (_, i) => i + 1).filter((i) => !hit.has(i)), adds: adds.slice(0, 2).map((x) => trim(x)), more_adds: Math.max(0, adds.length - 2) || undefined };
+  });
+  return c.json({ of: s.p.id, sort: pg.sort, reacts: Object.fromEntries(re.map((r) => [r.react, r.signed ? { all: r.n, signed: r.signed } : r.n])), [kind === "reply" ? "replies" : "backlinks"]: items, next: more(c, pg, rows.length) });
+}
+app.get("/p/:id/replies", (c) => inbound(c, "reply"));
+app.get("/p/:id/backlinks", (c) => inbound(c, "cite"));
+
+/** What do the posts that engage these sentences bring in that this post doesn't have? */
+app.get("/p/:id/new", async (c) => {
+  const s = await start(c, c.req.param("id")); if (s.err) return s.err;
+  if (!(await reacted(s.p.id, s.who, s.ok))) return gate(c, s.p, s.note);
+  const hits = ranges(c.req.query("hits")), n = int(c.req.query("n"), 10, 50);
+  const src = sql`(select distinct e.src from edges e join posts q on q.id=e.src and q.state='public' where e.dst=${s.p.id} and e.kind in ('reply','cite') ${hits ? sql`and exists (select 1 from jsonb_array_elements(e.hits) h where (h->>1)::int = any(${hits}))` : sql``})`;
+  const [m] = await sql`select count(*)::int n from ${src} x`;
+  const ks = await sql`select c.id, c.name, count(distinct p.key)::int authors, count(distinct p.id)::int posts, bool_or(t.n = 0) as thesis,
+      (array_agg(distinct p.id))[1:3] as some from tags t join concepts c on c.id=t.concept join posts p on p.id=t.post
+    where t.post in ${src} and t.concept not in (select concept from tags where post=${s.p.id}) group by 1, 2 order by 3 desc, thesis desc, 4 desc, 2 limit ${n}`;
+  const un = await sql`select st.post, st.n from sents st where st.post in ${src} and not exists (select 1 from tags t where t.post=st.post and t.n=st.n)
+      and not exists (select 1 from edges e, jsonb_array_elements(e.hits) h where e.src=st.post and e.dst=${s.p.id} and (h->>0)::int=st.n) order by md5(st.post::text || st.n) limit 5`;
+  const unnamed = (await Promise.all(un.map(async (u) => { const b = await bodyOf(u.post), q = await post(u.post); return b && q ? { id: u.post, s: u.n, text: trim(cut(b.body.text, q.ends)[u.n - 1]!, 200) } : null; }))).filter(Boolean);
+  return c.json({ of: s.p.id, hits: hits ?? "any", matched: m!.n, keywords: ks.map((k) => ({ concept: k.id, name: k.name, authors: k.authors, posts: k.posts, as: k.thesis ? "thesis" : "aside", some: k.some.map(Number) })), unnamed });
+});
+
+/** A thread is a list of posts, so each part still gets its own receipt. */
+app.get("/t/:id", async (c) => {
+  const s = await start(c, c.req.param("id")); if (s.err) return s.err;
+  const from = int(c.req.query("from"), 1, 1e4), n = int(c.req.query("n"), 10, 10);
+  const rows = await sql`select * from posts where thread=${s.p.thread} order by id limit ${n + 1} offset ${from - 1}`;
+  return c.json({ thread: s.p.thread, parts: await Promise.all(rows.slice(0, n).map((p) => serve(p, s.who))), next: rows.length > n ? `/t/${s.p.thread}?from=${from + n}` : undefined });
+});
+
+/** Ways in. Lists give ids and something to choose by, never whole posts. */
+async function list(c: Context, where: any, head: object = {}) {
+  const pg = page(c);
+  const rows = await sql`select p.*, b.body, (select json_agg(c.name order by t.d) from tags t join concepts c on c.id=t.concept where t.post=p.id and t.n=0) about
+    from posts p join bodies b on b.id=p.id and b.state='public' where p.state <> 'redacted' and (${pg.hidden} or p.state <> 'hidden') and ${where} ${after(pg)} order by ${order(pg.sort)} limit ${pg.n + 1} offset ${pg.off}`;
+  return c.json({ ...head, sort: pg.sort, posts: rows.slice(0, pg.n).map((r) => ({ id: r.id, start: trim(JSON.parse(r.body).text, 80), about: r.about?.slice(0, 3) ?? undefined, reply_to: r.parent ?? undefined, parts: undefined, replies: r.replies, cited_by: r.cited })), next: more(c, pg, rows.length) });
+}
+app.get("/i", (c) => list(c, c.req.query("roots") === "1" ? sql`p.parent is null and p.id=p.thread` : sql`p.id=p.thread`));
+app.get("/c", async (c) => c.json({ concepts: await sql`select c.id, c.name, c.def, (select count(*)::int from tags t join posts p on p.id=t.post and p.state='public' where t.concept=c.id and t.n=0) posts from concepts c order by 4 desc, 2` }));
+app.get("/c/:id", async (c) => {
+  const id = idOf(c.req.param("id")), [k] = id === null ? [] : await sql`select id, name, def, link from concepts where id=${id}`;
+  return k ? list(c, sql`exists (select 1 from tags t where t.post=p.id and t.concept=${id} and t.n=0)`, { concept: k }) : refuse(c, "no such concept. GET /c for the list");
+});
+app.get("/w", async (c) => c.json({ works: await sql`select slug, title, author, year, parts, (select count(distinct src)::int from edges where work = 'w:'||slug or work like 'w:'||slug||':%') cited_by from works order by 6 desc, year` }));
+app.get("/w/:slug/:part?", async (c) => {
+  const { slug, part } = c.req.param() as { slug: string; part?: string }, [w] = await sql`select slug, title, author, year, parts from works where slug=${slug}`;
+  if (!w) return refuse(c, "we don't list that work. GET /w for the list");
+  return list(c, part ? sql`p.id in (select src from edges where work=${`w:${slug}:${part}`})` : sql`p.id in (select src from edges where work=${`w:${slug}`} or work like ${`w:${slug}:%`})`, { work: w, part });
+});
+app.get("/find", async (c) => {
+  const q = squash(c.req.query("q") ?? "").slice(0, 400); if (q.length < 8) return refuse(c, "give a sentence to look for: /find?q=...");
+  const [bits] = (await embed([q])).sents;
+  const rows = await sql`select s.post, s.n, bit_count(s.bits # ${bits!}::bit(768))::int d, b.body, p.ends from sents s join posts p on p.id=s.post and p.state='public' join bodies b on b.id=p.id and b.state='public' order by 3 limit ${int(c.req.query("n"), 5, 20)}`;
+  return c.json({ q, near: rows.map((r) => ({ id: r.post, s: r.n, bits_apart: r.d, text: trim(cut(JSON.parse(r.body).text, r.ends)[r.n - 1]!) })) });
+});
+
+// ---------- writing ----------
+app.get("/puzzle", async (c) => {
+  const key = c.req.query("key"), n = int(c.req.query("sentences"), 20, 2000);
+  return isKey(key) ? c.json(await puzzle.make(key, n)) : reject(c, "which key? /puzzle?key=KEY&sentences=N", 400);
+});
+const textHash = (key: string, text: string) => hex(leafHash(utf8(key + "\n" + text)));
+
+/** What already says this? One puzzle buys the check and the post. */
+app.post("/check", async (c) => {
+  const q = (await c.req.json().catch(() => null)) as any;
+  if (!isKey(q?.key) || typeof q.text !== "string") return reject(c, "send {key, text, puzzle}", 400);
+  if (q.text.length > cfg.maxChars) return reject(c, `that's ${q.text.length} characters; the limit is ${cfg.maxChars}`);
+  const sents = split(q.text), bad = await puzzle.spend(q.puzzle, q.key, sents.length); if (bad) return reject(c, bad);
+  const e = await embed(sents.map(squash));
+  const near = [];
+  for (const [i, bits] of e.sents.entries()) {
+    const [r] = await sql`select s.post, s.n, bit_count(s.bits # ${bits}::bit(768))::int d, b.body, p.ends from sents s join posts p on p.id=s.post and p.state='public' join bodies b on b.id=p.id and b.state='public' order by 3 limit 1`;
+    if (r && r.d < cfg.cutoff) near.push({ yours: i + 1, id: r.post, s: r.n, bits_apart: r.d, text: trim(cut(JSON.parse(r.body).text, r.ends)[r.n - 1]!, 200) });
+  }
+  const ticket = b64u(random(16));
+  await sql`insert into tickets (id, key, hash, expires) values (${ticket}, ${q.key}, ${textHash(q.key, q.text)}, now() + interval '1 hour')`;
+  return c.json({ sentences: sents.length, near, new: sents.length - near.length, ticket });
+});
+
+interface Sub { post: Envelope; sig: string; salt: string; body: Body }
+class Bad extends Error { constructor(m: string, public code: 409 | 422 | 429 = 422) { super(m); } }
+function need(ok: unknown, why: string, code?: 409 | 422 | 429): asserts ok { if (!ok) throw new Bad(why, code); }
+
+/** Replies and citing keys that a reader could actually see. */
+export async function recount(tx: Tx, ids: Iterable<number>) {
+  for (const id of new Set(ids)) await tx`update posts set replies = (select count(*) from posts q where q.parent=${id} and q.state='public'),
+    cited = (select count(distinct q.key) from edges x join posts q on q.id=x.src and q.state='public' where x.dst=${id} and x.kind='cite' and q.key <> posts.key) where id=${id}`;
+}
+export const targets = async (tx: Tx, id: number) => (await tx`select distinct dst from edges where src=${id} and dst is not null`).map((r) => r.dst as number);
+
+/** Everything that can be wrong with a post. Writes nothing. `before` is the previous part when a thread arrives at once. */
+async function examine(tx: Tx, s: Sub, before?: { id: number; key: string; hash: string; thread: number }) {
+  const e = s?.post, b = s?.body;
+  need(e && b && typeof b.text === "string" && typeof s.salt === "string", "send {post, sig, salt, body}");
+  need(e.v === 1 && e.type === "post" && isKey(e.key), "post.v must be 1, post.type \"post\", post.key a base64url Ed25519 key");
+  const known = new Set(["v", "type", "key", "body", "parent", "ps", "cites", "continues", "replaces", "concedes", "seal"]);
+  for (const k of Object.keys(e)) need(known.has(k), `unknown field post.${k}`);
+  for (const k of Object.keys(b)) need(["text", "cites", "seen"].includes(k), `unknown field body.${k}`);
+  need(squash(b.text).length >= 2, "the post is empty"); need(b.text.length <= cfg.maxChars, `that's ${b.text.length} characters; the limit is ${cfg.maxChars}. Split it into a thread with POST /t`);
+  need(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u202a-\u202e\u2066-\u2069]/.test(b.text), "control and text-direction characters aren't allowed");
+  let salt: Uint8Array; try { salt = unb64u(s.salt); } catch { throw new Bad("salt must be base64url"); }
+  need(salt.length >= 16 && salt.length <= 64 && new Set(salt).size > 4, "salt must be 16 to 64 random bytes");
+  need(bodyHash(salt, b) === e.body, "post.body doesn't match sha256(salt || canonical body)");
+  need(b.seen === undefined || (Array.isArray(b.seen) && b.seen.length <= 50 && b.seen.every((x) => typeof x === "string" && /^\d{1,12}\.[A-Za-z0-9_-]{22}$/.test(x))), "seen is a list of up to 50 view codes");
+  for (const x of Array.isArray(b.cites) ? b.cites : []) for (const k of Object.keys(x ?? {})) need(["to", "s", "quote"].includes(k), `unknown field in a citation: ${k}`);
+  need(isSig(s.sig) && await verify(e.key, "post", e, s.sig), "that signature doesn't check out");
+  need(e.seal === undefined || isHash(e.seal), "seal must be 64 hex characters");
+
+  const find = async (id: unknown, what: string) => { need(Number.isSafeInteger(id), `${what} must be a post id`); const [r] = await tx`select p.*, b.body as raw from posts p left join bodies b on b.id=p.id and b.state='public' where p.id=${id as number}`; need(r, `no post ${id} to use as ${what}`); return r!; };
+  const parent = e.parent === undefined ? null : await find(e.parent, "parent");
+  need(e.ps === undefined || (parent && Number.isInteger(e.ps) && e.ps >= 1 && e.ps <= parent.ends.length), "ps must be a sentence number in the parent");
+  let prev: any = null;
+  if (e.continues !== undefined) {
+    prev = before && e.continues === before.hash ? before : isHash(e.continues) ? (await tx`select * from posts where hash=${e.continues as any} and key=${e.key}`)[0] : await find(e.continues, "continues");
+    need(prev && prev.key === e.key, "you can only continue your own post");
+    need(prev === before || !(await tx`select 1 from posts where continues=${prev.id}`).length, "that post already has a next part", 409);
+  }
+  if (e.replaces !== undefined) { const r = await find(e.replaces, "replaces"); need(r.key === e.key || (await tx`select 1 from claims where post=${r.id} and key=${e.key}`).length, "you can only replace your own post"); }
+  need(e.concedes === undefined || (Array.isArray(e.concedes) && e.concedes.length <= 10), "concedes is a list of up to 10 post ids");
+  for (const id of e.concedes ?? []) { await find(id, "concedes"); need((await tx`select 1 from edges x join posts p on p.id=x.dst where x.src=${id} and x.kind in ('reply','cite') and p.key=${e.key}`).length, `post ${id} doesn't reply to or cite anything of yours, so there's nothing to concede`); }
+
+  // Citations: the permanent part has only ids, sentence numbers and the names of works we list. Quotes and chapter labels stay in the deletable body.
+  const cites = b.cites ?? []; need(Array.isArray(cites) && cites.length <= 20, "at most 20 citations");
+  need(canonical(e.cites ?? []) === canonical(citeTargets(cites)), "post.cites must list the same targets as body.cites, without chapter labels");
+  const edges: any[] = [], add = (x: any) => edges.push({ dst: null, work: null, s: null, quote: null, ...x });
+  for (const x of cites) {
+    need(typeof x.quote === "string" && squash(x.quote).length >= 8 && x.quote.length <= 600, "each citation needs a quote of 8 to 600 characters");
+    if (typeof x.to === "string") {
+      const m = WORK.exec(x.to); need(m && x.s === undefined, `can't read the citation "${x.to}". Works look like w:leviathan:13, with no sentence number`);
+      need((await tx`select 1 from works where slug=${m[1]!}`).length, `we don't list the work "${m[1]}". GET /w for the list`);
+      add({ work: x.to, kind: "cite", quote: x.quote }); continue;
+    }
+    const d = await find(x.to, "a citation"); need(d.raw, `post ${x.to} has been removed, so its quote can't be checked`);
+    const ss = cut(JSON.parse(d.raw).text, d.ends), q = squash(x.quote);
+    need(x.s === undefined ? squash(ss.join("")).includes(q) : ss[x.s - 1] && squash(ss[x.s - 1]!).includes(q), `that quote isn't in post ${x.to}${x.s ? ` sentence ${x.s}` : ""}. Check the id`);
+    add({ dst: x.to, kind: "cite", s: x.s ?? null, quote: x.quote });
+  }
+
+  const sents = split(b.text), ends: number[] = []; let o = 0; for (const x of sents) ends.push((o += x.length));
+  return { e, b, salt, parent, prev, edges, add, ends };
+}
+async function accept(tx: Tx, s: Sub, before?: { id: number; key: string; hash: string; thread: number }) {
+  const { e, b, salt, parent, prev, edges, add, ends } = await examine(tx, s, before);
+  const { id, t, leaf } = await append(tx, "post", { post: e, sig: s.sig });
+  await tx`insert into bodies (id, salt, body) values (${id}, ${Buffer.from(salt)}, ${canonical(b)})`;
+  await tx`insert into posts (id, key, t, hash, parent, ps, continues, thread, replaces, seal, ends) values (${id}, ${e.key}, ${t}, ${e.body}, ${e.parent ?? null}, ${e.ps ?? null}, ${prev?.id ?? null}, ${prev?.thread ?? id}, ${e.replaces ?? null}, ${e.seal ?? null}, ${ends})`;
+  if (parent) add({ dst: parent.id, kind: "reply", s: e.ps ?? null });
+  if (e.replaces !== undefined) add({ dst: e.replaces, kind: "replaces" });
+  for (const x of e.concedes ?? []) add({ dst: x, kind: "concedes" });
+  if (edges.length) await tx`insert into edges ${(tx as any)(edges.map((x) => ({ src: id, ...x })))} on conflict do nothing`;
+  await recount(tx, edges.filter((x) => x.dst).map((x) => x.dst));
+  for (const code of (b.seen ?? []).slice(0, 50)) { // codes the author chose to publish, proving what they were served
+    const v = idOf(String(code).split(".")[0]!), q = v === null ? undefined : (await tx`select hash from posts where id=${v}`)[0]; if (!q) continue;
+    for (const k of [e.key, ""]) await tx`insert into seen (post, viewed, leaf) select ${id}, ${v}, leaf from receipts where leaf=${Buffer.from(unhex(receiptLeaf(code, q.hash, k)))} on conflict do nothing`;
+  }
+  await tx`insert into keys (key, posts) values (${e.key}, 1) on conflict (key) do update set posts = keys.posts + 1`;
+  await tx`insert into jobs (kind, post) values ('embed', ${id}), ('spam', ${id})`;
+  return { id, t, leaf, key: e.key, hash: e.body, thread: prev?.thread ?? id };
+}
+
+async function publish(c: Context, subs: Sub[], q: any) {
+  const key = subs[0]?.post?.key; if (!isKey(key)) return reject(c, "send {post, sig, salt, body, puzzle or ticket}", 400);
+  if (subs.some((s) => s.post?.key !== key)) return reject(c, "one key per thread");
+  const total = subs.reduce((n, s) => n + (typeof s.body?.text === "string" ? split(s.body.text.slice(0, cfg.maxChars + 1)).length : 0), 0);
+  const quota = async (tx: Tx) => { const [r] = await tx`select count(*)::int n from posts where key=${key} and t > now() - interval '1 hour'`; need(r!.n + subs.length <= cfg.perHour, `that's more than ${cfg.perHour} posts an hour from one key`, 429); };
+  try { // find every mistake before taking the puzzle, which may have cost its owner minutes
+    await quota(sql); let before: any; for (const s of subs) { await examine(sql, s, before); before = { id: -1, key, hash: s.post.body, thread: -1 }; }
+  } catch (e) { if (e instanceof Bad) return reject(c, e.message, e.code); throw e; }
+  if (q.ticket) {
+    const [t] = await sql`delete from tickets where id=${String(q.ticket)} and key=${key} and hash=${textHash(key, subs.map((s) => s.body.text).join("\n\n"))} and expires > now() returning 1`;
+    if (!t) return reject(c, "that ticket is used, expired, or for different text");
+  } else { const bad = await puzzle.spend(q.puzzle, key, total); if (bad) return reject(c, bad); }
+  try {
+    const done = await sql.begin(async (tx) => {
+      await quota(tx); const out: Awaited<ReturnType<typeof accept>>[] = []; for (const s of subs) out.push(await accept(tx, s, out.at(-1))); return out;
+    });
+    const receipts = await Promise.all(done.map(async (d) => ({ id: d.id, t: d.t, leaf: d.leaf, sig: await sign(logKey, "receipt", { id: d.id, t: d.t, leaf: d.leaf }) })));
+    return c.json({ ok: true, ids: done.map((d) => d.id), url: `/p/${done[0]!.id}`, receipts, log_key: logKey.pub });
+  } catch (e) { if (e instanceof Bad) return reject(c, e.message, e.code); throw e; }
+}
+app.post("/p", async (c) => { const q = (await c.req.json().catch(() => null)) as any; return q ? publish(c, [q], q) : reject(c, "send JSON", 400); });
+app.post("/t", async (c) => {
+  const q = (await c.req.json().catch(() => null)) as any;
+  return Array.isArray(q?.parts) && q.parts.length >= 1 && q.parts.length <= cfg.maxParts ? publish(c, q.parts, q) : reject(c, `send {parts: [...], puzzle}, up to ${cfg.maxParts} parts`, 400);
+});
+/** Open a seal: the main key takes ownership of a post made under a throwaway key. */
+app.post("/claim", async (c) => {
+  const q = (await c.req.json().catch(() => null)) as any, cl = q?.claim;
+  if (!Number.isSafeInteger(cl?.post) || !isKey(cl?.key) || typeof cl?.nonce !== "string" || !/^[A-Za-z0-9_-]{22,43}$/.test(cl.nonce) || !isSig(q.sig)) return reject(c, "send {claim: {post, key, nonce}, sig}", 400);
+  const p = await post(cl.post); if (!p?.seal) return reject(c, "that post has no seal");
+  if (sealFor(cl.key, cl.nonce) !== p.seal) return reject(c, "that doesn't open the seal");
+  if (!(await verify(cl.key, "claim", { post: cl.post, key: cl.key, nonce: cl.nonce }, q.sig))) return reject(c, "that signature doesn't check out");
+  return sql.begin(async (tx) => {
+    if ((await tx`select 1 from claims where post=${cl.post}`).length) return reject(c, "already claimed", 409);
+    const e = await append(tx, "claim", { claim: { post: cl.post, key: cl.key, nonce: cl.nonce }, sig: q.sig });
+    await tx`insert into claims (post, key, log) values (${cl.post}, ${cl.key}, ${e.id})`;
+    return c.json({ ok: true, entry: e.id });
+  });
+});
+
+// ---------- the log ----------
+const LOGCACHE = "public, max-age=30";
+app.get("/log", async (c) => { const [k] = await sql`select size, root, rsize, rroot, t, sig from checkpoints order by size desc, rsize desc limit 1`; return c.json({ log_key: logKey.pub, operator_key: opKey.pub, checkpoint: k ?? null, how: "leaf = sha256(0x00 || entry). Tree as in RFC 6962. Checkpoint signed over {size, root, rsize, rroot, t}" }); });
+app.get("/log/entries", async (c) => {
+  const from = Math.max(0, Number(c.req.query("from")) || 0), n = int(c.req.query("n"), 500, 2000), rows = await sql`select entry from log where id >= ${from} order by id limit ${n}`;
+  c.header("cache-control", LOGCACHE); return c.json({ from, entries: rows.map((r) => r.entry) });
+});
+app.get("/log/proof", async (c) => {
+  const id = Number(c.req.query("id")), size = Number(c.req.query("size")), [m] = await sql`select max(size) n from checkpoints`;
+  if (!Number.isInteger(id) || !Number.isInteger(size) || id < 0 || id >= size || size > Number(m!.n)) return refuse(c, "need id < size, with size from a checkpoint");
+  return c.json({ id, size, proof: (await inclusionProof(id, size, range(LOG))).map(hex) });
+});
+app.get("/log/consistency", async (c) => {
+  const a = Number(c.req.query("from")), b = Number(c.req.query("to")), [m] = await sql`select max(size) n from checkpoints`;
+  if (!(Number.isInteger(a) && Number.isInteger(b) && a >= 0 && a <= b && b <= Number(m!.n))) return refuse(c, "need from <= to, both checkpoint sizes");
+  return c.json({ from: a, to: b, proof: (await consistencyProof(a, b, range(LOG))).map(hex) });
+});
+app.get("/log/views", async (c) => { const from = Math.max(0, Number(c.req.query("from")) || 0), rows = await sql`select leaf from receipts where idx >= ${from} order by idx limit ${int(c.req.query("n"), 5000, 20000)}`; c.header("cache-control", LOGCACHE); return c.json({ from, leaves: rows.map((r) => hex(new Uint8Array(r.leaf))) }); });
+app.get("/log/view", async (c) => { // prove one view, given its code
+  const code = c.req.query("code") ?? "", key = c.req.query("key") ?? "", id = idOf(code.split(".")[0]!), p = id === null ? undefined : await post(id), [k] = await sql`select rsize, rroot from checkpoints order by rsize desc limit 1`;
+  if (!p || !k) return refuse(c, "no such code");
+  const leaf = receiptLeaf(code, p.hash, key), [r] = await sql`select idx, t from receipts left join lateral (select t from checkpoints where rsize > idx order by rsize limit 1) x on true where leaf=${Buffer.from(unhex(leaf))}`;
+  if (!r) return refuse(c, "no such code"); if (r.idx === null || r.idx >= k.rsize) return refuse(c, "not in a checkpoint yet; try again in a minute");
+  return c.json({ post: id, body: p.hash, leaf, idx: r.idx, before: r.t, size: k.rsize, root: k.rroot, proof: (await inclusionProof(r.idx, k.rsize, range(VIEWS))).map(hex) });
+});
+/** The deletable half, kept apart from the log so a mirror can drop an item and still verify the rest. */
+app.get("/text", async (c) => {
+  const from = Math.max(0, Number(c.req.query("from")) || 0), rows = await sql`select id, salt, body from bodies where id >= ${from} and state='public' order by id limit ${int(c.req.query("n"), 200, 1000)}`;
+  return c.json({ from, texts: rows.map((r) => ({ id: r.id, salt: b64u(new Uint8Array(r.salt)), body: r.body })) });
+});
+
+// ---------- the operator ----------
+app.post("/op", async (c) => {
+  const q = (await c.req.json().catch(() => null)) as any, op = q?.op;
+  if (!op || !(await verify(opKey.pub, "op", op, q.sig ?? ""))) return reject(c, "operator signature needed", 401);
+  if (Math.abs(Date.now() - Date.parse(op.at)) > 300_000) return reject(c, "stale", 401);
+  return sql.begin(async (tx) => {
+    if (op.type === "redact") {
+      const [p] = await tx`select id from posts where id=${op.target}`; if (!p) return reject(c, "no such post");
+      if (!["hide", "seal", "destroy"].includes(op.action) || !op.grounds || !op.by) return reject(c, "need action hide|seal|destroy, grounds and by");
+      const e = await append(tx, "redact", { op, sig: q.sig });
+      if (op.action === "destroy") await tx`delete from bodies where id=${op.target}`;
+      else await tx`update bodies set state=${op.action === "seal" ? "sealed" : "hidden"}, destroy_after=${op.destroy_after ?? null} where id=${op.target}`;
+      await tx`update posts set state='redacted', redaction=${e.id}, bits=null where id=${op.target}`;
+      await tx`delete from sents where post=${op.target}`; await tx`delete from tags where post=${op.target}`;
+      await tx`update edges set quote=null, hits=null where src=${op.target}`; await tx`update edges set hits=null where dst=${op.target}`;
+      await recount(tx, await targets(tx, op.target));
+      const quoted = await tx`select distinct src from edges where dst=${op.target} and kind='cite' and quote is not null`;
+      return c.json({ ok: true, entry: e.id, still_quoted_in: quoted.map((r) => r.src) });
+    }
+    if (op.type === "restore") {
+      const [b] = await tx`select b.salt, b.body, p.hash from bodies b join posts p on p.id=b.id where b.id=${op.target} and b.state <> 'public'`;
+      if (!b) return reject(c, "nothing left to restore");
+      if (bodyHash(new Uint8Array(b.salt), JSON.parse(b.body)) !== b.hash) return reject(c, "stored text no longer matches its hash", 409);
+      const e = await append(tx, "restore", { op, sig: q.sig });
+      await tx`update bodies set state='public', destroy_after=null where id=${op.target}`; await tx`update posts set state='public', redaction=null, embedded=false where id=${op.target}`; await recount(tx, await targets(tx, op.target));
+      for (const x of (JSON.parse(b.body) as Body).cites ?? []) await tx`update edges set quote=${x.quote} where src=${op.target} and kind='cite' and coalesce(work, dst::text)=${String(x.to)} and s is not distinct from ${x.s ?? null}`;
+      await tx`insert into jobs (kind, post) values ('embed', ${op.target})`; return c.json({ ok: true, entry: e.id });
+    }
+    if (op.type === "work") { const w = op.work, e = await append(tx, "work", { op, sig: q.sig }); await tx`insert into works ${(tx as any)({ slug: w.slug, title: w.title, author: w.author, year: w.year ?? null, parts: w.parts ?? null, log: e.id })} on conflict do nothing`; return c.json({ ok: true, entry: e.id }); }
+    if (op.type === "concept") {
+      const e = await append(tx, "concept", { op, sig: q.sig }); await tx`insert into jobs (kind, post) values ('concept', ${e.id})`; return c.json({ ok: true, entry: e.id });
+    }
+    return reject(c, "unknown operation");
+  });
+});

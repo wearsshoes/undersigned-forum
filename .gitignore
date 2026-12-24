@@ -1,0 +1,9 @@
+node_modules
+.next
+.env
+data/books
+data/out
+data/*.npz
+data/*.json
+*.log
+__pycache__

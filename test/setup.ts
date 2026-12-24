@@ -1,0 +1,16 @@
+// A throwaway database, a word-hash stand-in for the embedding model and a fake OOPSpam, so tests need no network.
+import { createHash } from "node:crypto";
+import { $ } from "bun";
+const simhash = (s: string) => { const v = new Array(768).fill(0); for (const w of s.toLowerCase().match(/[a-z]{4,}/g) ?? [s]) { const h = [0, 1, 2].map((i) => createHash("sha256").update(i + w).digest()); for (let i = 0; i < 768; i++) v[i] += (h[i >> 8]![(i & 255) >> 3]! >> (i & 7)) & 1 ? 1 : -1; } return v.map((x) => (x > 0 ? "1" : "0")).join(""); };
+const stub = Bun.serve({ port: 0, async fetch(r) {
+  const q = (await r.json()) as any, p = new URL(r.url).pathname;
+  if (p === "/embed") return Response.json({ sents: q.sents.map(simhash), post: q.post ? simhash(q.post) : null });
+  if (p === "/concept") return Response.json({ bits: simhash([q.def, ...q.examples].join(" ")), cut_s: 300, cut_p: 300 });
+  if (p === "/spam") { spamCalls.push(q); return Response.json({ Score: /buy cheap/i.test(q.content) ? 6 : 0 }); }
+  return new Response("", { status: 404 });
+} });
+export const spamCalls: any[] = [];
+const url = process.env.TEST_DATABASE_URL ?? "postgres://forum:forum@localhost:5432/forum_test";
+Object.assign(process.env, { DATABASE_URL: url, EMBED_URL: `http://127.0.0.1:${stub.port}`, OOPSPAM_URL: `http://127.0.0.1:${stub.port}/spam`, OOPSPAM_KEY: "test", PUZZLE_MEMORY_KIB: "8", PUZZLE_COST: "1", KEYS_DIR: (await $`mktemp -d`.text()).trim(), POSTS_PER_HOUR: "12" });
+await $`psql ${url} -q -c ${"drop schema public cascade; create schema public"}`.quiet();
+await $`psql ${url} -q -f api/schema.sql`.quiet();

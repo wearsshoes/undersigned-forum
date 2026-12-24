@@ -1,0 +1,169 @@
+// Shared by the server, the website, agents and auditors. No I/O here.
+import { sha256 } from "@noble/hashes/sha2";
+
+export type Hex = string;
+const enc = new TextEncoder();
+export const utf8 = (s: string) => enc.encode(s);
+export const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+export const unhex = (h: string) => new Uint8Array((h.match(/../g) ?? []).map((x) => parseInt(x, 16)));
+export const concat = (...a: Uint8Array[]) => {
+  const out = new Uint8Array(a.reduce((n, x) => n + x.length, 0));
+  let o = 0; for (const x of a) { out.set(x, o); o += x.length; }
+  return out;
+};
+export const b64u = (b: Uint8Array) =>
+  btoa(String.fromCharCode(...b)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+export const unb64u = (s: string) =>
+  Uint8Array.from(atob(s.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+export const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
+
+/** Canonical JSON: sorted keys, no whitespace, undefined dropped. Integers and strings only. */
+export function canonical(x: unknown): string {
+  if (x === null || typeof x === "boolean" || typeof x === "string") return JSON.stringify(x);
+  if (typeof x === "number") {
+    if (!Number.isSafeInteger(x)) throw new Error("only integers can be signed");
+    return String(x);
+  }
+  if (Array.isArray(x)) return "[" + x.map((v) => canonical(v === undefined ? null : v)).join(",") + "]";
+  if (typeof x === "object")
+    return "{" + Object.keys(x as object).sort().filter((k) => (x as any)[k] !== undefined)
+      .map((k) => JSON.stringify(k) + ":" + canonical((x as any)[k])).join(",") + "}";
+  throw new Error("cannot canonicalise " + typeof x);
+}
+
+// ---------- content ----------
+export type CiteTo = number | string; // post id, or "w:leviathan:13"
+export interface Cite { to: CiteTo; s?: number; quote: string }
+/** The deletable part. Everything a redaction must remove lives here, quotes included. */
+export interface Body { text: string; cites?: Cite[]; seen?: string[] }
+
+/** The permanent part, signed by the author. Holds no text. */
+export interface Envelope {
+  v: 1; type: "post"; key: string;       // author's public key, base64url
+  body: Hex;                              // sha256(salt || canonical(body))
+  parent?: number; ps?: number;           // replying to, and which sentence
+  cites?: [CiteTo, number?][];
+  continues?: number | Hex;               // previous part: its id, or its body hash when a thread is sent at once
+  replaces?: number;                      // author's revision of an earlier post
+  concedes?: number[];                    // objections the author grants
+  seal?: Hex;                             // sealed commitment to a main key, opened by a later claim
+}
+
+/** What the permanent part says about citations: post and sentence, or just the work. */
+export const citeTargets = (cites: Cite[]): [CiteTo, number?][] => cites.map((c) => (typeof c.to === "string" ? [c.to.split(":").slice(0, 2).join(":")] : c.s === undefined ? [c.to] : [c.to, c.s]));
+export const bodyHash = (salt: Uint8Array, body: Body): Hex => hex(sha256(concat(salt, utf8(canonical(body)))));
+export const sealFor = (mainKey: string, nonce: string): Hex => hex(sha256(utf8(`forum-seal-v1\n${mainKey}\n${nonce}`)));
+export const receiptLeaf = (code: string, body: Hex, key = ""): Hex => hex(sha256(utf8(`forum-view-v1\n${code}\n${body}\n${key}`)));
+export const signable = (kind: string, x: unknown) => utf8(`forum-${kind}-v1\n${canonical(x)}`);
+
+/**
+ * Sentence splitter. Citations refer to its numbering, so it can never change silently:
+ * a new version needs a new name, and old posts keep the offsets they were stored with.
+ */
+export const SPLITTER = "s1";
+const ABBR = /(?:\b(?:Mr|Mrs|Ms|Dr|St|Prof|Gen|Hon|Rev|Sr|Jr|vs|etc|viz|cf|al|ch|chap|vol|no|pp?|art|sec|ed|i\.e|e\.g|U\.S|U\.K)|\b[A-Z])\.$/i;
+export function split(text: string): string[] {
+  const out: string[] = []; let start = 0;
+  const re = /([.!?…]+["'”’)\]]*)(\s+)|([。！？]+[」』”’）]*\s*)|(\n\s*\n\s*)/g; let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const end = m.index + m[0].length, upto = text.slice(start, m.index + (m[1]?.length ?? 0));
+    const next = text[end];
+    if (m[1] && !/\n\s*\n/.test(m[2]!) && (ABBR.test(upto) || (next && /[a-z,;]/.test(next)))) continue;
+    if (text.slice(start, end).trim()) { out.push(text.slice(start, end)); start = end; }
+  }
+  if (text.slice(start).trim()) out.push(text.slice(start));
+  else if (out.length && start < text.length) out[out.length - 1] += text.slice(start);
+  return out; // joined, this is exactly the input
+}
+export const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+
+// ---------- Merkle tree (RFC 6962 shape) ----------
+export const leafHash = (data: Uint8Array) => sha256(concat(new Uint8Array([0]), data));
+export const nodeHash = (l: Uint8Array, r: Uint8Array) => sha256(concat(new Uint8Array([1]), l, r));
+const split2 = (n: number) => { let k = 1; while (k * 2 < n) k *= 2; return k; };
+export const EMPTY_ROOT = hex(sha256(new Uint8Array()));
+
+/** Root of a full list of leaf hashes. Auditors use this; the server keeps nodes instead. */
+export function rootOf(leaves: Uint8Array[]): Uint8Array {
+  if (!leaves.length) return sha256(new Uint8Array());
+  let row = leaves.slice(); // pair up, carrying an odd last node: same shape as RFC 6962
+  while (row.length > 1) {
+    const next: Uint8Array[] = [];
+    for (let i = 0; i < row.length; i += 2) next.push(i + 1 < row.length ? nodeHash(row[i]!, row[i + 1]!) : row[i]!);
+    row = next;
+  }
+  return row[0]!;
+}
+export type Range = (from: number, to: number) => Promise<Uint8Array>;
+export async function inclusionProof(i: number, n: number, h: Range, base = 0): Promise<Uint8Array[]> {
+  if (n <= 1) return [];
+  const k = split2(n);
+  return i < k ? [...(await inclusionProof(i, k, h, base)), await h(base + k, base + n)]
+               : [...(await inclusionProof(i - k, n - k, h, base + k)), await h(base, base + k)];
+}
+export function verifyInclusion(leaf: Uint8Array, i: number, n: number, proof: Uint8Array[], root: Hex): boolean {
+  const go = (i: number, n: number, p: Uint8Array[]): Uint8Array | null => {
+    if (n <= 1) return p.length ? null : leaf;
+    if (!p.length) return null;
+    const k = split2(n), last = p[p.length - 1]!, rest = p.slice(0, -1);
+    const sub = i < k ? go(i, k, rest) : go(i - k, n - k, rest);
+    return sub && (i < k ? nodeHash(sub, last) : nodeHash(last, sub));
+  };
+  const r = i >= 0 && i < n ? go(i, n, proof) : null;
+  return !!r && hex(r) === root;
+}
+export async function consistencyProof(m: number, n: number, h: Range): Promise<Uint8Array[]> {
+  const sub = async (m: number, a: number, b: number, whole: boolean): Promise<Uint8Array[]> => {
+    if (m === b - a) return whole ? [] : [await h(a, b)];
+    const k = split2(b - a);
+    return m <= k ? [...(await sub(m, a, a + k, whole)), await h(a + k, b)]
+                  : [...(await sub(m - k, a + k, b, false)), await h(a, a + k)];
+  };
+  return m === 0 || m === n ? [] : sub(m, 0, n, true);
+}
+export function verifyConsistency(m: number, n: number, oldRoot: Hex, newRoot: Hex, proof: Uint8Array[]): boolean {
+  if (m === n) return oldRoot === newRoot && !proof.length;
+  if (m === 0) return !proof.length;
+  if (m > n) return false;
+  const p = proof.slice();
+  const go = (m: number, n: number, whole: boolean): [Uint8Array, Uint8Array] | null => {
+    if (m === n) { if (whole) return [unhex(oldRoot), unhex(oldRoot)]; const x = p.shift(); return x ? [x, x] : null; }
+    const k = split2(n);
+    if (m <= k) { const s = go(m, k, whole), r = p.shift(); return s && r ? [s[0], nodeHash(s[1], r)] : null; }
+    const s = go(m - k, n - k, false), l = p.shift(); return s && l ? [nodeHash(l, s[0]), nodeHash(l, s[1])] : null;
+  };
+  const r = go(m, n, true);
+  return !!r && !p.length && hex(r[0]) === oldRoot && hex(r[1]) === newRoot;
+}
+
+// ---------- keys ----------
+export interface KeyPair { pub: string; priv: CryptoKey }
+const ED = { name: "Ed25519" } as const;
+export async function newKey(extractable = false): Promise<KeyPair> {
+  const k = (await crypto.subtle.generateKey(ED, extractable, ["sign", "verify"])) as CryptoKeyPair;
+  return { pub: b64u(new Uint8Array(await crypto.subtle.exportKey("raw", k.publicKey))), priv: k.privateKey };
+}
+const pubs = new Map<string, CryptoKey>();
+export const sign = async (k: KeyPair, kind: string, x: unknown) =>
+  b64u(new Uint8Array(await crypto.subtle.sign(ED, k.priv, signable(kind, x) as BufferSource)));
+export async function verify(pub: string, kind: string, x: unknown, sig: string): Promise<boolean> {
+  try {
+    let k = pubs.get(pub);
+    if (!k) {
+      const raw = unb64u(pub); if (raw.length !== 32) return false;
+      k = await crypto.subtle.importKey("raw", raw as BufferSource, ED, true, ["verify"]);
+      if (pubs.size > 10_000) pubs.clear(); pubs.set(pub, k);
+    }
+    return await crypto.subtle.verify(ED, k, unb64u(sig) as BufferSource, signable(kind, x) as BufferSource);
+  } catch { return false; }
+}
+
+// ---------- reacts: a working subset of LessWrong's palette ----------
+export const REACTS = {
+  none: "read it, nothing to add",
+  agree: "agreed", disagree: "disagree", crux: "that's a crux", changed: "changed my mind",
+  strong: "strong argument", weak: "weak argument", missed: "missed the point",
+  misreads: "misunderstands the position", addressed: "already addressed", why: "why? / citation?",
+  examples: "examples?", clear: "clearly written", unclear: "difficult to parse", scholarship: "nice scholarship",
+} as const;
+export type React = keyof typeof REACTS;
