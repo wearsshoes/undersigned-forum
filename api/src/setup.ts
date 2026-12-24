@@ -5,6 +5,7 @@ import calibration from "../../embed/calibration.json" with { type: "json" };
 import { found } from "./adjudicate";
 import { cfg, logKey, opKey, sql } from "./config";
 import { append } from "./log";
+import { settings } from "./metrics";
 import { markdown } from "./text";
 import { schema } from "./schema";
 /** Test logs we've said goodbye to, by the fingerprint of their first entry. Only a log on this list is ever wiped. */
@@ -15,7 +16,7 @@ async function retire() {
   const ours = [...schema.matchAll(/create table if not exists (\w+)/g)].map((m) => m[1]!); await sql.unsafe(`drop table if exists ${ours.join(", ")} cascade`);
 }
 export async function setup(founders: { name: string; key: string }[]) {
-  await retire(); await sql.unsafe(schema).simple();
+  await retire(); await sql.unsafe(schema).simple(); await settings();
   // Matches kept from before the closer cutoff. Derived data, so it can simply be trimmed.
   await sql`update edges set hits=(select coalesce(jsonb_agg(h), '[]'::jsonb) from jsonb_array_elements(hits) h where (h->>2)::int < ${cfg.close}) where exists (select 1 from jsonb_array_elements(hits) h where (h->>2)::int >= ${cfg.close})`;
   if ((await sql`select 1 from log limit 1`).length) {

@@ -66,6 +66,9 @@ create index if not exists posts_t on posts (t);
 create index if not exists posts_sealed on posts (id) where seal is not null;
 create table if not exists jobs (id bigserial primary key, kind text not null, post bigint, tries int not null default 0, run_after timestamptz not null default now(), err text);
 create index if not exists jobs_due on jobs (run_after, id);
+-- For tuning, not for the record: counts by the hour, and the settings in force
+create table if not exists metrics (hour timestamptz not null, name text not null, label text not null default '', n bigint not null, sum double precision not null default 0, primary key (hour, name, label));
+create table if not exists settings (t timestamptz primary key default now(), v text not null);
 create table if not exists meta (k text primary key, v jsonb not null);
 
 -- Posts the spam filter turned away: a count per day, no text. Each finished day goes in the log.

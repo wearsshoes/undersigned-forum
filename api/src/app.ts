@@ -7,6 +7,8 @@ import { later } from "./after";
 import { append, checkpoint, LOG, range, VIEWS } from "./log";
 import { embed } from "./embed";
 import { fault } from "@forum/core/markdown";
+import { feed, ring } from "./feed";
+import { asker, due, flush, note, note as count, shape, stats } from "./metrics";
 import { cut, heard, markdown, opening, own, read } from "./text";
 import { applyAct, choices, flags, viewOf, type View } from "./adjudicate";
 import { screen } from "./spam";
@@ -23,6 +25,10 @@ const SHARED = "public, max-age=0, s-maxage=30, stale-while-revalidate=30";
 app.use("*", async (c, next) => {
   await next(); if (c.res.headers.has("cache-control")) return;
   const shared = c.req.method === "GET" && c.res.status === 200 && !c.get("own"); c.header("cache-control", shared ? SHARED : "no-store"); c.header("vary", "accept"); // the same address is a page to a browser
+});
+app.use("*", async (c, next) => {
+  await next(); const p = shape(c.req.path); if (c.res.status !== 404) note("request", `${c.req.method} ${p}`); note("asker", asker(c.req.header("user-agent"))); if (c.res.status >= 500) note("broken", p);
+  if (due()) later(flush);
 });
 /** Count calls, roughly: each copy of the server reports every 25. Search goes first when the month's allowance runs low, everything when it's nearly gone. */
 let since = 0, used = 0, month = "";
@@ -114,14 +120,14 @@ async function applyReacts(c: Ctx): Promise<{ ok: Set<number>; note?: string }> 
       c.set("own", true); const n = s && /^\d{1,3}$/.test(s) && +s >= 1 && +s <= p.ends.length ? +s : undefined;
       if (!isKey(by) || !isSig(sig) || !(await verify(by, "react", { post: p.id, at: await fpOf(p.id), react, s: n }, sig))) { note = "that react's signature doesn't check out"; continue; }
       if (!(await sql`select 1 from keys where key=${by} and posts > 0`).length) note = "your react opened the replies but isn't counted, because that key hasn't posted yet";
-      else if (react !== "none") await sql.begin(async (tx) => { // one per key and post, for good
+      else if (react !== "none") { let entry: number | undefined; await sql.begin(async (tx) => { // one per key and post, for good
         const [ins] = await tx`insert into reacts (post, react, s, key) values (${p.id}, ${react}, ${n ?? null}, ${by}) on conflict do nothing returning id`;
         if (!ins) return;
         const e = await append(tx, "react", { act: { post: p.id, at: await fpOf(p.id, tx), react, s: n }, key: by, sig });
-        await tx`update reacts set log=${e.id} where id=${ins.id}`;
-      });
+        await tx`update reacts set log=${e.id} where id=${ins.id}`; entry = e.id;
+      }); if (entry !== undefined) ring([entry]); }
     }
-    ok.add(p.id);
+    ok.add(p.id); count(by === undefined ? "react, unsigned" : "react, signed", react);
   }
   return { ok, note };
 }
@@ -171,7 +177,7 @@ const order = (sort: string) => sort === "new" ? sql`p.id desc` : sort === "rand
 /** Random order starts at the seed's place on the 0..1 line. */
 const after = (pg: { sort: string; seed: string }) => pg.sort === "random" ? sql`and p.r >= ${parseInt(pg.seed, 16) / 0x1000000}` : sql``;
 const page = (c: Ctx) => {
-  const sort = ["cited", "random"].includes(c.req.query("sort") ?? "") ? c.req.query("sort")! : "new", [seed, off] = (c.req.query("next") ?? "").split(".");
+  if (!c.req.query("next")) note("order", ({ new: "new", cited: "cited", random: "random", active: "active" } as Record<string, string>)[c.req.query("sort") ?? ""] ?? "not given"); if (c.req.query("hits")) note("sentence filter"); const sort = ["cited", "random"].includes(c.req.query("sort") ?? "") ? c.req.query("sort")! : "new", [seed, off] = (c.req.query("next") ?? "").split(".");
   return { sort, n: int(c.req.query("n"), 5, 50), seed: seed && /^[0-9a-f]{6}$/.test(seed) ? seed : hex(random(3)), off: Math.min(Number(off) || 0, 1e6) };
 };
 const more = (c: Ctx, seed: string, off: number | null) => { if (off === null) return undefined; const u = new URL(c.req.url); const r = u.searchParams.get("r")?.split(",").map((x) => x.split(":").slice(0, 2).join(":")).join(","); if (r) u.searchParams.set("r", r); u.searchParams.set("next", `${seed}.${off}`); return u.pathname + decodeURIComponent(u.search); };
@@ -195,7 +201,7 @@ async function inbound(c: Ctx, kind: "reply" | "cite") {
   const s = await start(c, c.req.param("id")!); if (s.err) return s.err;
   if (!(await reacted(s.p.id, s.who, s.ok))) return gate(c, s.p, s.note);
   const pg = page(c), hits = ranges(c.req.query("hits"));
-  const view = await viewOf(c.req.query("view")); if (!view) return refuse(c, "choose whose view to use, or none", { choices: await choices(c.req.url) });
+  const view = await viewOf(c.req.query("view")); note("view", view ? view.name : "not chosen"); if (!view) return refuse(c, "choose whose view to use, or none", { choices: await choices(c.req.url) });
   const { kept, next, info } = await sift(c, view, pg, (extra, limit, off) => sql`select p.*, e.hits, b.body ${extra} from posts p join (select src, (array_agg(hits))[1] hits from edges where dst=${s.p.id} and kind=${kind} group by src) e on e.src=p.id left join bodies b on b.id=p.id and b.state='public'
     where p.state='public' ${hits ? sql`and exists (select 1 from jsonb_array_elements(e.hits) h where (h->>1)::int = any(${hits}))` : sql``}
     order by ${order(pg.sort)} limit ${limit} offset ${off}`);
@@ -240,7 +246,7 @@ app.get("/t/:id", async (c) => {
 /** Ways in. Lists give ids and something to choose by, never whole posts. */
 async function list(c: Ctx, where: any, head: object = {}) {
   const pg = page(c);
-  const view = await viewOf(c.req.query("view")); if (!view) return refuse(c, "choose whose view to use, or none", { choices: await choices(c.req.url) });
+  const view = await viewOf(c.req.query("view")); note("view", view ? view.name : "not chosen"); if (!view) return refuse(c, "choose whose view to use, or none", { choices: await choices(c.req.url) });
   const { kept, next, info } = await sift(c, view, pg, (extra, limit, off) => sql`select p.*, b.body, (select json_agg(c.name order by t.d) from tags t join concepts c on c.id=t.concept where t.post=p.id and t.n=0) about ${extra}
     from posts p join bodies b on b.id=p.id and b.state='public' where p.state='public' and ${where} ${after(pg)} order by ${order(pg.sort)} limit ${limit} offset ${off}`);
   return c.json({ ...head, ...info, everything: view.name === "none" ? undefined : without(c), sort: pg.sort, posts: kept.map((r) => ({ id: r.id, start: trim(heard(r.body, r as any).map((u) => u.text).join(" "), 80), about: r.about?.slice(0, 3) ?? undefined, reply_to: r.parent ?? undefined, replies: r.replies, cited_by: r.cited })), next: more(c, pg.seed, next) });
@@ -282,7 +288,7 @@ app.post("/check", async (c) => {
     const [r] = await sql`select s.post, s.n, bit_count(s.bits # ${bits}::bit(768))::int d, b.body, p.ends, p.splitter from sents s join posts p on p.id=s.post and p.state='public' join bodies b on b.id=p.id and b.state='public' order by 3 limit 1`;
     if (r && r.d < cfg.close) near.push({ yours: mine[i]!.n, id: r.post, s: r.n, bits_apart: r.d, text: trim(heard(r.body, r as any)[r.n - 1]!.text, 200) });
   }
-  return c.json({ sentences: mine.length, near, new: mine.length - near.length });
+  note("check, sentences already said", "", near.length / mine.length); return c.json({ sentences: mine.length, near, new: mine.length - near.length });
 });
 
 interface Sub { post: Envelope; sig: string; salt: string; body: Body }
@@ -374,17 +380,18 @@ async function publish(c: Ctx, subs: Sub[], q: any) {
   if (subs.some((s) => s.post?.key !== key)) return reject(c, "one key per thread");
   const rules = (await markdown()) ? "s2" : "s1", total = subs.reduce((n, s) => n + (typeof s.body?.text === "string" ? read(s.body.text.slice(0, cfg.maxChars + 1), rules).length : 0), 0);
   const quota = async (tx: Tx) => { const [r] = await tx`select count(*)::int n from posts where key=${key} and t > now() - interval '1 hour'`; need(r!.n + subs.length <= cfg.perHour, `that's more than ${cfg.perHour} posts an hour from one key`, 429); };
+  const lost = (why: string) => note("post refused", why.replace(/["“][^"”]*["”]/g, "…").replace(/unknown field.*/, "unknown field").split(/[:.]\s/)[0]!.replace(/\d+/g, "#").split(/\s+/).slice(0, 7).join(" ")); // our words only, never the sender's
   try { // find every mistake before asking for work, so nobody works on something that can't be posted
     await quota(sql); let before: any; for (const s of subs) { await examine(sql, s, before); before = { id: -1, key, hash: s.post.body, thread: -1 }; }
-  } catch (e) { if (e instanceof Bad) return reject(c, e.message, e.code); throw e; }
-  const text = subs.map((s) => s.body.text).join("\n\n"), paid = await puzzle.pay(q.work, key, text, total, "post"); if ("why" in paid) return refuse(c, paid.why, { work: paid.work });
+  } catch (e) { if (e instanceof Bad) lost(e.message); if (e instanceof Bad) return reject(c, e.message, e.code); throw e; }
+  const text = subs.map((s) => s.body.text).join("\n\n"), paid = await puzzle.pay(q.work, key, text, total, "post"); if ("why" in paid) { note(q.work ? "work sent back" : "work asked for", "", paid.work.parts); return refuse(c, paid.why, { work: paid.work }); }
   // Spam never reaches the log. The work stays spent, so testing wordings against the filter isn't free.
   let scores: Awaited<ReturnType<typeof screen>>[];
   try { scores = await Promise.all(subs.map((s) => screen(s.body.text))); } catch (e) { // filter down: post nothing unscreened, and give back what was paid
     console.error("spam filter", String(e)); await puzzle.refund(paid.paid);
     return c.json({ ok: false, why: "the spam filter isn't answering. Send the same thing again shortly; your work still counts" }, 503);
   }
-  const hit = scores.findIndex((x) => x?.spam);
+  const hit = scores.findIndex((x) => x?.spam); for (const x of scores) if (x) note("spam score", String(Math.round(x.score)));
   if (hit >= 0) {
     const x = scores[hit]!, refusal = { body: subs[hit]!.post.body, score: Math.round(x.score), by: x.by, t: new Date().toISOString() };
     await sql`insert into refusals (by, n) values (${x.by}, 1) on conflict (day, by) do update set n = refusals.n + 1`;
@@ -396,6 +403,7 @@ async function publish(c: Ctx, subs: Sub[], q: any) {
     });
     if (cfg.background) later(async () => { const w = await import("./worker"); await w.tick(); await checkpoint(); });
     const receipts = await Promise.all(done.map(async (d) => ({ id: d.id, t: d.t, leaf: d.leaf, sig: await sign(logKey, "receipt", { id: d.id, t: d.t, leaf: d.leaf }) })));
+    ring(done.map((d) => d.id)); note("posted", subs.length > 1 ? "thread" : subs[0]!.post.parent ? "reply" : "new", total);
     return c.json({ ok: true, ids: done.map((d) => d.id), url: `/p/${done[0]!.id}`, receipts, log_key: logKey.pub });
   } catch (e) { await puzzle.refund(paid.paid); if (e instanceof Bad) return reject(c, e.message, e.code); throw e; }
 }
@@ -436,6 +444,9 @@ const stream = (c: Ctx, page: (from: number) => Promise<{ lines: string[]; next:
 app.get("/download/log.jsonl", (c) => stream(c, async (from) => { const r = await sql`select id, entry from log where id >= ${from} order by id limit 5000`; return { lines: r.map((x) => x.entry), next: (r.at(-1)?.id ?? 0) + 1 }; }));
 app.get("/download/text.jsonl", (c) => stream(c, async (from) => { const r = await sql`select id, salt, body from bodies where id >= ${from} and state='public' order by id limit 1000`; return { lines: r.map((x) => JSON.stringify({ id: x.id, salt: b64u(new Uint8Array(x.salt)), body: x.body })), next: (r.at(-1)?.id ?? 0) + 1 }; }));
 /** What mirrors and forks need to follow: every removal and restoration since an entry, as signed. */
+app.get("/new", async (c) => { const h = await sql`select max(id) id from log`, end = Number(h[0]!.id ?? -1) + 1, q = c.req.query("from"), from = q === undefined ? end : Math.max(0, Number(q) || 0);
+  c.header("cache-control", "public, max-age=0, s-maxage=5"); c.header("vary", "accept"); return c.json({ ...(await feed(from, int(c.req.query("n"), 200, 500))), bell: cfg.bell || undefined }); });
+app.get("/stats", async (c) => { await flush(); return c.json(await stats(int(c.req.query("days"), 14, 400))); });
 app.get("/removals", async (c) => {
   const from = Math.max(0, Number(c.req.query("from")) || 0), n = int(c.req.query("n"), 500, 2000), r = await sql`select id, entry from log where kind in ('redact','restore') and id >= ${from} order by id limit ${n + 1}`;
   const [h] = await sql`select max(id) id from log`; return c.json({ from, entries: r.slice(0, n).map((x) => x.entry), next: r.length > n ? r[n]!.id : Number(h!.id ?? -1) + 1, more: r.length > n, ask: "If you hold a copy, delete the text and salt of each post named here, and anything worked out from them." });
@@ -499,7 +510,7 @@ app.post("/op", async (c) => {
     if (op.type === "redact") {
       const [p] = await tx`select id from posts where id=${op.target}`; if (!p) return reject(c, "no such post");
       if (!["hide", "seal", "destroy"].includes(op.action) || !op.grounds || !op.by) return reject(c, "need action hide|seal|destroy, grounds and by");
-      const e = await append(tx, "redact", { op, sig: q.sig });
+      const e = await append(tx, "redact", { op, sig: q.sig }); ring([e.id]);
       if (op.action === "destroy") await tx`delete from bodies where id=${op.target}`;
       else await tx`update bodies set state=${op.action === "seal" ? "sealed" : "hidden"}, destroy_after=${op.destroy_after ?? null} where id=${op.target}`;
       await tx`update posts set state='redacted', redaction=${e.id}, bits=null where id=${op.target}`;
@@ -513,7 +524,7 @@ app.post("/op", async (c) => {
       const [b] = await tx`select b.salt, b.body, p.hash from bodies b join posts p on p.id=b.id where b.id=${op.target} and b.state <> 'public'`;
       if (!b) return reject(c, "nothing left to restore");
       if (bodyHash(new Uint8Array(b.salt), JSON.parse(b.body)) !== b.hash) return reject(c, "stored text no longer matches its hash", 409);
-      const e = await append(tx, "restore", { op, sig: q.sig });
+      const e = await append(tx, "restore", { op, sig: q.sig }); ring([e.id]);
       await tx`update bodies set state='public', destroy_after=null where id=${op.target}`; await tx`update posts set state='public', redaction=null, embedded=false where id=${op.target}`; await recount(tx, await targets(tx, op.target));
       for (const x of (JSON.parse(b.body) as Body).cites ?? []) await tx`update edges set quote=${x.quote} where src=${op.target} and kind='cite' and coalesce(work, dst::text)=${String(x.to)} and s is not distinct from ${x.s ?? null}`;
       await tx`insert into jobs (kind, post) values ('embed', ${op.target})`; return c.json({ ok: true, entry: e.id });

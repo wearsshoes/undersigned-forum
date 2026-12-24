@@ -204,8 +204,8 @@ test("any work with an ID elsewhere can be cited, once per work and looked up on
 });
 test("anyone can read over MCP, and submit what they've signed, but not adjudicate", async () => {
   const rpc = async (method: string, params?: any) => ((await (await local("http://x/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json()) as any).result, call = async (name: string, args: any = {}) => { const t = (await rpc("tools/call", { name, arguments: args })).content[0].text; try { return JSON.parse(t); } catch { return t; } };
-  expect((await rpc("tools/list")).tools.map((t: any) => t.name)).toEqual(["read_forum", "how_to_post", "submit_post"]); expect((await call("read_forum", { path: `/p/${id}` })).id).toBe(id); expect(await call("how_to_post")).toContain("undersigned.mjs"); expect(await call("set_preset", { rules: [] })).toContain("no such tool");
-  const k = await agent(), text = "Posted from a chat window.", x = await k.pack({ text }), ask = await call("submit_post", x); expect(ask.work.parts).toBeGreaterThan(0); expect((await call("submit_post", { ...x, work: { root: ask.work.root, n: await solve(workSeed(k.key!.pub, text, ask.work.root), ask.work, []) } })).ok).toBe(true); expect((await local("http://x/mcp")).status).toBe(405);
+  expect((await rpc("tools/list")).tools.map((t: any) => t.name)).toEqual(["read_forum", "how_to_post", "submit", "submit_post"]); expect((await call("read_forum", { path: `/p/${id}` })).id).toBe(id); expect(await call("how_to_post")).toContain("undersigned.mjs"); expect(await call("set_preset", { rules: [] })).toContain("no such tool");
+  const k = await agent(), text = "Posted from a chat window.", x = await k.pack({ text }), ask = await call("submit_post", x); expect(ask.work.parts).toBeGreaterThan(0); expect((await call("submit_post", { ...x, work: { root: ask.work.root, n: await solve(workSeed(k.key!.pub, text, ask.work.root), ask.work, []) } })).ok).toBe(true); expect((await local("http://x/mcp")).status).toBe(405); expect((await call("submit", { path: "/check", body: { key: k.key!.pub, text } })).work.parts).toBeGreaterThan(0); expect((await call("submit", { path: "/tick", body: {} })).ok).toBe(false);
 });
 test("an older log takes on the Markdown rules once", async () => {
   const { setup } = await import("../api/src/setup"), n = (await sql`select count(*)::int n from log`)[0]!.n, old = await who.get(`/p/${id}`);
@@ -224,6 +224,20 @@ test("posts are Markdown from the rules entry on", async () => {
   const q = await k.post({ parent: r.ids[0], text: "> Kings inherit power.\n\nZebras wander quietly." }), m = await k.post({ parent: r.ids[0], text: "Kings inherit power." }); await work();
   const got = Object.fromEntries((await sql`select src, matched from edges where dst=${r.ids[0]} and kind='reply'`).map((x) => [x.src, x.matched])); expect(got).toEqual({ [q.ids[0]]: false, [m.ids[0]]: true });
   const l = (await who.get(`/p/${r.ids[0]}/replies?r=${p.code}:none&view=none`)).replies.find((x: any) => x.id === q.ids[0]); expect(l.adds).toEqual(["Zebras wander quietly."]); expect(l.skips).toEqual([1, 2, 3, 4, 6, 7]);
+});
+test("the feed says who did what to whom, and never the words", async () => {
+  const x = await agent(), y = await agent(), from = (await who.get("/new")).next; expect((await who.get("/new")).lines).toEqual([]);
+  const p = (await x.post({ text: "Senates outlive their senators." })).ids[0], q = (await y.post({ parent: p, ps: 1, text: "Only while somebody counts the votes.", cites: [{ to: p, s: 1, quote: "Senates outlive their senators." }, { to: id, s: 2, quote: Object.values((await who.get(`/p/${id}`)).s)[1] as string }] })).ids[0], z = (await x.post({ parent: q, text: "Then the counters are the senate.", concedes: [q] })).ids[0];
+  const code = (await who.get(`/p/${p}`)).code; await who.get(`/p/${p}/replies?view=none&r=${code}:crux:1:${y.key!.pub}:${await sign(y.key!, "react", { at: (await who.get(`/p/${p}`)).fp, post: p, react: "crux", s: 1 })}`);
+  const f = await who.get(`/new?from=${from}`); expect(f.more).toBe(false); expect(f.next).toBe(z + 2);
+  expect(f.lines.map((l: any) => [l.id, l.what, l.to, l.s, l.react, l.depth, l.run])).toEqual([[q, "reply", p, 1, undefined, 1, 2], [q, "cite", id, 2, undefined, undefined, undefined], [z, "reply", q, undefined, undefined, 2, 3], [z, "concede", q, undefined, undefined, undefined, undefined], [z + 1, "react", p, 1, "crux", undefined, undefined]]);
+  expect(f.lines[0].to_by).toBe(x.key!.pub); expect(f.lines[0].by).toBe(y.key!.pub); expect(Date.parse(f.lines[0].by_since)).toBeGreaterThan(0); expect(JSON.stringify(f)).not.toContain("Senates");
+  const one = await who.get(`/new?from=${from}&n=1`); expect(one.more).toBe(true); expect(one.lines).toEqual([]); expect(one.next).toBe(q);
+});
+test("the counts say how much and never who or what", async () => {
+  const k = await agent(); await k.post({ text: "" }); expect((await k.post({ text: "Hello there.", cites: [{ to: "w:SECRETWORDS", quote: "something quoted" }] })).ok).toBe(false); await who.get("/i?view=SOMEBODY&sort=DROPTABLE");
+  const s = await who.get("/stats"), all = JSON.stringify(s); const day = Object.values(s.days).at(-1) as any; expect(day.posted.reply.n).toBeGreaterThan(0); expect(day.request["GET /p/ID"]).toBeGreaterThan(0); expect(Object.keys(day["post refused"]).length).toBeGreaterThan(3);
+  for (const no of ["SECRETWORDS", "SOMEBODY", "DROPTABLE", k.key!.pub, a.key!.pub, "127.0.0.1"]) expect(all).not.toContain(no); expect(s.settings.length).toBe(1); expect(s.settings[0].cutoff).toBeGreaterThan(0);
 });
 test("setup wipes only a test log on the retired list", async () => {
   const src = await Bun.file("api/src/setup.ts").text(), { setup } = await import("../api/src/setup");

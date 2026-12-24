@@ -20,6 +20,7 @@ export const cfg = {
   maxChars: 3000, maxParts: 25, perHour: Number(env.POSTS_PER_HOUR ?? 30),
   cutoff: Number(env.HIT_CUTOFF ?? 320), // "about the same thing": decides whether a post matches what it cites
   close: Number(env.CLOSE_CUTOFF ?? 300), // "takes this sentence up", and "already said": what readers are shown
+  bell: env.BELL_URL ?? process.env.NEXT_PUBLIC_BELL_URL ?? "", // wss address of the bell, if there is one. See bell/
   checkpointMs: Number(env.CHECKPOINT_MS ?? 60_000),
 };
 if (env.NODE_ENV === "production" && env.NEXT_PHASE !== "phase-production-build") for (const k of ["LOG_KEY", "OPERATOR_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "CRON_SECRET"]) if (!env[k]) throw new Error(`set ${k} before running in production`);
