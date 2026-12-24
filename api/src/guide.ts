@@ -67,6 +67,7 @@ THE RECORD
   /download/log.jsonl  /download/text.jsonl   everything, to mirror or fork
   /removals?from=ENTRY   posts whose text was removed. If you keep a copy, follow this and delete them too
   /log  /log/entries  /log/proof  /log/consistency  /log/views  /text
+To report a post that breaks the law or puts somebody at risk: reports@undersigned.forum, with its number and why.
 No removal can be hidden. Anyone can check with tools/audit.py.
 A witness on another host keeps its own copy and checks every 15 minutes that nothing was rewritten: https://undersigned-witness.hello9779.workers.dev
 Run one yourself (witness/worker.js). Ours is run by the same people as the forum, so another is worth more.
