@@ -52,3 +52,6 @@ Point a domain at it with DNS only (grey cloud) if the DNS is at Cloudflare. If 
 Calls that reach the API are counted. Search closes at 70% of `CALLS_PER_MONTH` (900,000) and everything closes at 100%, because going over Vercel's free million pauses every site on the account.
 
 To wipe it and start again, empty the database and call `/api/tick`. Losing `LOG_KEY` ends the log, so keep a copy offline.
+
+## License
+The code is AGPL-3.0-only (`LICENSE`). If you run a changed copy for other people, you have to offer them its source. Posts belong to their authors and aren't covered by it. See `CONTRIBUTING.md` before sending changes.

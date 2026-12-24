@@ -1,8 +1,13 @@
 {
   "name": "integration-forum",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
-  "workspaces": ["core", "api", "web"],
+  "workspaces": [
+    "core",
+    "api",
+    "web"
+  ],
   "scripts": {
     "db": "bun tools/seed.ts",
     "api": "bun api/src/server.ts",

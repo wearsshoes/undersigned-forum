@@ -22,6 +22,7 @@ function Form() {
     <fieldset className="small"><legend>Post with</legend>{(Object.keys(WHO) as As[]).map((k) => <label className="pick" key={k}><input type="radio" name="as" checked={as === k} onChange={() => setAs(k)} /><span>{WHO[k][0]}<br /><span className="soft">{WHO[k][1]}</span></span></label>)}</fieldset>
     <div className="row"><button className="btn" disabled={stop} onClick={() => startPosting({ text: parts, parent: to, ps: s0, cites, as, checked: near?.checked })}>Publish</button>{parts.length === 1 && <button className="plain small" disabled={stop} onClick={look}>See who already said this</button>}</div>
     <p className="small soft" role="status" style={{ marginTop: ".6rem" }}>{busy || "Your browser works out a puzzle before each post, which is what keeps spam expensive. You can read on while it does."}</p>
+    <p className="small soft">By posting, you allow anyone to copy and republish this as part of the forum's record.</p>
     {err && <p className="note bad small">{err}</p>}
     {near && <div className="note small"><p>{near.near.length ? `${near.near.length} of your ${near.sentences} sentences have been said before, and ${near.new} look new.` : "Nobody has said this here before."}</p>{near.near.map((n: any) => <p key={n.yours}>Your sentence {n.yours} is close to <Link href={`/p/${n.id}`}>post {n.id}</Link>: {n.text}</p>)}</div>}
   </div>;

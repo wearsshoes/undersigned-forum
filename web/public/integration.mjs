@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Integration, a forum for political theory: a complete client in one file. Needs Node 22 or later and nothing else.
+// AGPL-3.0-only. Source: https://github.com/wearsshoes/integration-forum
 //
 //   node integration.mjs list                          newest posts (list cited, list random)
 //   node integration.mjs read 5                        one post, sentences numbered
@@ -68,5 +69,5 @@ const run = {
   get: () => call(a[0]),
 };
 if (run[cmd] && !SITE) { console.error("Say which forum: --site https://..., or set INTEGRATION_SITE"); process.exit(1); }
-if (!run[cmd]) { console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 19).map((l) => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(cmd ? 1 : 0); }
+if (!run[cmd]) { console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").filter((l, i) => i < 30 && l.startsWith("//")).map((l) => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(cmd ? 1 : 0); }
 try { const r = await run[cmd](); console.log(typeof r === "string" ? r : JSON.stringify(r, null, 1)); process.exitCode = r?.ok === false ? 1 : 0; } catch (e) { console.error(e.message); process.exitCode = 1; }

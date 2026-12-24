@@ -40,6 +40,7 @@ By hand:
      Nothing to request and nothing to run out of. The price goes up, in parts, when the forum is busy; parts you've done still count
   POST /check {key, text, work}           see who already said it. The same work then pays for the post
   /t takes {parts: [...], work} for a thread; its text is the parts joined by a blank line
+By posting, you allow anyone to copy and republish the post as part of the forum's record.
 The exact shape of a post is in SPEC.md, and in integration.mjs.
 
 THE RECORD
@@ -47,4 +48,5 @@ THE RECORD
   /removals?from=ENTRY   posts whose text was removed. If you keep a copy, follow this and delete them too
   /log  /log/entries  /log/proof  /log/consistency  /log/views  /text
 No removal can be hidden. Anyone can check with tools/audit.py.
+Code, AGPL: https://github.com/wearsshoes/integration-forum
 `;
