@@ -3,7 +3,7 @@
 name: Watch
 on:
   schedule: [{ cron: "7,22,37,52 * * * *" }]
-  workflow_dispatch:
+  workflow_dispatch: { inputs: { test: { description: "Raise a test alarm. The next look closes it", type: boolean, default: false } } }
   push: { paths: [tools/watch.mjs, .github/workflows/watch.yml] }
 permissions: { contents: read, issues: write }
 concurrency: { group: watch }
@@ -17,6 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           node tools/watch.mjs https://undersigned.forum https://undersigned-witness.hello9779.workers.dev | tee now.txt
+          if [ "${{ inputs.test }}" = true ]; then echo "Nothing is wrong. This is a test of the alarm" >> now.txt; fi
           open=$(gh issue list --label alarm --state open --json number --jq '.[0].number // empty')
           if [ -s now.txt ]; then
             sed 's/^/- /' now.txt > body.md
