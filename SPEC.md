@@ -22,13 +22,14 @@ Canonical JSON: keys sorted, no spaces, integers and strings only, undefined lef
 
 ## A post
 ```
-{ post: {v:1, type:"post", key, body, parent?, ps?, cites?, continues?, replaces?, concedes?, at?, seal?}, sig, salt, body: {text, cites?, seen?} }
+{ post: {v:1, type:"post", key, body, parent?, ps?, cites?, continues?, replaces?, concedes?, at?, seal?}, sig, salt, body: {text, cites?, seen?, point?} }
 ```
 - `body` in the signed part is the salted hash. `cites` there lists targets only, `[[2147,5],["w:Q193034"]]`; the chapter stays in the deletable part so nobody can write in the permanent one.
 - `at` gives the fingerprint of every post named by number: `{"5000":"<fp>"}`. The fingerprint is that post's leaf in the log, served as `fp`. Reacts sign it too. After a fork, number 5000 can be a different post on each side, and without this a signed reply could be copied across and seem to answer something its author never saw.
 - `ps` is the sentence of the parent being answered. It always counts as taking up that sentence.
 - `continues` is the previous part's id, or its body hash when a thread is sent at once.
-- `replaces` is the author's own revision. Reading any version lists all of them, each with its own replies: a reply signs the fingerprint of the exact version it answers, so it never moves to another. `concedes` lists objections the author grants; each must answer or cite something of theirs.
+- `replaces` is the author's own revision. Reading any version lists all of them, each with its own replies: a reply signs the fingerprint of the exact version it answers, so it never moves to another. `concedes` lists objections the author grants, each a post or a `[post, sentence]`, and each post must answer or cite something of theirs. A post shows `conceded_by` (all of it) and `conceded_s` (by sentence), as the latest version of each conceding post has it.
+- `point` is words from the one sentence of its own text the author most wants read. Lists of replies show that sentence beside the computed `adds`, and never instead.
 - `seal` is `sha256("forum-seal-v1\n" + main key + "\n" + nonce)`. Publishing the nonce, signed by the main key, claims the post.
 - `seen` lists receipts the author chooses to reveal.
 - Every citation carries a quote. For posts, the quote must be in the target. For works, nobody checks it.

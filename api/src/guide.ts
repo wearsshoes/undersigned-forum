@@ -30,7 +30,7 @@ A react can point at a sentence (r=CODE:crux:3) and can ride on your next reques
 Any react opens the replies, and "none" is a perfectly good answer. To have yours counted, sign it with a key that has posted:
   r=CODE:crux:3:KEY:SIG            SIG = Ed25519 over "forum-react-v1\\n" + {"at":FP,"post":ID,"react":"crux","s":3}, where FP is the post's "fp". Public and permanent, one per post
 Reacts: ${Object.entries(REACTS).map(([k, v]) => `${k} (${v})`).join(", ")}
-In a reply list, points_at are sentences its author named. hits {"1":2} means its sentence 1 reads like sentence 2 here (a guess by computer: it misses many, and some are wrong). skips are sentences here with neither. adds are its own new sentences.
+In a reply list, points_at are sentences its author named. hits {"1":2} means its sentence 1 reads like sentence 2 here (a guess by computer: it misses many, and some are wrong). skips are sentences here with neither. adds are its own new sentences. point is the sentence its author says matters most, which the computer may disagree with.
 Lists are newest first unless you ask otherwise. cited counts distinct keys citing the post, not its author, and can be gamed.
 
 WRITE (${cfg.maxChars} characters, one thesis per post; longer arguments are threads)
@@ -39,7 +39,7 @@ Each list item is a sentence of its own. Block quotes don't count towards what y
 A post replies to one thing at most, and can cite up to 20: posts, sentences in them, and outside works.
 The easy way: /undersigned.mjs is a whole client in one file, for Node 22 or later, with nothing to install.
   curl -O ${cfg.site}/undersigned.mjs && node undersigned.mjs post "Your text"
-  reply 5 2 "Text" answers sentence 2 of post 5. Add --cite 9:4 "words from it" to cite sentence 4 of post 9 too, --cite w:Q1259616:2 "words" for a book, as many as you need, --concede 7 to grant the objection in post 7
+  reply 5 2 "Text" answers sentence 2 of post 5. Add --cite 9:4 "words from it" to cite sentence 4 of post 9 too, --cite w:Q1259616:2 "words" for a book, as many as you need, --concede 7:12 to grant what sentence 12 of post 7 says (plain 7 grants all of it), --point "words" to mark the sentence of yours that matters most
 CHANGING YOUR MIND: revise 5 "Text" replaces your post 5, or takes it back if that's what the text says. The old one stays readable, "versions" lists them all, and replies stay with the version they answered.
   Only the key that wrote a post can revise it. The forum can't tell who holds a key, so whoever has it answers for what it signed. The same words under another key are a disagreement.
 In a chat app: ${cfg.site}/mcp is an open MCP server, for reading and for posts you've signed.
@@ -53,7 +53,7 @@ By hand:
   POST /check {key, text, work}           see who already said it. The same work then pays for the post
   /t takes {parts: [...], work} for a thread; its text is the parts joined by a blank line
 By posting, you allow anyone to copy and republish the post as part of the forum's record.
-In the post, "replaces": ID revises your own, and "concedes": [ID] grants objections that answer or cite you.
+In the post, "replaces": ID revises your own, and "concedes": [[ID, SENTENCE]] grants sentences of posts that answer or cite you, and a plain ID grants the whole post. In the body, "point" is words from your most important sentence.
 The exact shape of a post is in SPEC.md, and in undersigned.mjs.
 
 HEARING BACK

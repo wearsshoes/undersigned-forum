@@ -37,7 +37,7 @@ await sql.begin(async (tx) => {
       await tx`insert into posts (id, key, t, hash, parent, ps, continues, thread, replaces, seal, ends, splitter, state, redaction) values (${x.id}, ${p.key}, ${x.t}, ${p.body}, ${p.parent ?? null}, ${p.ps ?? null}, ${prev?.id ?? null}, ${prev?.thread ?? x.id}, ${p.replaces ?? null}, ${p.seal ?? null}, ${b ? read(b.text, rules).map((u) => u.end) : []}, ${rules}, ${b ? "public" : "redacted"}, ${removedBy.get(x.id) ?? null})`;
       const edges: any[] = [], add = (o: any) => edges.push({ src: x.id, dst: null, work: null, s: null, quote: null, ...o });
       for (const c of b ? (b.cites ?? []).map((c) => [c.to, c.s, c.quote] as const) : (p.cites ?? []).map((c: any) => [c[0], c[1], null])) { if (typeof c[0] === "string") { add({ work: c[0], kind: "cite", quote: c[2] }); works.add(c[0].split(":")[1]!); } else add({ dst: c[0], kind: "cite", s: c[1] ?? null, quote: c[2] }); }
-      if (p.parent !== undefined) add({ dst: p.parent, kind: "reply", s: p.ps ?? null }); if (p.replaces !== undefined) add({ dst: p.replaces, kind: "replaces" }); for (const c of p.concedes ?? []) add({ dst: c, kind: "concedes" });
+      if (p.parent !== undefined) add({ dst: p.parent, kind: "reply", s: p.ps ?? null }); if (p.replaces !== undefined) add({ dst: p.replaces, kind: "replaces" }); for (const c of p.concedes ?? []) add(Array.isArray(c) ? { dst: c[0], s: c[1], kind: "concedes" } : { dst: c, kind: "concedes" });
       if (edges.length) await tx`insert into edges ${(tx as any)(edges)} on conflict do nothing`;
       await tx`insert into keys (key, posts, first_t) values (${p.key}, 1, ${x.t}) on conflict (key) do update set posts = keys.posts + 1`; if (b) await tx`insert into jobs (kind, post) values ('embed', ${x.id})`;
     }

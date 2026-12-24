@@ -104,7 +104,15 @@ test("a throwaway can be claimed by the key it was sealed to, and nobody else", 
 test("revisions and concessions", async () => {
   const obj = await b.post({ parent: id, text: "Regencies solve the infant problem." }), rev = await a.post({ text: BASE + " Regents help somewhat.", replaces: id, concedes: [obj.ids[0]] }); expect(rev.ok).toBe(true);
   const third = await a.post({ text: BASE + " Regents help a great deal.", replaces: rev.ids[0] }), want = [id, rev.ids[0], third.ids[0]]; for (const v of want) expect((await b.get(`/p/${v}`)).versions.map((x: any) => x.id)).toEqual(want); expect((await b.get(`/p/${id}`)).versions[2].replies).toBe(0); expect((await b.get(`/p/${obj.ids[0]}`)).versions).toBeUndefined();
-  expect((await who.get(`/p/${id}`)).replaced_by).toBe(rev.ids[0]); expect((await who.get(`/p/${obj.ids[0]}`)).conceded_by).toEqual([rev.ids[0]]);
+  expect((await who.get(`/p/${id}`)).replaced_by).toBe(rev.ids[0]); expect((await who.get(`/p/${obj.ids[0]}`)).conceded_by).toBeUndefined(); // the latest version no longer grants it
+});
+test("one sentence can be conceded, and a concession follows the latest version", async () => {
+  const [a, b] = [await agent(), await agent()];
+  const p = (await a.post({ text: "Estates check the crown." })).ids[0], o = (await b.post({ parent: p, text: "Estates can be bought. Crowns can buy them. Neither is a check." })).ids[0], from = (await who.get("/new")).next, look = async () => { const x = await who.get(`/p/${o}`); return [x.conceded_by, x.conceded_s]; };
+  const r = await a.post({ parent: o, text: "They can be bought, I grant.", concedes: [[o, 1], [o, 2]] }); expect(r.ok).toBe(true); expect(await look()).toEqual([undefined, { 1: [r.ids[0]], 2: [r.ids[0]] }]); expect((await who.get(`/p/${r.ids[0]}`)).concedes).toEqual([[o, 1], [o, 2]]);
+  expect((await who.get(`/new?from=${from}`)).lines.filter((l: any) => l.what === "concede").map((l: any) => [l.to, l.s])).toEqual([[o, 1], [o, 2]]);
+  const v = await a.post({ parent: o, text: "They can be bought, I grant, but seldom are.", replaces: r.ids[0], concedes: [[o, 1]] }); expect(await look()).toEqual([undefined, { 1: [v.ids[0]] }]);
+  const why = async (concedes: any) => (await a.post({ text: "Granted.", concedes })).why; expect(await why([[o, 4]])).toContain("no sentence 4"); expect(await why([[o, 0]])).toContain("no sentence 0"); expect(await why([[o]])).toContain("no sentence"); expect(await why([[o, 1], [o, 1]])).toContain("twice"); expect(await why([[p, 1]])).toContain("nothing to concede"); expect(await why(["x"])).toContain("must be a post id");
 });
 test("checking first finds the earlier post, and the same work then pays for exactly that text", async () => {
   const k = await agent(), text = "Kings inherit power without inheriting wisdom."; const r = await k.check(text); expect(r.near[0].id).toBe(id); expect(r.near[0].s).toBe(2);
@@ -239,6 +247,13 @@ test("posts are Markdown from the rules entry on", async () => {
   const q = await k.post({ parent: r.ids[0], text: "> Kings inherit power.\n\nZebras wander quietly." }), m = await k.post({ parent: r.ids[0], text: "Kings inherit power." }); await work();
   const got = Object.fromEntries((await sql`select src, matched from edges where dst=${r.ids[0]} and kind='reply'`).map((x) => [x.src, x.matched])); expect(got).toEqual({ [q.ids[0]]: false, [m.ids[0]]: true });
   const l = (await who.get(`/p/${r.ids[0]}/replies?r=${p.code}:none&view=none`)).replies.find((x: any) => x.id === q.ids[0]); expect(l.adds).toEqual(["Zebras wander quietly."]); expect(l.skips).toEqual([1, 2, 3, 4, 6, 7]);
+});
+test("an author can say which sentence matters", async () => {
+  const [a, b] = [await agent(), await agent()];
+  const p = (await a.post({ text: "Guards need guarding." })).ids[0], text = "> Guards need guarding.\n\nSo they do. Yet guards of *guards* cost bread. Who bakes it?", r = await b.post({ parent: p, text, point: "guards of guards cost bread" }); expect(r.ok).toBe(true);
+  expect((await who.get(`/p/${r.ids[0]}`)).point).toBe(3); const c0 = (await who.get(`/p/${p}`)).code, l = (await who.get(`/p/${p}/replies?view=none&r=${c0}:none`)).replies[0]; expect(l.point).toEqual({ s: 3, text: "Yet guards of guards cost bread." });
+  for (const point of ["Guards need guarding", "bread. Who bakes", "nothing like it", "", 3 as any]) { const x = await b.post({ text, point: point === "" ? " " : point }); expect(x.why).toContain("point must be"); }
+  expect((await who.get(`/p/${p}`)).point).toBeUndefined();
 });
 test("the feed says who did what to whom, and never the words", async () => {
   const x = await agent(), y = await agent(), from = (await who.get("/new")).next; expect((await who.get("/new")).lines).toEqual([]);

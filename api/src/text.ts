@@ -18,3 +18,5 @@ export const first = (body: string, p: { ends: number[]; splitter: string }) => 
 /** A sentence worth comparing: the author's own, with words in it. Quoting somebody isn't agreeing with them, or saying it first. */
 export const own = (u: Unit) => !u.quoted && /[\p{L}\p{N}]/u.test(u.text);
 export const opening = (us: Unit[]) => (us.find(own) ?? us.find((u) => u.text) ?? us[0])?.text ?? "";
+/** Which of the author's own sentences holds these words? 0 if none does. */
+export const pointAt = (us: Unit[], text: string, words: string) => { const q = squash(words); let o = 0; return us.findIndex((u) => { const raw = squash(text.slice(o, u.end)); o = u.end; return own(u) && (u.text.includes(q) || raw.includes(q)); }) + 1; };

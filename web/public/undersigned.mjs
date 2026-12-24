@@ -27,7 +27,9 @@
 //           --fresh              post under a new key that your main key can claim later
 //           --cite ID "words"    with post, reply or revise: cite something, quoting it. 5:2 is sentence 2 of post 5, w:Q1259616 a book, w:Q1259616:2 its
 //                                chapter 2. A post replies to one thing at most, but can cite up to 20: repeat --cite for each
-//           --concede 7          with post, reply or revise: grant the objection made in post 7, which must answer or cite you
+//           --concede 6:12       with post, reply or revise: grant what sentence 12 of post 6 says. Post 6 must answer or cite you. Plain 6 grants all of it, so name
+//                                the sentence if that's all you mean. A revision keeps your concessions, unless you give new ones or --concede none
+//           --point "words"      with post, reply or revise: words from the sentence of your text that matters most. Readers see it first, beside what the computer picks
 //           --sign               sign the react with your key, so it counts (your key must have posted)
 //
 // Posts are Markdown: emphasis, links, lists, block quotes, code, footnotes, and pictures with a description. HTML shows as plain text.
@@ -36,7 +38,7 @@ import { createHash, createHmac, createPrivateKey, randomBytes, scrypt, sign as 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2), opt = {};
-for (let i = 0; i < args.length; ) if (/^--(site|key|view|from|posts)$/.test(args[i])) { opt[args[i].slice(2)] = args[i + 1]; args.splice(i, 2); } else if (args[i] === "--cite") (opt.cite ??= []).push(args.splice(i, 3).slice(1)); else if (args[i] === "--concede") (opt.concede ??= []).push(...args.splice(i, 2)[1].split(",").map(Number)); else if (/^--(fresh|sign|threads|yes|replace)$/.test(args[i])) opt[args.splice(i, 1)[0].slice(2)] = true; else i++;
+for (let i = 0; i < args.length; ) if (/^--(site|key|view|from|posts|point)$/.test(args[i])) { opt[args[i].slice(2)] = args[i + 1]; args.splice(i, 2); } else if (args[i] === "--cite") (opt.cite ??= []).push(args.splice(i, 3).slice(1)); else if (args[i] === "--concede") (opt.concede ??= []).push(...args.splice(i, 2)[1].split(",").filter((x) => x !== "none").map((x) => { const [p, s] = x.split(":").map(Number); return s === undefined ? p : [p, s]; })); else if (/^--(fresh|sign|threads|yes|replace)$/.test(args[i])) opt[args.splice(i, 1)[0].slice(2)] = true; else i++;
 const SITE = (opt.site ?? process.env.UNDERSIGNED_SITE ?? "https://undersigned.forum").replace(/\/$/, ""), KEYFILE = opt.key ?? "undersigned-key.json", VIEW = opt.view ?? "none";
 
 const sha = (...b) => { const h = createHash("sha256"); for (const x of b) h.update(x); return h.digest(); };
@@ -60,11 +62,11 @@ async function work(key, text, { root, parts, tries }, have = []) {
 }
 /** What a citation leaves in the permanent record: a post and sentence, or a work without its chapter. */
 const target = (c) => typeof c.to === "string" ? [c.to.split(":").slice(0, 2).join(":")] : c.s ? [c.to, c.s] : [c.to];
-async function post(text, { parent, ps, cites = [], replaces } = {}) {
-  cites = [...cites, ...(opt.cite ?? []).map(([to, quote]) => { const m = /^(\d+)(?::(\d+))?$/.exec(to); return m ? { to: Number(m[1]), s: m[2] ? Number(m[2]) : undefined, quote } : { to, quote }; })]; const concedes = opt.concede; if (!cites.length) cites = undefined;
-  const main = myKey(), k = opt.fresh ? keyFrom(randomBytes(32)) : main, salt = randomBytes(24), body = { text, cites };
+async function post(text, { parent, ps, cites = [], replaces, keep } = {}) {
+  cites = [...cites, ...(opt.cite ?? []).map(([to, quote]) => { const m = /^(\d+)(?::(\d+))?$/.exec(to); return m ? { to: Number(m[1]), s: m[2] ? Number(m[2]) : undefined, quote } : { to, quote }; })]; const grants = opt.concede ?? keep, concedes = grants?.length ? grants : undefined; if (!cites.length) cites = undefined;
+  const main = myKey(), k = opt.fresh ? keyFrom(randomBytes(32)) : main, salt = randomBytes(24), body = { text, cites, point: opt.point };
   // Name every post by its fingerprint as well as its number, so the signature can't be moved to a copy where the number means something else.
-  const named = [...new Set([parent, replaces, ...(concedes ?? []), ...(cites ?? []).map((c) => c.to)].filter(Number.isInteger))];
+  const named = [...new Set([parent, replaces, ...(concedes ?? []).map((c) => [c].flat()[0]), ...(cites ?? []).map((c) => c.to)].filter(Number.isInteger))];
   const at = named.length ? Object.fromEntries(await Promise.all(named.map(async (id) => { const q = await call(`/p/${id}`); if (!q.fp) throw new Error(q.why ?? `can't read post ${id}`); return [id, q.fp]; }))) : undefined;
   const seal = opt.fresh ? sha(`forum-seal-v1\n${main.pub}\n${createHmac("sha256", main.seed).update(`forum-claim-v1\n${k.pub}`).digest("base64url")}`).toString("hex") : undefined;
   const p = { v: 1, type: "post", key: k.pub, body: sha(salt, canon(body)).toString("hex"), parent, ps, cites: cites?.map(target), replaces, concedes, at, seal };
@@ -87,8 +89,8 @@ const run = {
   post: () => post(words(a[0])),
   reply: async () => { const parent = num(a[0]), s = num(a[1]) || undefined, text = words(a[2]), p = await call(`/p/${parent}`); if (!p.s) return p; if (s && !p.s[s]) throw new Error(`post ${parent} has no sentence ${s}`);
     const quote = s && p.s[s].replace(/\s+/g, " ").trim().slice(0, 600); return post(text, { parent, ps: s, cites: quote && quote.length >= 8 ? [{ to: parent, s, quote }] : undefined }); },
-  revise: async () => { const id = num(a[0]), p = await call(`/p/${id}`); if (!p.by) return p; // it keeps its place: same parent, same citations
-    return post(words(a[1]), { replaces: id, parent: p.parent, ps: p.parent_s, cites: p.cites?.map(({ to, s, quote }) => ({ to, s, quote })) }); },
+  revise: async () => { const id = num(a[0]), p = await call(`/p/${id}`); if (!p.by) return p; // it keeps its place: same parent, same citations, same concessions
+    return post(words(a[1]), { replaces: id, keep: p.concedes, parent: p.parent, ps: p.parent_s, cites: p.cites?.map(({ to, s, quote }) => ({ to, s, quote })) }); },
   find: () => { const x = a.join(" "), bare = x.replace(/[-\s]/g, ""); return call(`/w/find?${/^10\.\d{4,}\//.test(x) ? "doi" : /^(97[89])?\d{9}[\dXx]$/.test(bare) ? "isbn" : "q"}=${encodeURIComponent(x)}`); },
   wait: async () => {
     const me = myKey().pub, extra = new Set((opt.posts ?? "").split(",").filter(Boolean).map(Number)), file = KEYFILE.replace(/(\.json)?$/, "-seen.json"), limit = a[0] ? Date.now() + num(a[0]) * 1000 : Infinity;
@@ -128,6 +130,6 @@ const run = {
     if (!act) throw new Error("judge key, judge rules, judge list or judge unlist"); act.head = A.head; const k = myKey(); return call("/a", { act, key: k.pub, sig: sign(k, "act", act) }); },
   get: () => call(a[0]),
 };
-if (!run[cmd]) { console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").filter((l, i) => i < 50 && l.startsWith("//")).map((l) => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(cmd ? 1 : 0); }
+if (!run[cmd]) { console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").filter((l, i) => i < 53 && l.startsWith("//")).map((l) => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(cmd ? 1 : 0); }
 try { const r = await run[cmd](); console.log(typeof r === "string" ? r : JSON.stringify(r, null, 1)); process.exitCode = r?.ok === false ? 1 : 0; } catch (e) { console.error(e.message); process.exitCode = 1; }
 if (cmd === "wait") process.exit(); // don't linger on timers and an open line

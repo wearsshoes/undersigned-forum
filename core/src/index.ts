@@ -37,7 +37,7 @@ export function canonical(x: unknown): string {
 export type CiteTo = number | string; // post id, or "w:leviathan:13"
 export interface Cite { to: CiteTo; s?: number; quote: string }
 /** The deletable part. Everything a redaction must remove lives here, quotes included. */
-export interface Body { text: string; cites?: Cite[]; seen?: string[] }
+export interface Body { text: string; cites?: Cite[]; seen?: string[]; point?: string } // point: words from the one sentence of the text the author most wants answered
 
 /** The permanent part, signed by the author. Holds no text. */
 export interface Envelope {
@@ -47,7 +47,7 @@ export interface Envelope {
   cites?: [CiteTo, number?][];
   continues?: number | Hex;               // previous part: its id, or its body hash when a thread is sent at once
   replaces?: number;                      // author's revision of an earlier post
-  concedes?: number[];                    // objections the author grants
+  concedes?: (number | [number, number])[]; // objections the author grants: a whole post, or one sentence of it
   at?: Record<string, Hex>;               // fingerprint of every post named above by number, so the signature can't be moved to a forum where that number is a different post
   seal?: Hex;                             // sealed commitment to a main key, opened by a later claim
 }
@@ -58,7 +58,7 @@ export const bodyHash = (salt: Uint8Array, body: Body): Hex => hex(sha256(concat
 export const sealFor = (mainKey: string, nonce: string): Hex => hex(sha256(utf8(`forum-seal-v1\n${mainKey}\n${nonce}`)));
 /** Every post a signed envelope names by number. */
 export const refsOf = (e: Pick<Envelope, "parent" | "cites" | "continues" | "replaces" | "concedes">): number[] =>
-  [...new Set([e.parent, ...(e.cites ?? []).map((c) => c[0]), e.continues, e.replaces, ...(e.concedes ?? [])].filter((x): x is number => typeof x === "number"))];
+  [...new Set([e.parent, ...(e.cites ?? []).map((c) => c[0]), e.continues, e.replaces, ...(e.concedes ?? []).map((c) => (Array.isArray(c) ? c[0] : c))].filter((x): x is number => typeof x === "number"))];
 /** Comes with a post and is the same for everyone. It depends on the salt, which isn't in the log, so having it means having the post. */
 export const codeFor = (id: number, salt: Uint8Array, body: Hex): string => `${id}.${b64u(sha256(utf8(`forum-code-v1\n${b64u(salt)}\n${body}`))).slice(0, 10)}`;
 

@@ -9,7 +9,7 @@ import { embed } from "./embed";
 import { fault } from "@forum/core/markdown";
 import { feed, ring } from "./feed";
 import { asker, due, flush, note, note as count, shape, stats } from "./metrics";
-import { cut, first, heard, markdown, opening, own, read } from "./text";
+import { cut, first, heard, markdown, opening, own, pointAt, read } from "./text";
 import { applyAct, choices, flags, viewOf, type View } from "./adjudicate";
 import { screen } from "./spam";
 import { details, grow, ready, roots, type Branch } from "./talks";
@@ -75,13 +75,17 @@ const bodyOf = async (id: number): Promise<{ body: Body; salt: Uint8Array } | nu
 };
 const numbered = (s: string[]) => Object.fromEntries(s.map((x, i) => [i + 1, x]));
 
+/** What others grant about this post: all of it, or sentence by sentence. Only what their latest version says; the log keeps the rest. */
+const concessions = (rows: [number, number | null][] | null) => { const whole = (rows ?? []).filter((r) => r[1] === null).map((r) => r[0]), part: Record<number, number[]> = {}; for (const [id, s] of rows ?? []) if (s !== null) (part[s] ??= []).push(id); return { conceded_by: whole.length ? whole : undefined, conceded_s: Object.keys(part).length ? part : undefined }; };
+
 /** One post, the same for every reader. Every reading of a post goes through here. */
 async function serve(p: Post) {
   const [b, extra, cites] = await Promise.all([
     bodyOf(p.id),
     sql`select (select min(id) from posts where continues=${p.id} and key=${p.key}) as next, (select max(id) from posts where replaces=${p.id}) as newer,
         (select count(*) from posts where thread=${p.thread}) as parts, (select count(*) from posts where thread=${p.thread} and id<=${p.id}) as part,
-        (select json_agg(distinct src) from edges where dst=${p.id} and kind='concedes') as conceded_by,
+        (select json_agg(json_build_array(src, s) order by src, s) from edges e join posts q on q.id=e.src and q.state='public' where dst=${p.id} and kind='concedes' and not exists (select 1 from posts n where n.replaces=e.src and n.state='public')) as conceded_by,
+        (select json_agg(case when s is null then to_json(dst) else json_build_array(dst, s) end order by dst, s) from edges where src=${p.id} and kind='concedes') as concedes,
         (select key from claims where post=${p.id}) as claimed,
         (select entry from log where id=${p.redaction ?? -1}) as redaction`,
     sql`select coalesce(dst::text, work) as to, s, quote, w.title, w.author from edges left join works w on w.id = split_part(work, ':', 2) where src=${p.id} and kind='cite' order by dst nulls last, work`,
@@ -100,7 +104,7 @@ async function serve(p: Post) {
     markup: p.splitter === "s2" ? "markdown" : undefined, parent: p.parent ?? undefined, parent_s: p.ps ?? undefined,
     cites: cites.length ? cites.map((c) => ({ to: /^\d+$/.test(c.to) ? Number(c.to) : c.to, s: c.s ?? undefined, title: c.title ?? undefined, author: c.author ?? undefined, quote: c.quote })) : undefined,
     thread: parts > 1 ? { root: p.thread, part: Number(x.part), of: parts, next: x.next ? Number(x.next) : undefined } : undefined,
-    replaces: p.replaces ?? undefined, replaced_by: x.newer ? Number(x.newer) : undefined, versions: versions.length ? versions.map((v) => ({ id: v.id, t: v.t, replies: v.replies, removed: v.state === "redacted" || undefined })) : undefined, conceded_by: x.conceded_by ?? undefined,
+    replaces: p.replaces ?? undefined, replaced_by: x.newer ? Number(x.newer) : undefined, versions: versions.length ? versions.map((v) => ({ id: v.id, t: v.t, replies: v.replies, removed: v.state === "redacted" || undefined })) : undefined, ...concessions(x.conceded_by), concedes: x.concedes ?? undefined, point: b.body.point ? pointAt(heard(JSON.stringify(b.body), p as any), b.body.text, b.body.point) || undefined : undefined,
     replies: p.replies, cited_by: p.cited,
     code, react: `/p/${p.id}/replies?r=${code}:REACT[:sentence[:KEY:SIG]]`,
   };
@@ -209,10 +213,11 @@ async function inbound(c: Ctx, kind: "reply" | "cite") {
   const re = await sql`select react, count(*)::int n from reacts where post=${s.p.id} and log is not null group by react order by 2 desc, 1`;
   const dst = await sql`select body from bodies where id=${s.p.id} and state='public'`, theirs = dst[0] ? heard(dst[0].body, s.p as any).flatMap((u, i) => (own(u) ? [i + 1] : [])) : [];
   const items = kept.map((r) => {
-    const base = { id: r.id, replies: r.replies, cited_by: r.cited };
-    if (!r.hits || !r.body) return { ...base, hits: null, start: r.body ? trim(opening(heard(r.body, r as any))) : undefined, note: "not compared yet" };
+    const us = r.body ? heard(r.body, r as any) : [], said = r.body ? (JSON.parse(r.body) as Body) : undefined, n = said?.point ? pointAt(us, said.text, said.point) : 0;
+    const base = { id: r.id, replies: r.replies, cited_by: r.cited, point: n ? { s: n, text: trim(us[n - 1]!.text, 240) } : undefined };
+    if (!r.hits || !r.body) return { ...base, hits: null, start: r.body ? trim(opening(us)) : undefined, note: "not compared yet" };
     const h: Record<number, number> = {}, points = (r.hits as number[][]).filter((x) => x[0] === 0).map((x) => x[1]); for (const [a, b] of r.hits as number[][]) if (a) h[a] ??= b!;
-    const adds = heard(r.body, r as any).filter((u, i) => own(u) && !(i + 1 in h)).map((u) => u.text), hit = new Set((r.hits as number[][]).map((x) => x[1]));
+    const adds = us.filter((u, i) => own(u) && !(i + 1 in h)).map((u) => u.text), hit = new Set((r.hits as number[][]).map((x) => x[1]));
     return { ...base, points_at: points.length ? points : undefined, hits: h, skips: theirs.filter((i) => !hit.has(i)), adds: [...adds.filter((x) => x.split(/\s+/).length > 7), ...adds.filter((x) => x.split(/\s+/).length <= 7)].slice(0, 2).map((x) => trim(x)), more_adds: Math.max(0, adds.length - 2) || undefined };
   });
   return c.json({ of: s.p.id, ...info, everything: view.name === "none" ? undefined : without(c), sort: pg.sort, reacts: Object.fromEntries(re.map((r) => [r.react, r.n])), note: s.note, [kind === "reply" ? "replies" : "backlinks"]: items, next: more(c, pg.seed, next) });
@@ -348,10 +353,11 @@ async function examine(tx: Tx, s: Sub, before?: { id: number; key: string; hash:
   need(e.v === 1 && e.type === "post" && isKey(e.key), "post.v must be 1, post.type \"post\", post.key a base64url Ed25519 key");
   const known = new Set(["v", "type", "key", "body", "parent", "ps", "cites", "continues", "replaces", "concedes", "at", "seal"]);
   for (const k of Object.keys(e)) need(known.has(k), `unknown field post.${k}`);
-  for (const k of Object.keys(b)) need(["text", "cites", "seen"].includes(k), `unknown field body.${k}`);
+  for (const k of Object.keys(b)) need(["text", "cites", "seen", "point"].includes(k), `unknown field body.${k}`);
   need(squash(b.text).length >= 2, "the post is empty"); need(b.text.length <= cfg.maxChars, `that's ${b.text.length} characters; the limit is ${cfg.maxChars}. Split it into a thread with POST /t`);
   need(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u202a-\u202e\u2066-\u2069]/.test(b.text), "control and text-direction characters aren't allowed");
   const md = await markdown(tx), bad = md && fault(b.text), us = read(b.text, md ? "s2" : "s1"); need(!bad, bad || ""); need(us.some((u) => /[\p{L}\p{N}]/u.test(u.text)), "the post is empty");
+  need(b.point === undefined || (typeof b.point === "string" && squash(b.point).length >= 2 && b.point.length <= 600 && pointAt(us, b.text, b.point)), "point must be words from one sentence of your own text, not a quotation");
   let salt: Uint8Array; try { salt = unb64u(s.salt); } catch { throw new Bad("salt must be base64url"); }
   need(salt.length >= 16 && salt.length <= 64 && new Set(salt).size > 4, "salt must be 16 to 64 random bytes");
   need(bodyHash(salt, b) === e.body, "post.body doesn't match sha256(salt || canonical body)");
@@ -370,8 +376,11 @@ async function examine(tx: Tx, s: Sub, before?: { id: number; key: string; hash:
     need(prev === before || !(await tx`select 1 from posts where continues=${prev.id}`).length, "that post already has a next part", 409);
   }
   if (e.replaces !== undefined) { const r = await find(e.replaces, "replaces"); need(r.key === e.key || (await tx`select 1 from claims where post=${r.id} and key=${e.key}`).length, "you can only replace your own post"); }
-  need(e.concedes === undefined || (Array.isArray(e.concedes) && e.concedes.length <= 10), "concedes is a list of up to 10 post ids");
-  for (const id of e.concedes ?? []) { await find(id, "concedes"); need((await tx`select 1 from edges x join posts p on p.id=x.dst where x.src=${id} and x.kind in ('reply','cite') and p.key=${e.key}`).length, `post ${id} doesn't reply to or cite anything of yours, so there's nothing to concede`); }
+  need(e.concedes === undefined || (Array.isArray(e.concedes) && e.concedes.length <= 10), "concedes is a list of up to 10 posts, or [post, sentence] pairs"); need(new Set((e.concedes ?? []).map(String)).size === (e.concedes ?? []).length, "concedes names the same thing twice");
+  for (const x of e.concedes ?? []) {
+    const [id, n] = Array.isArray(x) ? x : [x], o = await find(id, "concedes"); need(!Array.isArray(x) || (x.length === 2 && Number.isInteger(n) && n! >= 1 && n! <= o.ends.length), `post ${id} has ${o.ends.length} sentences, so there's no sentence ${n} to concede`);
+    need((await tx`select 1 from edges x join posts p on p.id=x.dst where x.src=${id} and x.kind in ('reply','cite') and p.key=${e.key}`).length, `post ${id} doesn't reply to or cite anything of yours, so there's nothing to concede`);
+  }
 
   const refs = refsOf(e), at: Record<string, string> = {}; for (const id of refs) { await find(id, "a reference"); at[id] = await fpOf(id, tx); }
   need(canonical(e.at ?? {}) === canonical(at), "post.at must give the fingerprint (`fp`) of every post you name by number, and nothing else");
@@ -402,7 +411,7 @@ async function accept(tx: Tx, s: Sub, before?: { id: number; key: string; hash: 
   await tx`insert into posts (id, key, t, hash, parent, ps, continues, thread, replaces, seal, ends, splitter) values (${id}, ${e.key}, ${t}, ${e.body}, ${e.parent ?? null}, ${e.ps ?? null}, ${prev?.id ?? null}, ${prev?.thread ?? id}, ${e.replaces ?? null}, ${e.seal ?? null}, ${ends}, ${splitter})`;
   if (parent) add({ dst: parent.id, kind: "reply", s: e.ps ?? null });
   if (e.replaces !== undefined) add({ dst: e.replaces, kind: "replaces" });
-  for (const x of e.concedes ?? []) add({ dst: x, kind: "concedes" });
+  for (const x of e.concedes ?? []) add(Array.isArray(x) ? { dst: x[0], s: x[1], kind: "concedes" } : { dst: x, kind: "concedes" });
   if (edges.length) await tx`insert into edges ${(tx as any)(edges.map((x) => ({ src: id, ...x })))} on conflict do nothing`;
   await recount(tx, edges.filter((x) => x.dst).map((x) => x.dst));
   for (const code of (b.seen ?? []).slice(0, 50)) { // codes the author chose to publish, proving what they were served

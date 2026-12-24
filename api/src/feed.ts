@@ -15,7 +15,7 @@ function lines(e: any): Line[] {
   const p = e.post, by = p.key, out: Line[] = [];
   if (p.parent === undefined && p.replaces === undefined && p.continues === undefined) out.push(l("post", undefined, { by })); // opens a conversation
   if (p.parent !== undefined) out.push(l("reply", p.parent, { s: p.ps, by })); for (const [to, s] of p.cites ?? []) if (typeof to === "number" && !(to === p.parent && (s === undefined || s === p.ps || p.ps === undefined))) out.push(l("cite", to, { s, by }));
-  for (const to of p.concedes ?? []) out.push(l("concede", to, { by })); if (p.replaces !== undefined) out.push(l("revise", p.replaces, { by }));
+  for (const x of p.concedes ?? []) out.push(Array.isArray(x) ? l("concede", x[0], { s: x[1], by }) : l("concede", x, { by })); if (p.replaces !== undefined) out.push(l("revise", p.replaces, { by }));
   return out;
 }
 /** Add what a reader needs to decide whether to care: whose post it was, how old the key is, how deep the thread, and how long these two have been answering each other. */
