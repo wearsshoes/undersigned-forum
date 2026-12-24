@@ -26,7 +26,9 @@ bun run api &  bun run worker &
 cd web && bun run build && bun run start
 python3 tools/audit.py http://localhost:8800 state.json
 ```
-Publish a preset or change a list with `KEY=keys/name-one.json bun tools/adjudicate.ts preset "$(cat presets/first.json)"`, `ban 12`, `unban 12`.
+Publish a preset or change a list with `KEY=keys/name-one.json bun tools/adjudicate.ts preset "$(cat presets/first.json)"`, `ban 12`, `unban 12`, `add NAME KEY`, `remove KEY`.
+
+To hand one adjudicator to an AI over MCP, see `tools/second.ts`.
 
 Set `WORK_TRIES=2` while developing, or every post takes ten seconds or more.
 

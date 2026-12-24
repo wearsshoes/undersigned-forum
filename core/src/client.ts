@@ -67,9 +67,10 @@ export class Forum {
     const k = await newKey(), nonce = b64u(random(24)), r = await this.post({ ...d, seal: sealFor(this.key!.pub, nonce) }, undefined, k);
     return { ...r, opening: r.ok ? { post: r.ids[0], key: this.key!.pub, nonce } : undefined };
   }
-  /** For adjudicators: publish a preset, change a list, or (founders) add another adjudicator. */
-  async adjudicate(act: { do: "add"; key: string; name: string } | { do: "preset"; rules: Rule[] } | { do: "list"; list: string; add?: number[]; remove?: number[] }) {
-    const { head } = await this.get("/a"), full: any = { ...act, head };
+  /** For adjudicators: publish a preset, change a list, or (founders) add or remove another adjudicator. */
+  async adjudicate(act: { do: "add"; key: string; name: string } | { do: "remove"; key: string } | { do: "preset"; rules: Rule[] } | { do: "list"; list: string; add?: number[]; remove?: number[] }) {
+    // a new address each time, because a cached answer has an old head
+    const { head } = await this.get(`/a?now=${Date.now()}`), full: any = { ...act, head };
     if (act.do === "list") full.at = Object.fromEntries(await Promise.all([...(act.add ?? []), ...(act.remove ?? [])].map(async (id) => [id, await this.fp(id)])));
     return this.send("/a", { act: full, key: this.key!.pub, sig: await sign(this.key!, "act", full) });
   }

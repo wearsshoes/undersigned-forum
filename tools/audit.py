@@ -41,6 +41,7 @@ for e in E:
         ok(me in judges and signed(me,"act",a,e["sig"]),f"act {e['id']} isn't signed by an adjudicator"); ok(last.get(me,0)<=h["id"]<e["id"] and leaf[h["id"]].hex()==h["fp"],f"act {e['id']} was replayed or made for another forum"); last[me]=e["id"]
         ok(all(leaf[int(i)].hex()==x for i,x in a.get("at",{}).items()),f"act {e['id']} lists a different post")
         if a["do"]=="add": ok(judges.get(me),f"act {e['id']}: only founders add adjudicators"); judges[a["key"]]=False; last[a["key"]]=e["id"]
+        if a["do"]=="remove": ok(judges.get(me) and judges.get(a["key"]) is False,f"act {e['id']}: only founders remove adjudicators, and never founders"); judges.pop(a["key"],None)
     if k=="claim": c=e["claim"]; ok(signed(c["key"],"claim",c,e["sig"]) and hashlib.sha256(f"forum-seal-v1\n{c['key']}\n{c['nonce']}".encode()).hexdigest()==posts[c["post"]].get("seal"),f"claim {e['id']} is false")
     if k=="redact": gone[e["op"]["target"]]=e["id"]
     if k=="restore": gone.pop(e["op"]["target"],None)

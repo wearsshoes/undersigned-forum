@@ -15,5 +15,6 @@ export function badRule(r: any): string | null {
 /** Everything an adjudicator can sign. `head` is a recent log entry they had seen: it stops old acts being replayed, here or on a fork. */
 export type Act = { head: { id: number; fp: string } } & (
   | { do: "add"; key: string; name: string }
+  | { do: "remove"; key: string }
   | { do: "preset"; rules: Rule[] }
   | { do: "list"; list: string; add?: number[]; remove?: number[]; at: Record<string, string> });

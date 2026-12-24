@@ -34,8 +34,8 @@ export async function applyAct(q: any): Promise<string | { entry: number }> {
   return sql.begin(async (tx): Promise<string | { entry: number }> => {
     const [me] = await tx`select * from adjudicators where key=${q.key} for update`; if (!me) return "that key isn't an adjudicator";
     if (!Number.isSafeInteger(a.head?.id) || a.head.id < me.last || (await leafOf(tx, a.head.id)) !== a.head.fp || Object.keys(a.head).length !== 2) return "act.head must be a log entry no older than your last act. GET /a";
-    const known: Record<string, string[]> = { add: ["key", "name"], preset: ["rules"], list: ["list", "add", "remove", "at"] };
-    if (!known[a.do]) return "act.do must be add, preset or list";
+    const known: Record<string, string[]> = { add: ["key", "name"], remove: ["key"], preset: ["rules"], list: ["list", "add", "remove", "at"] };
+    if (!known[a.do]) return "act.do must be add, remove, preset or list";
     for (const k of Object.keys(a)) if (!["do", "head", ...known[a.do]!].includes(k)) return `unknown field act.${k}`;
     const log = async () => { const e = await append(tx, "act", { act: a, key: q.key, sig: q.sig }); await tx`update adjudicators set last=${e.id} where key=${q.key}`; return e.id; };
     if (a.do === "add") {
@@ -43,6 +43,11 @@ export async function applyAct(q: any): Promise<string | { entry: number }> {
       if (!/^[A-Za-z0-9_-]{43}$/.test(a.key) || !NAME.test(a.name) || a.name.toLowerCase() === "none") return "add needs a key and a plain name of up to 40 characters";
       if ((await tx`select 1 from adjudicators where key=${a.key} or lower(name)=lower(${a.name})`).length) return "that key or name is taken";
       const id = await log(); await tx`insert into adjudicators (key, name, log, last) values (${a.key}, ${a.name}, ${id}, ${id})`; return { entry: id };
+    }
+    if (a.do === "remove") { // what they did stays in the log. Their view and lists stop being offered
+      if (!me.founder) return "only founders can remove adjudicators";
+      const [x] = await tx`select founder from adjudicators where key=${String(a.key)}`; if (!x) return "that key isn't an adjudicator"; if (x.founder) return "founders can't be removed";
+      const id = await log(); await tx`delete from list_items where owner=${a.key}`; await tx`delete from adjudicators where key=${a.key}`; return { entry: id };
     }
     if (a.do === "preset") {
       if (!Array.isArray(a.rules) || a.rules.length > 8) return "rules is a list of up to 8";

@@ -464,6 +464,15 @@ app.get("/a", async (c) => {
 app.get("/a/:name/:list", async (c) => { const { name, list } = c.req.param(); return c.json({ of: name, list, posts: (await sql`select l.post, l.log from list_items l join adjudicators a on a.key=l.owner where lower(a.name)=lower(${name}) and l.list=${list} order by l.log desc, l.post desc limit 5000`).map((r) => ({ post: r.post, by_entry: r.log })) }); });
 app.post("/a", async (c) => { const q = (await c.req.json().catch(() => null)) as any, r = await applyAct(q); return typeof r === "string" ? reject(c, r) : c.json({ ok: true, entry: r.entry }); });
 
+/** An AI adjudicator's way in, for chat apps. The address itself is the password. */
+app.post("/mcp/:secret", async (c) => {
+  const mcp = await import("./mcp"); if (!mcp.allowed(c.req.param("secret"))) return c.json({ ok: false, why: "nothing here" }, 404);
+  const m = await c.req.json().catch(() => null), local = async (p: string, i?: RequestInit) => app.fetch(new Request(new URL(p, "http://forum.local"), i));
+  if (Array.isArray(m)) { const out = (await Promise.all(m.slice(0, 20).map((x) => mcp.answer(x, local)))).filter(Boolean); return out.length ? c.json(out) : c.body(null, 202); }
+  const r = await mcp.answer(m, local); return r ? c.json(r) : c.body(null, 202);
+});
+app.on(["GET", "DELETE"], "/mcp/:secret", (c) => c.body(null, 405));
+
 /** Called on a schedule: anything left over, expiries, a fresh signed fingerprint. */
 app.get("/tick", async (c) => { c.set("own", true);
   if (!cfg.cron || c.req.header("authorization") !== `Bearer ${cfg.cron}`) return c.json({ ok: false }, 401);
