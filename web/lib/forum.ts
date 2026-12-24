@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from "react";
 import { Forum, solve, type Solver } from "@forum/core/client";
 import { newKey, type KeyPair, type Work } from "@forum/core";
-import { mainKey, sealNew } from "./keys";
+import { mainKey, myKey, sealNew } from "./keys";
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 export const reader = new Forum(BASE);
 /** Whose view this browser uses: an adjudicator's name, "none", or undefined until the person picks. */
@@ -27,13 +27,13 @@ const spread: Solver = async (seed, price, have, onPart) => {
 const as_ = (key: KeyPair, onPart?: (a: number, b: number) => void) => { const f = new Forum(BASE, key, spread); f.onPart = onPart; return f; };
 export type As = "me" | "claimable" | "nobody";
 const keyFor = async (as: As): Promise<KeyPair> => (as === "me" ? mainKey() : newKey());
-/** A checked draft keeps the key it was checked under. Checking under your main key and then posting under a fresh one would tell the server they're both you. */
+/** Checking makes nobody a main key, so signed out it borrows one, and that work is done again to publish. A checked draft otherwise keeps the key it was checked under. Checking under your main key and then posting under a fresh one would tell the server they're both you. */
 export interface Checked { as: As; text: string; key: KeyPair; work: Work }
-export async function check(text: string, as: As, onPart: (a: number, b: number) => void) { const key = await keyFor(as), r = await as_(key, onPart).check(text); return { ...r, checked: r.spent && r.ok !== false ? { as, text, key, work: r.spent } as Checked : undefined }; }
+export async function check(text: string, as: As, onPart: (a: number, b: number) => void) { const key = as === "me" ? ((await myKey()) ?? (await newKey())) : await newKey(), r = await as_(key, onPart).check(text); return { ...r, checked: r.spent && r.ok !== false ? { as, text, key, work: r.spent } as Checked : undefined }; }
 export interface Draft { text: string[]; parent?: number; ps?: number; cites?: any[]; as: As; checked?: Checked }
 async function publish(d: Draft, onPart: (a: number, b: number) => void) {
-  const me = await mainKey(), c = d.checked?.as === d.as && d.text.length === 1 && d.checked.text === d.text[0] ? d.checked : undefined, key = c?.key ?? (await keyFor(d.as)), f = as_(key, onPart);
-  const seal = d.as === "claimable" ? await sealNew(me, key.pub) : undefined, drafts = d.text.map((text, i) => ({ text, seal, ...(i ? {} : { parent: d.parent, ps: d.ps, cites: d.cites }) }));
+  const me = d.as === "nobody" ? undefined : await mainKey(), c = d.checked?.as === d.as && d.text.length === 1 && d.checked.text === d.text[0] && (d.as !== "me" || d.checked.key.pub === me!.pub) ? d.checked : undefined, key = c?.key ?? (await keyFor(d.as)), f = as_(key, onPart);
+  const seal = d.as === "claimable" ? await sealNew(me!, key.pub) : undefined, drafts = d.text.map((text, i) => ({ text, seal, ...(i ? {} : { parent: d.parent, ps: d.ps, cites: d.cites }) }));
   return drafts.length > 1 ? f.thread(drafts) : f.post(drafts[0]!, c?.work);
 }
 
