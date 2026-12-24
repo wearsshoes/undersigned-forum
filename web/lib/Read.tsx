@@ -5,7 +5,7 @@ const workUrl = (to: string) => { const id = to.split(":")[1]!; return id[0] ===
 const seq = (a: number[]) => { const o: string[] = []; for (let i = 0; i < a.length; i++) { const s = a[i]!; while (a[i + 1] === a[i]! + 1) i++; o.push(s === a[i] ? `${s}` : `${s}-${a[i]}`); } return o.join(","); };
 export default function Page({ id, initial }: { id: number; initial: any }) { return <Views><Read id={id} p={initial} /></Views>; }
 function Read({ id, p }: { id: number; p: any }) {
-  const { view } = useView(), [every, setEvery] = useState(false);
+  const { view, every, setEvery } = useView();
   const [on, setOn] = useState<number[]>([]), [open, setOpen] = useState(false), [kind, setKind] = useState<"replies" | "backlinks">("replies"), [sort, setSort] = useState("new"), [list, setList] = useState<any>(null), [all, setAll] = useState<any[]>([]), [ideas, setIdeas] = useState<any>(null), [err, setErr] = useState(""), [up, setUp] = useState<Record<number, number>>({}), hasKey = !!useMine(), [sign, setAsMe] = useState(false), asMe = sign && hasKey, [note, setNote] = useState("");
   useEffect(() => { setOpen(hasReacted(id)); }, [id]);
   const load = useCallback(async (react?: string, next?: string) => {

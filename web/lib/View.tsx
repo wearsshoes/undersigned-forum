@@ -1,15 +1,15 @@
 "use client";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"; import type { Rule } from "@forum/core"; import { chooseView, reader, savedView } from "./forum";
-interface V { view?: string; as: any[] | null; err: boolean; pick: (v: string) => void; change: () => void }
-const Ctx = createContext<V>({ as: null, err: false, pick: () => {}, change: () => {} }); export const useView = () => useContext(Ctx);
+interface V { view?: string; as: any[] | null; err: boolean; every: boolean; setEvery: (v: boolean) => void; pick: (v: string) => void; change: () => void }
+const Ctx = createContext<V>({ as: null, err: false, every: false, setEvery: () => {}, pick: () => {}, change: () => {} }); export const useView = () => useContext(Ctx);
 /** Lists have plain names like unanswered-objections, so they can be read out as they are. */
 export const title = (list: string) => list.replaceAll("-", " ");
 const say = (r: Rule, who: string) => r.rule === "citations_match" ? "Everything a post answers or cites must share a similar sentence with it" : r.rule === "reacts" ? `At least ${r.min} signed ${r.min === 1 ? "react" : "reacts"}${r.by_author ? "" : " from someone other than the author"}` : r.rule === "pin" ? `Puts ${who}'s list "${title(r.list)}" in front` : `${r.rule === "on_list" ? "Only what's on" : "Nothing on"} ${who}'s list "${title(r.list)}"`;
 /** Holds the choice of whose judgment to read through. There is no default: until someone picks, lists show the Chooser. */
 export default function Views({ children }: { children: ReactNode }) {
-  const [view, setView] = useState<string>(), [as, setAs] = useState<any[] | null>(null), [err, setErr] = useState(false);
+  const [view, setView] = useState<string>(), [as, setAs] = useState<any[] | null>(null), [err, setErr] = useState(false), [every, setEvery] = useState(false); // every: looking past the chosen view for now. Choosing again ends that
   useEffect(() => { reader.get("/a").then((r) => { const s = savedView(), l = r.adjudicators ?? []; if (!l.length) { reader.view = "none"; setView("none"); } else if (s && (s === "none" || l.some((a: any) => a.name === s))) { reader.view = s; setView(s); } setAs(l); }).catch(() => setErr(true)); }, []);
-  return <Ctx.Provider value={{ view, as, err, pick: (v) => { chooseView(v); setView(v); }, change: () => { reader.view = undefined; setView(undefined); } }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ view, as, err, every, setEvery, pick: (v) => { chooseView(v); setEvery(false); setView(v); }, change: () => { reader.view = undefined; setView(undefined); } }}>{children}</Ctx.Provider>;
 }
 export function Chooser() {
   const { as, err, pick } = useView(); if (err) return <p className="red">Can't reach the forum. Reload to try again.</p>; if (!as) return null;

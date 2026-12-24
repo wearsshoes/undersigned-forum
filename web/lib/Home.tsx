@@ -16,7 +16,7 @@ function Pin({ view, from, list }: { view: string; from: string; list: string })
     {x.next && <p className="small"><button className="plain" onClick={() => void get(x.next)}>Show more of {x.total}</button></p>}</section>;
 }
 function Home() {
-  const { view } = useView(), [all, setAll] = useState(false);
+  const { view, every: all, setEvery: setAll } = useView();
   const [sort, setSort] = useState<keyof typeof SORTS>("active"), [c, setC] = useState<{ id: number; name: string } | null>(null), [posts, setPosts] = useState<any[] | null>(null), [next, setNext] = useState<string>(), [cs, setCs] = useState<any[]>([]), [q, setQ] = useState(""), [near, setNear] = useState<any[] | null>(null), [err, setErr] = useState("");
   const by = c && sort === "active" ? "new" : sort, none = all ? "&view=none" : "", turn = useRef(0); // an idea's posts are a plain list, with no conversations to put in order
   const load = async (path: string, more = false) => {
