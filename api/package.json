@@ -1,2 +1,13 @@
-{ "name": "@forum/api", "version": "0.1.0", "type": "module",
-  "dependencies": { "@forum/core": "workspace:*", "altcha-lib": "2.10.0", "hono": "^4.10.0", "postgres": "^3.4.7" } }
+{
+  "name": "@forum/api",
+  "version": "0.1.0",
+  "type": "module",
+  "dependencies": {
+    "@forum/core": "workspace:*",
+    "@vercel/functions": "^4.0.8",
+    "altcha-lib": "2.10.0",
+    "hash-wasm": "^4.12.0",
+    "hono": "^4.10.0",
+    "postgres": "^3.4.7"
+  }
+}

@@ -59,6 +59,8 @@ export const sealFor = (mainKey: string, nonce: string): Hex => hex(sha256(utf8(
 export const refsOf = (e: Pick<Envelope, "parent" | "cites" | "continues" | "replaces" | "concedes">): number[] =>
   [...new Set([e.parent, ...(e.cites ?? []).map((c) => c[0]), e.continues, e.replaces, ...(e.concedes ?? [])].filter((x): x is number => typeof x === "number"))];
 export const receiptLeaf = (code: string, body: Hex, key = ""): Hex => hex(sha256(utf8(`forum-view-v1\n${code}\n${body}\n${key}`)));
+/** The form of an address that readers sign. Hosts re-encode queries in passing, so both sides decode first. */
+export const signedPath = (path: string) => { try { return decodeURIComponent(path.replaceAll("+", " ")); } catch { return path; } };
 export const signable = (kind: string, x: unknown) => utf8(`forum-${kind}-v1\n${canonical(x)}`);
 
 /**

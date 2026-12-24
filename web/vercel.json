@@ -1,0 +1,12 @@
+{
+ "$schema": "https://openapi.vercel.sh/vercel.json",
+ "framework": "nextjs",
+ "installCommand": "cd .. && bun install",
+ "buildCommand": "next build",
+ "crons": [
+  {
+   "path": "/api/tick",
+   "schedule": "17 9 * * *"
+  }
+ ]
+}

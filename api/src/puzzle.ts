@@ -1,6 +1,9 @@
 import { createChallenge, solveChallenge, verifySolution, type Challenge } from "altcha-lib";
-import { deriveKey } from "altcha-lib/algorithms/argon2id";
+import { argon2id } from "hash-wasm";
 import { cfg, sql } from "./config";
+
+// WebAssembly, so it runs on any version of Node. The built-in one needs 24.7.
+const deriveKey = async (p: any, salt: Uint8Array, password: Uint8Array) => ({ parameters: {}, derivedKey: await argon2id({ password, salt, hashLength: p.keyLength ?? 32, iterations: p.cost, memorySize: p.memoryCost, parallelism: p.parallelism ?? 1, outputType: "binary" }) });
 
 /**
  * ALTCHA proof of work on Argon2id. We use its random mode ("find a key starting 00", about 256 tries) and not

@@ -29,3 +29,4 @@ input[type=text], input[type=search], textarea, select { width: 100%; background
 .pick { display: grid; grid-template-columns: 1.5rem 1fr; padding: .3rem 0; } .note { border-left: 3px solid var(--green); padding: .1rem 0 .1rem .9rem; margin: 1rem 0; } .note.bad { border-color: var(--red); } .mono { font: .875rem/1.5 ui-monospace, monospace; overflow-wrap: anywhere; }
 blockquote { margin: .4rem 0; padding-left: .9rem; border-left: 1px solid var(--soft); }
 .choice { display: block; width: 100%; text-align: left; background: none; border: 1px solid var(--soft); padding: .8rem 1rem; margin: 0 0 .75rem; } .choice:hover { background: var(--pale); border-color: var(--green); } .choice ul { margin: .25rem 0 0; padding-left: 1.1rem; font: 1rem/1.4 var(--sans); }
+.test { margin: 0; padding: .4rem 1.25rem; background: var(--pale); font: 1rem/1.4 var(--sans); }

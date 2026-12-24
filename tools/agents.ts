@@ -23,7 +23,7 @@ const junk: number[] = []; for (const [i, t] of D.junk.entries()) { const f = ne
 const star = junk[0]!, sv = await new F(base).get(`/p/${star}?receipt=0`), q = squash(sv.s[1]).slice(0, 80);
 for (let i = 0; i < 30; i++) { const f = new F(base, await newKey()); ok(await f.post({ text: `${pick(D.junk).slice(0, 200)}. As shown there.`, cites: [{ to: star, s: 1, quote: q }] }), "ring"); }
 for (const w of works.slice(0, 5)) { const ps = D.posts.filter((p) => p.work === w).slice(0, 3).map((p) => ({ text: split(p.text).slice(0, 2).join("") })); ok(await A.get(w)!.thread(ps), "thread"); }
-const anon = new F(base); for (let i = 0; i < 1500; i++) { const v = await get(anon, `/p/${pick(rnd() < 0.8 ? reals : junk)}`); if (rnd() < 0.3) await get(anon, `/p/${v.id}/replies?r=${v.code}:${pick(["none", "none", "agree", "weak"])}`); }
+const anon = new F(base); for (let i = 0; i < Number(process.env.READS ?? 1500); i++) { const v = await get(anon, `/p/${pick(rnd() < 0.8 ? reals : junk)}`); if (rnd() < 0.3) await get(anon, `/p/${v.id}/replies?r=${v.code}:${pick(["none", "none", "agree", "weak"])}`); }
 reads.sort((a, b) => a - b); console.log(`reads ${reads.length}: median ${reads[reads.length >> 1]!.toFixed(1)} ms, 99th ${reads[Math.floor(reads.length * 0.99)]!.toFixed(1)} ms`);
 console.log("failures", fail.length, [...new Set(fail)].slice(0, 5)); console.log("star", star);
 await Bun.write("data/sim-out.json", JSON.stringify({ reals, junk, star }));

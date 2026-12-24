@@ -1,9 +1,10 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
-import { b64u, bodyHash, canonical, citeTargets, consistencyProof, hex, inclusionProof, leafHash, random, REACTS, receiptLeaf, refsOf, sealFor, sign, split, squash, unb64u, unhex, utf8, verify, type Body, type Envelope } from "@forum/core";
+import { b64u, bodyHash, canonical, citeTargets, consistencyProof, hex, inclusionProof, leafHash, random, REACTS, receiptLeaf, refsOf, sealFor, sign, signedPath, split, squash, unb64u, unhex, utf8, verify, type Body, type Envelope } from "@forum/core";
 import { cfg, logKey, opKey, sql, type Tx } from "./config";
-import { append, LOG, range, VIEWS } from "./log";
+import { later } from "./after";
+import { append, checkpoint, LOG, range, VIEWS } from "./log";
 import { embed } from "./embed";
 import { applyAct, choices, flags, viewOf, type View } from "./adjudicate";
 import { screen } from "./spam";
@@ -36,7 +37,7 @@ async function reader(c: Context): Promise<string | null> {
   const key = c.req.header("x-forum-key"); if (!key) return "";
   const t = c.req.header("x-forum-time") ?? "", u = new URL(c.req.url);
   if (Math.abs(Date.now() - Date.parse(t)) > 300_000 || Number.isNaN(Date.parse(t))) return null;
-  return (await verify(key, "get", { path: u.pathname + u.search, t }, c.req.header("x-forum-sig") ?? "")) ? key : null;
+  return (await verify(key, "get", { path: signedPath(u.pathname + u.search), t }, c.req.header("x-forum-sig") ?? "")) ? key : null;
 }
 type Post = Record<string, any>;
 const post = async (id: number): Promise<Post | undefined> => (await sql`select * from posts where id=${id}`)[0];
@@ -388,6 +389,7 @@ async function publish(c: Context, subs: Sub[], q: any) {
     const done = await sql.begin(async (tx) => {
       await quota(tx); const out: Awaited<ReturnType<typeof accept>>[] = []; for (const s of subs) out.push(await accept(tx, s, out.at(-1))); return out;
     });
+    if (cfg.background) later(async () => { const w = await import("./worker"); await w.tick(); await checkpoint(); });
     const receipts = await Promise.all(done.map(async (d) => ({ id: d.id, t: d.t, leaf: d.leaf, sig: await sign(logKey, "receipt", { id: d.id, t: d.t, leaf: d.leaf }) })));
     return c.json({ ok: true, ids: done.map((d) => d.id), url: `/p/${done[0]!.id}`, receipts, log_key: logKey.pub });
   } catch (e) { if (e instanceof Bad) return reject(c, e.message, e.code); throw e; }
@@ -462,6 +464,13 @@ app.get("/a", async (c) => {
 });
 app.get("/a/:name/:list", async (c) => { const { name, list } = c.req.param(); return c.json({ of: name, list, posts: (await sql`select l.post, l.log from list_items l join adjudicators a on a.key=l.owner where lower(a.name)=lower(${name}) and l.list=${list} order by l.log desc, l.post desc limit 5000`).map((r) => ({ post: r.post, by_entry: r.log })) }); });
 app.post("/a", async (c) => { const q = (await c.req.json().catch(() => null)) as any, r = await applyAct(q); return typeof r === "string" ? reject(c, r) : c.json({ ok: true, entry: r.entry }); });
+
+/** Called on a schedule: anything left over, expiries, a fresh signed fingerprint. */
+app.get("/tick", async (c) => {
+  if (!cfg.cron || c.req.header("authorization") !== `Bearer ${cfg.cron}`) return c.json({ ok: false }, 401);
+  const { setup } = await import("./setup"), started = await setup(cfg.founders);
+  const w = await import("./worker"); return c.json({ ok: true, started, jobs: await w.tick(45_000), checkpoint: (await w.tidy())?.size ?? null });
+});
 
 // ---------- the operator ----------
 app.post("/op", async (c) => {

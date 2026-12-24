@@ -13,6 +13,6 @@ C=[l.strip().split("|") for l in open(HERE/"concepts.txt") if "|" in l]
 t=time.time(); S=raw(sents); print(len(sents),"sentences %.0f ms each"%((time.time()-t)/len(sents)*1e3),flush=True)
 t=time.time(); Q=raw(posts); print(len(posts),"posts %.0f ms each"%((time.time()-t)/len(posts)*1e3),flush=True)
 K=raw([f"{n[0].upper()+n[1:]}: {d}" for n,d in C])
-np.savez_compressed(HERE/"background.npz",sents=S>S.mean(0),posts=Q>Q.mean(0),topic=Q.mean(0))
-json.dump(dict(version="egemma300m-m1",model=NAME,sentence=S.mean(0).round(6).tolist(),post=Q.mean(0).round(6).tolist(),concept=K.mean(0).round(6).tolist()),open(HERE/"means.json","w"))
+import base64; pack=lambda b:base64.b64encode(np.packbits(b,axis=1).tobytes()).decode()
+json.dump(dict(version="egemma2-m1",model=NAME,sentence=S.mean(0).round(6).tolist(),post=Q.mean(0).round(6).tolist(),concept=K.mean(0).round(6).tolist(),background=dict(sents=pack(S>S.mean(0)),posts=pack(Q>Q.mean(0)))),open(HERE/"calibration.json","w"))
 np.savez_compressed(HERE.parent/"data/calib.npz",S=S,Q=Q,K=K); json.dump(dict(sents=sents,posts=posts),open(HERE.parent/"data/calib.json","w"))

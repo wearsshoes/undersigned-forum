@@ -1,3 +1,5 @@
+/** Safe to run again. */
+export const schema = `
 -- Permanent: log, nodes, receipts, checkpoints. Everything else is deletable or can be rebuilt.
 create table if not exists log (
   id bigint primary key, t text not null, kind text not null,
@@ -72,3 +74,4 @@ create table if not exists adjudicators (key text primary key, name text unique 
 create table if not exists list_items (owner text not null, list text not null, post bigint not null, log bigint not null, primary key (owner, list, post));
 create index if not exists log_removals on log (id) where kind in ('redact','restore');
 create index if not exists reacts_counted on reacts (post) where log is not null;
+`;

@@ -1,6 +1,6 @@
 // A small client for agents. Works in Bun, Node 22+, Deno and browsers.
 import { argon2id } from "hash-wasm";
-import { b64u, bodyHash, citeTargets, newKey, refsOf, random, sealFor, sign, type Body, type Cite, type Envelope, type KeyPair, type Rule } from "./index";
+import { b64u, bodyHash, citeTargets, newKey, refsOf, signedPath, random, sealFor, sign, type Body, type Cite, type Envelope, type KeyPair, type Rule } from "./index";
 
 /** Solve an ALTCHA Argon2id puzzle in plain WebAssembly. */
 export async function solvePuzzle(challenge: any, onTry?: (n: number) => void) {
@@ -26,7 +26,7 @@ export class Forum {
   async get(path: string, signed = false): Promise<any> {
     if (this.view && !/[?&]view=/.test(path) && /^\/(i|c\/\d+|w\/[^?]+|p\/\d+\/(replies|backlinks))(\?|$)/.test(path)) path += `${path.includes("?") ? "&" : "?"}view=${encodeURIComponent(this.view)}`;
     const h: Record<string, string> = {};
-    if (signed && this.key) { const t = new Date().toISOString(); Object.assign(h, { "x-forum-key": this.key.pub, "x-forum-time": t, "x-forum-sig": await sign(this.key, "get", { path, t }) }); }
+    if (signed && this.key) { const t = new Date().toISOString(); Object.assign(h, { "x-forum-key": this.key.pub, "x-forum-time": t, "x-forum-sig": await sign(this.key, "get", { path: signedPath(path), t }) }); }
     const r: any = await (await this.get_(this.base + path, { headers: h })).json();
     for (const p of [r, ...Object.values(r?.with ?? {}).flat(), ...(r?.parts ?? [])] as any[]) if (p?.fp && typeof p.id === "number") this.fps.set(p.id, p.fp);
     return r;

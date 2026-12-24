@@ -1,8 +1,8 @@
-// Runs beside the embedding server: embeds posts, compares them, tags concepts, signs checkpoints.
+// Background work, run after a post and by a scheduled call to /tick: embeds posts, compares them, tags concepts, signs checkpoints.
 import { split, squash, type Body } from "@forum/core";
 import { cfg, sql } from "./config";
 import { cut } from "./app";
-import { distance, embed } from "./embed";
+import { concept, distance, embed } from "./embed";
 import { append, checkpoint } from "./log";
 
 /** Sentences the author pointed at by number, as a reply or a citation. No guessing needed: [0, sentence, 0]. */
@@ -38,9 +38,7 @@ export async function embedPost(id: number) {
 /** Add a concept: old sentences never change, they only gain tags, marked late. */
 export async function addConcept(entry: number) {
   const op = JSON.parse((await sql`select entry from log where id=${entry}`)[0]!.entry).op;
-  const r = await fetch(cfg.embed + "/concept", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: op.name, def: op.def, examples: op.examples_text ?? [] }) });
-  if (!r.ok) throw new Error("embedding server " + r.status);
-  const k = (await r.json()) as { bits: string; cut_s: number; cut_p: number };
+  const k = await concept(op.name, op.def, op.examples_text);
   await sql.begin(async (tx) => {
     await tx`insert into concepts (id, name, def, bits, cut_s, cut_p, link) values (${entry}, ${op.name}, ${op.def}, ${k.bits}::bit(768), ${k.cut_s}, ${k.cut_p}, ${op.link ? sql.json(op.link) : null}) on conflict (id) do nothing`;
     await tx`insert into tags (concept, post, n, d, late) select ${entry}, post, n, bit_count(bits # ${k.bits}::bit(768)), true from sents where bit_count(bits # ${k.bits}::bit(768)) <= ${k.cut_s} on conflict do nothing`;
@@ -66,12 +64,10 @@ async function sweep() { // things with an end date
   await sql`delete from bodies where destroy_after < now()`; await sql`delete from spent where expires < now()`; await sql`delete from tickets where expires < now()`;
   await sql`delete from reacts where log is null and t < now() - interval '1 day'`; // unsigned reacts only open a door
 }
-if (import.meta.main) {
-  console.log("worker running"); let last = 0, swept = 0;
-  for (;;) {
-    const busy = await step().catch((e) => (console.error(e), false));
-    if (Date.now() - last > cfg.checkpointMs) { last = Date.now(); await checkpoint().catch(console.error); }
-    if (Date.now() - swept > 60_000) { swept = Date.now(); await sweep().catch(console.error); await logRefusals().catch(console.error); }
-    if (!busy) await new Promise((r) => setTimeout(r, 250));
-  }
+/** Do what's waiting, for at most this long. Safe to run many at once: each job is leased. */
+export async function tick(ms = 50_000) { const end = Date.now() + ms; let n = 0; while (Date.now() < end && (await step())) n++; return n; }
+export async function tidy() { await sweep(); await logRefusals(); return checkpoint(); }
+if (import.meta.main) { // local use
+  console.log("worker running"); let last = 0;
+  for (;;) { const n = await tick().catch((e) => (console.error(e), 0)); if (Date.now() - last > cfg.checkpointMs) { last = Date.now(); await tidy().catch(console.error); } if (!n) await new Promise((r) => setTimeout(r, 250)); }
 }

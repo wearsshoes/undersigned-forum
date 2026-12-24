@@ -1,10 +1,10 @@
 {
-  "name": "forum",
+  "name": "integration-forum",
   "private": true,
   "type": "module",
   "workspaces": ["core", "api", "web"],
   "scripts": {
-    "db": "psql \"$DATABASE_URL\" -q -f api/schema.sql",
+    "db": "bun tools/seed.ts",
     "api": "bun api/src/server.ts",
     "worker": "bun api/src/worker.ts",
     "embed": "python3 embed/server.py",
