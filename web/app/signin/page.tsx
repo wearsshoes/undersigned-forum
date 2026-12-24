@@ -5,8 +5,8 @@ export default function Page() {
   useEffect(() => { void noPasskeys().then(setNo); }, []); useEffect(() => { if (made && k) top.current?.focus(); }, [made, !k]);
   const back = () => { const to = cameFrom(); forget(); router.replace(to); };
   const go = async (at: "in" | "new", f: () => Promise<unknown>, then: () => void) => { setBad(null); setBusy(true); try { await f(); then(); } catch (e) { setBusy(false); setBad([at, why(e, at === "new")]); } };
-  const signIn = () => go("in", async () => { if (!(await usePasskey())) throw new Error("This browser can't get your key out of that passkey. Try the browser or device where you made it, or use a key file."); }, back);
-  const create = () => go("new", async () => { if (!(await newPasskey())) throw new Error("This device's passkeys can't hold a key, so none was created. Create one and save it as a file instead. If your device now lists a passkey for this forum, you can delete it."); }, back);
+  const signIn = () => go("in", async () => { if (!(await usePasskey())) throw new Error("That passkey didn't give back a key. Some password managers save passkeys that can't hold one, Bitwarden among them. If you made your key somewhere else, such as Apple Passwords or Google Password Manager, choose that passkey instead. If you haven't got a key yet, create one below."); }, back);
+  const create = () => go("new", async () => { if (!(await newPasskey())) throw new Error("The passkey was saved somewhere that can't hold a key, so you don't have one yet. That happens with Bitwarden. Try again and, when it asks where to save, pick your device, Apple Passwords or Google Password Manager. Or create a key without a passkey and keep the file. You can delete the passkey that was just made."); }, back);
   const oops = (at: string) => bad?.[0] === at && <p className="note bad small" role="alert">{bad[1]}</p>;
   if (k === undefined || no === null) return null;
   if (k && made) return <div className="prose"><h1 ref={top} tabIndex={-1}>You have a key</h1><p>You're signed in as <span className="mono">{short(k)}</span>.</p>
