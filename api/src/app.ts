@@ -1,11 +1,13 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
-import { b64u, bodyHash, canonical, citeTargets, codeFor, consistencyProof, hex, inclusionProof, leafHash, random, REACTS, receiptLeaf, refsOf, sealFor, sign, signedPath, split, squash, unb64u, unhex, utf8, verify, type Body, type Envelope } from "@forum/core";
+import { b64u, bodyHash, canonical, citeTargets, codeFor, consistencyProof, hex, inclusionProof, leafHash, random, REACTS, receiptLeaf, refsOf, sealFor, sign, signedPath, squash, unb64u, unhex, utf8, verify, type Body, type Envelope } from "@forum/core";
 import { cfg, logKey, opKey, sql, type Tx } from "./config";
 import { later } from "./after";
 import { append, checkpoint, LOG, range, VIEWS } from "./log";
 import { embed } from "./embed";
+import { fault } from "@forum/core/markdown";
+import { cut, heard, markdown, opening, own, read } from "./text";
 import { applyAct, choices, flags, viewOf, type View } from "./adjudicate";
 import { screen } from "./spam";
 import { find as findWork, Unreachable, work, WORK_ID } from "./works";
@@ -64,7 +66,6 @@ const bodyOf = async (id: number): Promise<{ body: Body; salt: Uint8Array } | nu
   const [r] = await sql`select body, salt from bodies where id=${id} and state='public'`;
   return r ? { body: JSON.parse(r.body), salt: new Uint8Array(r.salt) } : null;
 };
-export const cut = (text: string, ends: number[]) => ends.map((e, i) => text.slice(i ? ends[i - 1] : 0, e));
 const numbered = (s: string[]) => Object.fromEntries(s.map((x, i) => [i + 1, x]));
 
 /** One post, the same for every reader. Every reading of a post goes through here. */
@@ -89,7 +90,7 @@ async function serve(p: Post) {
   const parts = Number(x.parts);
   return {
     id: p.id, fp: await fpOf(p.id), t: p.t, by: p.key, claimed_by: x.claimed ?? undefined, s: numbered(cut(b.body.text, p.ends)),
-    parent: p.parent ?? undefined, parent_s: p.ps ?? undefined,
+    markup: p.splitter === "s2" ? "markdown" : undefined, parent: p.parent ?? undefined, parent_s: p.ps ?? undefined,
     cites: cites.length ? cites.map((c) => ({ to: /^\d+$/.test(c.to) ? Number(c.to) : c.to, s: c.s ?? undefined, title: c.title ?? undefined, author: c.author ?? undefined, quote: c.quote })) : undefined,
     thread: parts > 1 ? { root: p.thread, part: Number(x.part), of: parts, next: x.next ? Number(x.next) : undefined } : undefined,
     replaces: p.replaces ?? undefined, replaced_by: x.newer ? Number(x.newer) : undefined, versions: versions.length ? versions.map((v) => ({ id: v.id, t: v.t, replies: v.replies, removed: v.state === "redacted" || undefined })) : undefined, conceded_by: x.conceded_by ?? undefined,
@@ -199,13 +200,13 @@ async function inbound(c: Ctx, kind: "reply" | "cite") {
     where p.state='public' ${hits ? sql`and exists (select 1 from jsonb_array_elements(e.hits) h where (h->>1)::int = any(${hits}))` : sql``}
     order by ${order(pg.sort)} limit ${limit} offset ${off}`);
   const re = await sql`select react, count(*)::int n from reacts where post=${s.p.id} and log is not null group by react order by 2 desc, 1`;
-  const nDst = s.p.ends.length;
+  const dst = await sql`select body from bodies where id=${s.p.id} and state='public'`, theirs = dst[0] ? heard(dst[0].body, s.p as any).flatMap((u, i) => (own(u) ? [i + 1] : [])) : [];
   const items = kept.map((r) => {
     const base = { id: r.id, replies: r.replies, cited_by: r.cited };
-    if (!r.hits || !r.body) return { ...base, hits: null, start: r.body ? trim(cut(JSON.parse(r.body).text, r.ends)[0]!) : undefined, note: "not compared yet" };
+    if (!r.hits || !r.body) return { ...base, hits: null, start: r.body ? trim(opening(heard(r.body, r as any))) : undefined, note: "not compared yet" };
     const h: Record<number, number> = {}, points = (r.hits as number[][]).filter((x) => x[0] === 0).map((x) => x[1]); for (const [a, b] of r.hits as number[][]) if (a) h[a] ??= b!;
-    const sents = cut(JSON.parse(r.body).text, r.ends), adds = sents.filter((_, i) => !(i + 1 in h)), hit = new Set((r.hits as number[][]).map((x) => x[1]));
-    return { ...base, points_at: points.length ? points : undefined, hits: h, skips: Array.from({ length: nDst }, (_, i) => i + 1).filter((i) => !hit.has(i)), adds: [...adds.filter((x) => x.split(/\s+/).length > 7), ...adds.filter((x) => x.split(/\s+/).length <= 7)].slice(0, 2).map((x) => trim(x)), more_adds: Math.max(0, adds.length - 2) || undefined };
+    const adds = heard(r.body, r as any).filter((u, i) => own(u) && !(i + 1 in h)).map((u) => u.text), hit = new Set((r.hits as number[][]).map((x) => x[1]));
+    return { ...base, points_at: points.length ? points : undefined, hits: h, skips: theirs.filter((i) => !hit.has(i)), adds: [...adds.filter((x) => x.split(/\s+/).length > 7), ...adds.filter((x) => x.split(/\s+/).length <= 7)].slice(0, 2).map((x) => trim(x)), more_adds: Math.max(0, adds.length - 2) || undefined };
   });
   return c.json({ of: s.p.id, ...info, everything: view.name === "none" ? undefined : without(c), sort: pg.sort, reacts: Object.fromEntries(re.map((r) => [r.react, r.n])), note: s.note, [kind === "reply" ? "replies" : "backlinks"]: items, next: more(c, pg.seed, next) });
 }
@@ -224,7 +225,7 @@ app.get("/p/:id/new", async (c) => {
     where t.post in ${src} and t.concept not in (select concept from tags where post=${s.p.id}) group by 1, 2 order by 3 desc, thesis desc, 4 desc, 2 limit ${n}`;
   const un = await sql`select st.post, st.n from sents st where st.post in ${src} and not exists (select 1 from tags t where t.post=st.post and t.n=st.n)
       and not exists (select 1 from edges e, jsonb_array_elements(e.hits) h where e.src=st.post and e.dst=${s.p.id} and (h->>0)::int=st.n) order by md5(st.post::text || st.n) limit 5`;
-  const unnamed = (await Promise.all(un.map(async (u) => { const b = await bodyOf(u.post), q = await post(u.post); return b && q ? { id: u.post, s: u.n, text: trim(cut(b.body.text, q.ends)[u.n - 1]!, 200) } : null; }))).filter(Boolean);
+  const unnamed = (await Promise.all(un.map(async (u) => { const b = await bodyOf(u.post), q = await post(u.post); return b && q ? { id: u.post, s: u.n, text: trim(heard(JSON.stringify(b.body), q as any)[u.n - 1]!.text, 200) } : null; }))).filter(Boolean);
   return c.json({ of: s.p.id, hits: hits ?? "any", matched: m!.n, keywords: ks.map((k) => ({ concept: k.id, name: k.name, authors: k.authors, posts: k.posts, as: k.thesis ? "thesis" : "aside", some: k.some.map(Number) })), unnamed });
 });
 
@@ -242,7 +243,7 @@ async function list(c: Ctx, where: any, head: object = {}) {
   const view = await viewOf(c.req.query("view")); if (!view) return refuse(c, "choose whose view to use, or none", { choices: await choices(c.req.url) });
   const { kept, next, info } = await sift(c, view, pg, (extra, limit, off) => sql`select p.*, b.body, (select json_agg(c.name order by t.d) from tags t join concepts c on c.id=t.concept where t.post=p.id and t.n=0) about ${extra}
     from posts p join bodies b on b.id=p.id and b.state='public' where p.state='public' and ${where} ${after(pg)} order by ${order(pg.sort)} limit ${limit} offset ${off}`);
-  return c.json({ ...head, ...info, everything: view.name === "none" ? undefined : without(c), sort: pg.sort, posts: kept.map((r) => ({ id: r.id, start: trim(JSON.parse(r.body).text, 80), about: r.about?.slice(0, 3) ?? undefined, reply_to: r.parent ?? undefined, replies: r.replies, cited_by: r.cited })), next: more(c, pg.seed, next) });
+  return c.json({ ...head, ...info, everything: view.name === "none" ? undefined : without(c), sort: pg.sort, posts: kept.map((r) => ({ id: r.id, start: trim(heard(r.body, r as any).map((u) => u.text).join(" "), 80), about: r.about?.slice(0, 3) ?? undefined, reply_to: r.parent ?? undefined, replies: r.replies, cited_by: r.cited })), next: more(c, pg.seed, next) });
 }
 app.get("/i", (c) => list(c, c.req.query("roots") === "1" ? sql`p.parent is null and p.id=p.thread` : sql`p.id=p.thread`));
 app.get("/c", async (c) => c.json({ concepts: await sql`select c.id, c.name, c.def, (select count(*)::int from tags t join posts p on p.id=t.post and p.state='public' where t.concept=c.id and t.n=0) posts from concepts c order by 4 desc, 2` }));
@@ -263,8 +264,8 @@ app.get("/w/:id/:part?", async (c) => {
 app.get("/find", async (c) => {
   const q = squash(c.req.query("q") ?? "").slice(0, 400); if (q.length < 8) return refuse(c, "give a sentence to look for: /find?q=...");
   const [bits] = (await embed([q])).sents;
-  const rows = await sql`select s.post, s.n, bit_count(s.bits # ${bits!}::bit(768))::int d, b.body, p.ends from sents s join posts p on p.id=s.post and p.state='public' join bodies b on b.id=p.id and b.state='public' order by 3 limit ${int(c.req.query("n"), 5, 20)}`;
-  return c.json({ q, near: rows.map((r) => ({ id: r.post, s: r.n, bits_apart: r.d, text: trim(cut(JSON.parse(r.body).text, r.ends)[r.n - 1]!) })) });
+  const rows = await sql`select s.post, s.n, bit_count(s.bits # ${bits!}::bit(768))::int d, b.body, p.ends, p.splitter from sents s join posts p on p.id=s.post and p.state='public' join bodies b on b.id=p.id and b.state='public' order by 3 limit ${int(c.req.query("n"), 5, 20)}`;
+  return c.json({ q, near: rows.map((r) => ({ id: r.post, s: r.n, bits_apart: r.d, text: trim(heard(r.body, r as any)[r.n - 1]!.text) })) });
 });
 
 // ---------- writing ----------
@@ -273,15 +274,15 @@ app.post("/check", async (c) => {
   const q = (await c.req.json().catch(() => null)) as any;
   if (!isKey(q?.key) || typeof q.text !== "string") return reject(c, "send {key, text, work}", 400);
   if (q.text.length > cfg.maxChars) return reject(c, `that's ${q.text.length} characters; the limit is ${cfg.maxChars}`);
-  const sents = split(q.text); if (!sents.length) return reject(c, "the text is empty");
+  const md = await markdown(), sents = read(q.text, md ? "s2" : "s1"), mine = sents.flatMap((u, i) => (own(u) ? [{ n: i + 1, text: u.text }] : [])); if (!mine.length) return reject(c, "there's nothing of your own in it"); const bad = md && fault(q.text); if (bad) return reject(c, bad);
   const paid = await puzzle.pay(q.work, q.key, q.text, sents.length, "check"); if ("why" in paid) return refuse(c, paid.why, { work: paid.work });
-  const e = await embed(sents.map(squash));
+  const e = await embed(mine.map((u) => u.text));
   const near = [];
   for (const [i, bits] of e.sents.entries()) {
-    const [r] = await sql`select s.post, s.n, bit_count(s.bits # ${bits}::bit(768))::int d, b.body, p.ends from sents s join posts p on p.id=s.post and p.state='public' join bodies b on b.id=p.id and b.state='public' order by 3 limit 1`;
-    if (r && r.d < cfg.close) near.push({ yours: i + 1, id: r.post, s: r.n, bits_apart: r.d, text: trim(cut(JSON.parse(r.body).text, r.ends)[r.n - 1]!, 200) });
+    const [r] = await sql`select s.post, s.n, bit_count(s.bits # ${bits}::bit(768))::int d, b.body, p.ends, p.splitter from sents s join posts p on p.id=s.post and p.state='public' join bodies b on b.id=p.id and b.state='public' order by 3 limit 1`;
+    if (r && r.d < cfg.close) near.push({ yours: mine[i]!.n, id: r.post, s: r.n, bits_apart: r.d, text: trim(heard(r.body, r as any)[r.n - 1]!.text, 200) });
   }
-  return c.json({ sentences: sents.length, near, new: sents.length - near.length });
+  return c.json({ sentences: mine.length, near, new: mine.length - near.length });
 });
 
 interface Sub { post: Envelope; sig: string; salt: string; body: Body }
@@ -305,6 +306,7 @@ async function examine(tx: Tx, s: Sub, before?: { id: number; key: string; hash:
   for (const k of Object.keys(b)) need(["text", "cites", "seen"].includes(k), `unknown field body.${k}`);
   need(squash(b.text).length >= 2, "the post is empty"); need(b.text.length <= cfg.maxChars, `that's ${b.text.length} characters; the limit is ${cfg.maxChars}. Split it into a thread with POST /t`);
   need(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u202a-\u202e\u2066-\u2069]/.test(b.text), "control and text-direction characters aren't allowed");
+  const md = await markdown(tx), bad = md && fault(b.text), us = read(b.text, md ? "s2" : "s1"); need(!bad, bad || ""); need(us.some((u) => /[\p{L}\p{N}]/u.test(u.text)), "the post is empty");
   let salt: Uint8Array; try { salt = unb64u(s.salt); } catch { throw new Bad("salt must be base64url"); }
   need(salt.length >= 16 && salt.length <= 64 && new Set(salt).size > 4, "salt must be 16 to 64 random bytes");
   need(bodyHash(salt, b) === e.body, "post.body doesn't match sha256(salt || canonical body)");
@@ -341,19 +343,18 @@ async function examine(tx: Tx, s: Sub, before?: { id: number; key: string; hash:
       add({ work: x.to, kind: "cite", quote: x.quote }); continue;
     }
     const d = await find(x.to, "a citation"); need(d.raw, `post ${x.to} has been removed, so its quote can't be checked`);
-    const ss = cut(JSON.parse(d.raw).text, d.ends), q = squash(x.quote);
-    need(x.s === undefined ? squash(ss.join("")).includes(q) : ss[x.s - 1] && squash(ss[x.s - 1]!).includes(q), `that quote isn't in post ${x.to}${x.s ? ` sentence ${x.s}` : ""}. Check the id`);
+    const ss = cut(JSON.parse(d.raw).text, d.ends), seen = heard(d.raw, d as any).map((u) => u.text), q = squash(x.quote); // as written or as it reads, since people copy from the page
+    need(x.s === undefined ? squash(ss.join("")).includes(q) || seen.join(" ").includes(q) : ss[x.s - 1] && (squash(ss[x.s - 1]!).includes(q) || seen[x.s - 1]!.includes(q)), `that quote isn't in post ${x.to}${x.s ? ` sentence ${x.s}` : ""}. Check the id`);
     add({ dst: x.to, kind: "cite", s: x.s ?? null, quote: x.quote });
   }
 
-  const sents = split(b.text), ends: number[] = []; let o = 0; for (const x of sents) ends.push((o += x.length));
-  return { e, b, salt, parent, prev, edges, add, ends };
+  return { e, b, salt, parent, prev, edges, add, ends: us.map((u) => u.end), splitter: md ? "s2" : "s1" };
 }
 async function accept(tx: Tx, s: Sub, before?: { id: number; key: string; hash: string; thread: number }) {
-  const { e, b, salt, parent, prev, edges, add, ends } = await examine(tx, s, before);
+  const { e, b, salt, parent, prev, edges, add, ends, splitter } = await examine(tx, s, before);
   const { id, t, leaf } = await append(tx, "post", { post: e, sig: s.sig });
   await tx`insert into bodies (id, salt, body) values (${id}, ${Buffer.from(salt)}, ${canonical(b)})`;
-  await tx`insert into posts (id, key, t, hash, parent, ps, continues, thread, replaces, seal, ends) values (${id}, ${e.key}, ${t}, ${e.body}, ${e.parent ?? null}, ${e.ps ?? null}, ${prev?.id ?? null}, ${prev?.thread ?? id}, ${e.replaces ?? null}, ${e.seal ?? null}, ${ends})`;
+  await tx`insert into posts (id, key, t, hash, parent, ps, continues, thread, replaces, seal, ends, splitter) values (${id}, ${e.key}, ${t}, ${e.body}, ${e.parent ?? null}, ${e.ps ?? null}, ${prev?.id ?? null}, ${prev?.thread ?? id}, ${e.replaces ?? null}, ${e.seal ?? null}, ${ends}, ${splitter})`;
   if (parent) add({ dst: parent.id, kind: "reply", s: e.ps ?? null });
   if (e.replaces !== undefined) add({ dst: e.replaces, kind: "replaces" });
   for (const x of e.concedes ?? []) add({ dst: x, kind: "concedes" });
@@ -371,7 +372,7 @@ async function accept(tx: Tx, s: Sub, before?: { id: number; key: string; hash: 
 async function publish(c: Ctx, subs: Sub[], q: any) {
   const key = subs[0]?.post?.key; if (!isKey(key)) return reject(c, "send {post, sig, salt, body, work}", 400);
   if (subs.some((s) => s.post?.key !== key)) return reject(c, "one key per thread");
-  const total = subs.reduce((n, s) => n + (typeof s.body?.text === "string" ? split(s.body.text.slice(0, cfg.maxChars + 1)).length : 0), 0);
+  const rules = (await markdown()) ? "s2" : "s1", total = subs.reduce((n, s) => n + (typeof s.body?.text === "string" ? read(s.body.text.slice(0, cfg.maxChars + 1), rules).length : 0), 0);
   const quota = async (tx: Tx) => { const [r] = await tx`select count(*)::int n from posts where key=${key} and t > now() - interval '1 hour'`; need(r!.n + subs.length <= cfg.perHour, `that's more than ${cfg.perHour} posts an hour from one key`, 429); };
   try { // find every mistake before asking for work, so nobody works on something that can't be posted
     await quota(sql); let before: any; for (const s of subs) { await examine(sql, s, before); before = { id: -1, key, hash: s.post.body, thread: -1 }; }

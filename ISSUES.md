@@ -30,6 +30,12 @@ Found by building it and attacking it, 23 December 2026. Timings are from a 2-co
 | 12 | Citing leans on Wikidata and Open Library | The first citation of each work needs a lookup. If they're down, or if somebody makes us ask too often, new works can't be cited for a while. | Keep a copy of the IDs people actually use. |
 | 11 | Paging deep into a list is slow | One second at item 5,000 of a million posts. | Page by position. |
 
+## Later
+- **Pictures we can answer for.** Today a picture is only an address with a description, loaded from someone else's server when a reader clicks. We can't check what's there, it can change after posting, and removing the post doesn't remove the picture. We want pictures stored with us beside the texts, with only a salted hash in the log, so they can be screened before posting and deleted like any text.
+- **A better editor.** CodeMirror could style the Markdown as you type without rewriting it, so what's signed stays what was typed.
+- **Collecting citations while reading**, instead of finding them again from the write page.
+- **Telling an author about replies.** There's no address yet for "replies to this key".
+
 ## Known and accepted for now
 - Keys, seals and salts are random-looking, so somebody could hide a few bytes in the permanent log with them.
 - Losing the log key ends the log. There's no way to rotate it yet.

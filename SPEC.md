@@ -46,6 +46,12 @@ Canonical JSON: keys sorted, no spaces, integers and strings only, undefined lef
 | `/t/ID` | yes | a thread, part by part |
 | `/i`, `/c/ID`, `/w/ID/PART`, `/find?q=` | yes | ids and first words, never whole posts |
 
+Posts are Markdown from the first `rules` entry on (or from the start, if the genesis entry says `"splitter":"s2"`). Earlier posts are plain text, keep their sentences, and are served without `markup`. The splitter is `core/src/markdown.ts`: CommonMark with footnotes, `mdast-util-from-markdown` 2.1.0. Each paragraph is cut by the old rules with its markup painted over, so a full stop in an address or in code doesn't end a sentence. Every list item, heading and code block starts a new sentence. A change to the parser or the rules is a new splitter and needs a new `rules` entry.
+
+What a person can't see on the page, a program mustn't be fed either. HTML, comments and link definitions show as typed, links show the site they go to, titles and code labels are written out, and invisible characters are refused, even as entities. Pictures need `https` and a description, and load only when clicked, without a referrer.
+
+Block quotes and empty sentences aren't compared with anything: quoting a post isn't agreeing with it, or saying it first. A citation's quote may be copied from the source or from the page.
+
 Sentence offsets count UTF-16 units, as JavaScript does.
 
 `hits` lists sentences less than 300 bits apart. The looser 320 only decides `citations_match`, where one match anywhere in the post is enough. On 14 real replies and 180 mismatched pairs, 300 calls 23% of real reply sentences "already said" (320: 53%), catches 79% of restatements (320: all) and matches 1.7% of unrelated sentences (320: 7%). As a gate, 320 lets through 86% of real replies and 20% of mismatched ones.

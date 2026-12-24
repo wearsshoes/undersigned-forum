@@ -1,0 +1,18 @@
+// What a post says, as its readers see it. Posts from before Markdown are plain text and stay that way.
+import { split, squash } from "@forum/core";
+import { units, type Unit } from "@forum/core/markdown";
+import { sql, type Tx } from "./config";
+
+/** Has the log switched to Markdown yet? It never switches back, so yes is remembered. */
+let on = false;
+export const markdown = async (tx: Tx = sql) => on ||= (await tx`select 1 from log where kind='rules' or (id=0 and entry like '%"splitter":"s2"%') limit 1`).length > 0;
+export const forget = () => { on = false; };
+
+export const cut = (text: string, ends: number[]) => ends.map((e, i) => text.slice(i ? ends[i - 1] : 0, e));
+const plain = (parts: string[]): Unit[] => { let o = 0; return parts.map((x) => ({ end: (o += x.length), text: squash(x), quoted: false })); };
+export const read = (text: string, splitter: string): Unit[] => (splitter === "s2" ? units(text) : plain(split(text)));
+/** The sentences of a stored post. */
+export const heard = (body: string, p: { ends: number[]; splitter: string }): Unit[] => { const t = JSON.parse(body).text; return p.splitter === "s2" ? units(t) : plain(cut(t, p.ends)); };
+/** A sentence worth comparing: the author's own, with words in it. Quoting somebody isn't agreeing with them, or saying it first. */
+export const own = (u: Unit) => !u.quoted && /[\p{L}\p{N}]/u.test(u.text);
+export const opening = (us: Unit[]) => (us.find(own) ?? us.find((u) => u.text) ?? us[0])?.text ?? "";

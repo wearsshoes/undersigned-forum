@@ -1,7 +1,6 @@
 // Background work, run after a post and by a scheduled call to /tick: embeds posts, compares them, tags concepts, signs checkpoints.
-import { split, squash, type Body } from "@forum/core";
 import { cfg, sql } from "./config";
-import { cut } from "./app";
+import { heard, own } from "./text";
 import { concept, distance, embed } from "./embed";
 import { append, checkpoint } from "./log";
 
@@ -21,19 +20,20 @@ const relate = async (src: number, dst: number, found: number[][]) => sql`update
 export async function embedPost(id: number) {
   const [p] = await sql`select p.*, b.body from posts p join bodies b on b.id=p.id and b.state='public' where p.id=${id}`;
   if (!p) return;
-  const text = (JSON.parse(p.body) as Body).text, ss = cut(text, p.ends).map(squash), e = await embed(ss, squash(text));
+  // Only the author's own sentences count. Otherwise quoting a post would be enough to match it.
+  const us = heard(p.body, p as any), mine = us.flatMap((u, i) => (own(u) ? [{ n: i + 1, text: u.text }] : [])), e = await embed(mine.map((u) => u.text), (mine.length ? mine : us).map((u) => u.text).join(" "));
   await sql.begin(async (tx) => {
     if (!(await tx`select 1 from posts where id=${id} and state <> 'redacted' for update`).length) return; // redacted while we were working
     await tx`delete from sents where post=${id}`; await tx`delete from tags where post=${id}`;
-    await tx`insert into sents ${(tx as any)(e.sents.map((bits, i) => ({ post: id, n: i + 1, bits })))}`;
+    if (mine.length) await tx`insert into sents ${(tx as any)(e.sents.map((bits, i) => ({ post: id, n: mine[i]!.n, bits })))}`;
     await tx`update posts set bits=${e.post}::bit(768), embedded=true where id=${id}`;
     await tx`insert into tags (concept, post, n, d) select c.id, ${id}, 0, bit_count(c.bits # ${e.post}::bit(768)) from concepts c where bit_count(c.bits # ${e.post}::bit(768)) <= c.cut_p`;
     await tx`insert into tags (concept, post, n, d) select c.id, s.post, s.n, bit_count(c.bits # s.bits) from concepts c, sents s where s.post=${id} and bit_count(c.bits # s.bits) <= c.cut_s`;
   });
   // compare with everything it points at, and anything already embedded that points at it
-  const mine = await bitsOf(id);
-  for (const x of await sql`select distinct dst from edges where src=${id} and dst is not null`) { const d = await bitsOf(x.dst); if (d.length) await relate(id, x.dst, compare(mine, d)); }
-  for (const x of await sql`select distinct src from edges where dst=${id} and hits is null`) { const s = await bitsOf(x.src); if (s.length) await relate(x.src, id, compare(s, mine)); }
+  const ours = await bitsOf(id), ready = async (x: number) => (await sql`select 1 from posts where id=${x} and embedded`).length > 0;
+  for (const x of await sql`select distinct dst from edges where src=${id} and dst is not null`) { if (await ready(x.dst)) await relate(id, x.dst, compare(ours, await bitsOf(x.dst))); }
+  for (const x of await sql`select distinct src from edges where dst=${id} and hits is null`) { if (await ready(x.src)) await relate(x.src, id, compare(await bitsOf(x.src), ours)); }
 }
 /** Add a concept: old sentences never change, they only gain tags, marked late. */
 export async function addConcept(entry: number) {

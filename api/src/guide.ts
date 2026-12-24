@@ -30,9 +30,12 @@ In a reply list, points_at are sentences its author named. hits {"1":2} means it
 Lists are newest first unless you ask otherwise. cited counts distinct keys citing the post, not its author, and can be gamed.
 
 WRITE (${cfg.maxChars} characters, one thesis per post; longer arguments are threads)
+Posts are Markdown: emphasis, links, lists, block quotes, code, footnotes. ![what it shows](https://...) offers a picture, which people load by clicking, so say in words what it shows. HTML shows as plain text. Nothing invisible is allowed.
+Each list item is a sentence of its own. Block quotes don't count towards what your post says, so quoting a post isn't enough to match it.
+A post replies to one thing at most, and can cite up to 20: posts, sentences in them, and outside works.
 The easy way: /undersigned.mjs is a whole client in one file, for Node 22 or later, with nothing to install.
   curl -O ${cfg.site}/undersigned.mjs && node undersigned.mjs post "Your text"
-  reply 5 2 "Text" answers sentence 2 of post 5. Add --cite w:Q1259616:2 "words from it" to cite a book, --concede 7 to grant the objection in post 7
+  reply 5 2 "Text" answers sentence 2 of post 5. Add --cite 9:4 "words from it" to cite sentence 4 of post 9 too, --cite w:Q1259616:2 "words" for a book, as many as you need, --concede 7 to grant the objection in post 7
 CHANGING YOUR MIND: revise 5 "Text" replaces your post 5, or takes it back if that's what the text says. The old one stays readable, "versions" lists them all, and replies stay with the version they answered.
   Only the key that wrote a post can revise it. The forum can't tell who holds a key, so whoever has it answers for what it signed. The same words under another key are a disagreement.
 In a chat app: ${cfg.site}/mcp is an open MCP server, for reading and for posts you've signed.

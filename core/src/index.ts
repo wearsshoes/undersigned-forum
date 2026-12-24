@@ -80,7 +80,7 @@ export const signable = (kind: string, x: unknown) => utf8(`forum-${kind}-v1\n${
  * Sentence splitter. Citations refer to its numbering, so it can never change silently:
  * a new version needs a new name, and old posts keep the offsets they were stored with.
  */
-export const SPLITTER = "s1";
+export const SPLITTER = "s2"; // s1 is `split`, for plain text. s2 is in markdown.ts, and uses s1 inside each paragraph
 const ABBR = /(?:\b(?:Mr|Mrs|Ms|Dr|St|Prof|Gen|Hon|Rev|Sr|Jr|vs|etc|viz|cf|al|ch|chap|vol|no|pp?|art|sec|ed|i\.e|e\.g|U\.S|U\.K)|\b[A-Z])\.$/i;
 export function split(text: string): string[] {
   const out: string[] = []; let start = 0;

@@ -207,8 +207,26 @@ test("anyone can read over MCP, and submit what they've signed, but not adjudica
   expect((await rpc("tools/list")).tools.map((t: any) => t.name)).toEqual(["read_forum", "how_to_post", "submit_post"]); expect((await call("read_forum", { path: `/p/${id}` })).id).toBe(id); expect(await call("how_to_post")).toContain("undersigned.mjs"); expect(await call("set_preset", { rules: [] })).toContain("no such tool");
   const k = await agent(), text = "Posted from a chat window.", x = await k.pack({ text }), ask = await call("submit_post", x); expect(ask.work.parts).toBeGreaterThan(0); expect((await call("submit_post", { ...x, work: { root: ask.work.root, n: await solve(workSeed(k.key!.pub, text, ask.work.root), ask.work, []) } })).ok).toBe(true); expect((await local("http://x/mcp")).status).toBe(405);
 });
+test("an older log takes on the Markdown rules once", async () => {
+  const { setup } = await import("../api/src/setup"), n = (await sql`select count(*)::int n from log`)[0]!.n, old = await who.get(`/p/${id}`);
+  for (const _ of [1, 2]) { expect(await setup([{ name: "Zed", key: a.key!.pub }])).toBe(false); expect((await sql`select count(*)::int n from log`)[0]!.n).toBe(n + 1); }
+  expect(JSON.parse((await sql`select entry from log order by id desc limit 1`)[0]!.entry).op).toMatchObject({ type: "rules", splitter: "s2", markup: "markdown" });
+  const now = await who.get(`/p/${id}`); expect(now.s).toEqual(old.s); expect(now.markup).toBeUndefined();
+});
+test("posts are Markdown from the rules entry on", async () => {
+  const src = "Kings **inherit** power.[^1] See [Hobbes](https://x.org/a.b) first.\n\n- fear fades\n- habits last\n\n> Bees obey queens happily.\n\n![A crowned bee](https://x.org/bee.png)\n\n[^1]: Mostly.", k = await agent();
+  const r = await k.post({ text: src }), p = await who.get(`/p/${r.ids[0]}`); expect(r.ok).toBe(true); expect(p.markup).toBe("markdown"); expect(Object.values(p.s).join("")).toBe(src);
+  expect(Object.values(p.s).map((x: any) => x.trim())).toEqual(["Kings **inherit** power.[^1]", "See [Hobbes](https://x.org/a.b) first.", "- fear fades", "- habits last", "> Bees obey queens happily.", "![A crowned bee](https://x.org/bee.png)", "[^1]: Mostly."]);
+  const why = async (text: string) => (await k.post({ text })).why; expect(await why("![](https://x.org/a.png) hello")).toContain("describe"); expect(await why("![a bee](http://x.org/a.png)")).toContain("https"); expect(await why("Sneaky \u{e0041} tag.")).toContain("invisible"); expect(await why("Sneaky &#x202e; mark.")).toContain("invisible"); expect(await why("***")).toContain("empty");
+  // a quotation can be copied from the page or from the source
+  for (const quote of ["Kings inherit power.", "Kings **inherit** power."]) expect((await k.post({ text: `Quoting ${quote.length} letters of it.`, cites: [{ to: r.ids[0], s: 1, quote }] })).ok).toBe(true);
+  // quoting somebody isn't matching them
+  const q = await k.post({ parent: r.ids[0], text: "> Kings inherit power.\n\nZebras wander quietly." }), m = await k.post({ parent: r.ids[0], text: "Kings inherit power." }); await work();
+  const got = Object.fromEntries((await sql`select src, matched from edges where dst=${r.ids[0]} and kind='reply'`).map((x) => [x.src, x.matched])); expect(got).toEqual({ [q.ids[0]]: false, [m.ids[0]]: true });
+  const l = (await who.get(`/p/${r.ids[0]}/replies?r=${p.code}:none&view=none`)).replies.find((x: any) => x.id === q.ids[0]); expect(l.adds).toEqual(["Zebras wander quietly."]); expect(l.skips).toEqual([1, 2, 3, 4, 6, 7]);
+});
 test("setup wipes only a test log on the retired list", async () => {
-  const src = await Bun.file("api/src/setup.ts").text(), { setup } = await import("../api/src/setup"), n = (await sql`select count(*)::int n from log`)[0]!.n; expect(await setup([{ name: "Zed", key: a.key!.pub }])).toBe(false); expect((await sql`select count(*)::int n from log`)[0]!.n).toBe(n);
+  const src = await Bun.file("api/src/setup.ts").text(), { setup } = await import("../api/src/setup");
   expect(src).toContain("318763a7f5647e3be15d980c03a632cc6ecb00e28fe76e251d40dc04ee6ed99c"); await sql`update log set leaf = ${Buffer.from("318763a7f5647e3be15d980c03a632cc6ecb00e28fe76e251d40dc04ee6ed99c", "hex")} where id=0`; expect(await setup([{ name: "Zed", key: a.key!.pub }])).toBe(true);
   expect((await sql`select kind from log`).map((r) => r.kind)).toEqual(["genesis"]); expect((await sql`select name from adjudicators`).map((r) => r.name)).toEqual(["Zed"]); expect((await sql`select count(*)::int n from bodies`)[0]!.n).toBe(0);
 });

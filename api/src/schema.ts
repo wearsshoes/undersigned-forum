@@ -30,6 +30,7 @@ create table if not exists posts (
   bits bit(768), replies int not null default 0, cited int not null default 0,
   redaction bigint,                    -- log entry that removed it
   r real not null default random());   -- breaks ties, and gives a random order an index can serve
+alter table posts add column if not exists splitter text not null default 's1'; -- which rules cut its sentences: s1 plain text, s2 Markdown
 create index if not exists posts_cited on posts (cited desc, r, id);
 create index if not exists posts_r on posts (r, id);
 create index if not exists posts_parent on posts (parent);

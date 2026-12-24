@@ -31,7 +31,7 @@ gone={}; posts={}; seen=set(); judges={}; last={}
 for e in E:
     k=e["kind"]
     if k=="post": posts[e["id"]]=e["post"]; ok(signed(e["post"]["key"],"post",e["post"],e["sig"]),f"post {e['id']} isn't signed by its author")
-    if k in("redact","restore","concept","work"): ok(signed(L["operator_key"],"op",e["op"],e["sig"]),f"entry {e['id']} isn't signed by the operator")
+    if k in("redact","restore","concept","work","rules"): ok(signed(L["operator_key"],"op",e["op"],e["sig"]),f"entry {e['id']} isn't signed by the operator")
     for i,h in (e["post"].get("at") or {}).items() if k=="post" else [(e["act"]["post"],e["act"]["at"])] if k=="react" else []:
         ok(int(i)<e["id"] and leaf[int(i)].hex()==h,f"entry {e['id']} was signed about a different post {i}")
     if k=="react": ok(signed(e["key"],"react",e["act"],e["sig"]),f"react {e['id']} isn't signed by its author"); ok((e["act"]["post"],e["key"]) not in seen,f"react {e['id']} is a second one from the same key"); seen.add((e["act"]["post"],e["key"]))

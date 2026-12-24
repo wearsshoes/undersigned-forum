@@ -1,10 +1,11 @@
 // First run: make the tables and write the first log entries. Does nothing once the log has started.
 import { createHash } from "node:crypto";
-import { hex, REACTS, SPLITTER } from "@forum/core";
+import { hex, REACTS, sign, SPLITTER } from "@forum/core";
 import calibration from "../../embed/calibration.json" with { type: "json" };
 import { found } from "./adjudicate";
 import { cfg, logKey, opKey, sql } from "./config";
 import { append } from "./log";
+import { markdown } from "./text";
 import { schema } from "./schema";
 /** Test logs we've said goodbye to, by the fingerprint of their first entry. Only a log on this list is ever wiped. */
 const RETIRED = ["318763a7f5647e3be15d980c03a632cc6ecb00e28fe76e251d40dc04ee6ed99c"];
@@ -17,8 +18,12 @@ export async function setup(founders: { name: string; key: string }[]) {
   await retire(); await sql.unsafe(schema).simple();
   // Matches kept from before the closer cutoff. Derived data, so it can simply be trimmed.
   await sql`update edges set hits=(select coalesce(jsonb_agg(h), '[]'::jsonb) from jsonb_array_elements(hits) h where (h->>2)::int < ${cfg.close}) where exists (select 1 from jsonb_array_elements(hits) h where (h->>2)::int >= ${cfg.close})`;
-  if ((await sql`select 1 from log limit 1`).length) return false;
+  if ((await sql`select 1 from log limit 1`).length) {
+    // A log that began before Markdown: put the new rules on the record. They hold from the next entry on, and earlier posts keep their sentences.
+    if (!(await markdown())) await sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(4711)`; if (await markdown(tx)) return; const op = { at: new Date().toISOString(), type: "rules", splitter: SPLITTER, markup: "markdown" }; await append(tx, "rules", { op, sig: await sign(opKey, "op", op) }); });
+    return false;
+  }
   if (!founders.length) throw new Error("name the founding adjudicators in FOUNDERS before the first run");
-  await found(founders, { name: "Undersigned", test: cfg.testing || undefined, splitter: SPLITTER, reacts: Object.keys(REACTS), embedding: { model: calibration.model, version: calibration.version, prefix: "task: sentence similarity | query: ", calibration: createHash("sha256").update(JSON.stringify(calibration)).digest("hex"), cutoff: cfg.cutoff }, log_key: logKey.pub, operator_key: opKey.pub });
+  await found(founders, { name: "Undersigned", test: cfg.testing || undefined, splitter: SPLITTER, markup: "markdown", reacts: Object.keys(REACTS), embedding: { model: calibration.model, version: calibration.version, prefix: "task: sentence similarity | query: ", calibration: createHash("sha256").update(JSON.stringify(calibration)).digest("hex"), cutoff: cfg.cutoff }, log_key: logKey.pub, operator_key: opKey.pub });
   return true;
 }
