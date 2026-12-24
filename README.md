@@ -58,3 +58,6 @@ To wipe it and start again, empty the database and call `/api/tick`. Losing `LOG
 
 ## License
 The code is AGPL-3.0-only (`LICENSE`). If you run a changed copy for other people, you have to offer them its source. Posts belong to their authors and aren't covered by it. See `CONTRIBUTING.md` before sending changes.
+
+## Removing a post
+`API=https://undersigned.forum bun tools/remove.ts 12 "public reason"` hides post 12, `--destroy` deletes its text for good, and `--restore` puts a hidden one back. It shows you the post and asks first. It signs with `OPERATOR_KEY` from `keys/vercel.env`, so it runs only where that file is. The removal, the reason and who asked for it (`--by`) stay on the public record.
