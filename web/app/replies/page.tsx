@@ -1,0 +1,11 @@
+"use client";
+import Link from "next/link"; import { useEffect, useRef } from "react"; import { REACTS } from "@forum/core"; import { useMine } from "../../lib/keys"; import { markRead, useReplies, type Line } from "../../lib/replies"; import { SignIn } from "../../lib/Me";
+const age = (t?: string) => { const h = t ? (Date.now() - Date.parse(t)) / 36e5 : NaN; return h < 1 ? "a new key" : h < 48 ? `a key ${Math.round(h)} hours old` : h ? `a key ${Math.round(h / 24)} days old` : "a key"; };
+const says = (l: Line) => { const mine = <Link href={`/p/${l.to}`}>your post {l.to}</Link>, at = l.s ? `, sentence ${l.s}` : "", it = <Link href={`/p/${l.id}`}>Post {l.id}</Link>;
+  switch (l.what) { case "reply": return <>{it} answers {mine}{at}</>; case "cite": return <>{it} cites {mine}{at}</>; case "concede": return <>{it} concedes the point you made in {mine}</>; case "react": return <>Someone reacted to {mine}{at}: {(REACTS as Record<string, string>)[l.react ?? ""] ?? l.react}</>; case "removed": return <>{mine} was removed</>; case "restored": return <>{mine} was put back</>; default: return <>{it} revises {mine}</>; } };
+export default function Page() {
+  const k = useMine(), { lines, ready, read } = useReplies(k), since = useRef<number | null>(null); if (ready && since.current === null) since.current = read; useEffect(() => { if (k && lines.length) markRead(k); }, [k?.pub, lines.length]);
+  if (k === undefined) return null;
+  return <div className="prose"><h1>Replies</h1>{!k ? <p><SignIn>Sign in</SignIn> to see who has answered you.</p> : !ready ? <p className="soft">Looking.</p> : !lines.length ? <p>Nobody has answered, cited or reacted to a post under this key yet.</p> : lines.map((l, i) => <div className="item" key={i}><p style={{ margin: 0, fontWeight: l.id > (since.current ?? -1) ? 600 : 400 }}>{says(l)}</p><p className="small soft" style={{ margin: 0 }}>{new Date(l.t).toLocaleString()}{l.by && <>. {l.by.slice(0, 8)}, {age(l.by_since)}</>}{(l.run ?? 0) > 3 && <>. You two have traded {l.run} posts in a row</>}</p></div>)}
+    {k && <p className="small soft" style={{ marginTop: "1.5rem" }}>Posts you made under a new key aren't listed until you claim them. The forum sends everyone the same list, and your browser picks out yours, so we don't know what you look at.</p>}</div>;
+}

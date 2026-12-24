@@ -9,12 +9,12 @@ export class Bell {
   async fetch(req) {
     const all = this.ctx.getWebSockets(), path = new URL(req.url).pathname;
     if (path === "/ring") {
-      const q = await req.json().catch(() => null), at = Date.parse(q?.msg?.t ?? ""), last = (await this.ctx.storage.get("last")) ?? 0;
+      const q = await req.json().catch(() => null), at = Date.parse(q?.msg?.t ?? "");
       if (!(Math.abs(Date.now() - at) < 120_000)) return json({ ok: false, why: "too old" }, 400);
       const key = await crypto.subtle.importKey("raw", bytes(this.env.LOG_KEY), { name: "Ed25519" }, false, ["verify"]);
-      if (typeof q.sig !== "string" || !(await crypto.subtle.verify("Ed25519", key, bytes(q.sig), new TextEncoder().encode(`forum-bell-v1\n${canon(q.msg)}`)).catch(() => false))) return json({ ok: false, why: "not signed by the forum" }, 401);
+      if (typeof q.sig !== "string" || !(await (async () => crypto.subtle.verify("Ed25519", key, bytes(q.sig), new TextEncoder().encode(`forum-bell-v1\n${canon(q.msg)}`)))().catch(() => false))) return json({ ok: false, why: "not signed by the forum" }, 401);
       const seen = (await this.ctx.storage.get("seen")) ?? []; if (seen.includes(q.sig)) return json({ ok: false, why: "rung already" }, 409);
-      await this.ctx.storage.put({ last: Math.max(last, at), seen: [...seen, q.sig].slice(-200) });
+      await this.ctx.storage.put("seen", [...seen, q.sig].slice(-200));
       const text = JSON.stringify(q); for (const ws of all) try { ws.send(text); } catch {}
       return json({ ok: true, listening: all.length });
     }

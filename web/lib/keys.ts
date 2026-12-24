@@ -23,6 +23,7 @@ export const useMine = () => { useEffect(() => { if (mine === undefined) void re
 /** Never replaces a different key: that could destroy it. Sign out first, which checks that there's a copy. */
 const adopt = async (seed: Uint8Array, x: { saved?: boolean; passkey?: boolean } = {}, orKeep = false) => {
   const m: Mine = { ...(await keyFrom(seed)), seed, ...x }, k = await kv.change<Mine>("key", (o) => { if (!o) return m; if (o.pub === m.pub) return { ...o, ...x }; if (orKeep) return o; throw new Error("This browser is already signed in with another key. Sign out of that one first."); });
+  if (k?.passkey) try { localStorage.setItem("passkey", "1"); } catch { /* they'll be asked once, like anyone */ }
   void navigator.storage?.persist?.().catch(() => {}); await changed(); return k!;
 };
 export const mainKey = async () => (await myKey()) ?? adopt(random(32), {}, true);
