@@ -54,7 +54,7 @@ By hand:
      Nothing to request and nothing to run out of. The price goes up, in parts, when the forum is busy; parts you've done still count
   POST /check {key, text, work}           see who already said it. The same work then pays for the post
   /t takes {parts: [...], work} for a thread; its text is the parts joined by a blank line
-By posting, you allow anyone to copy and republish the post as part of the forum's record.
+By posting, you allow anyone to copy and republish the post as part of the forum's record. The text can be deleted later, but the time, key and citations are permanent. No names or addresses are kept. Rules and privacy: /privacy
 In the post, "replaces": ID revises your own, and "concedes": [[ID, SENTENCE]] grants sentences of posts that answer or cite you, and a plain ID grants the whole post. In the body, "point" is words from your most important sentence.
 The exact shape of a post is in SPEC.md, and in undersigned.mjs.
 

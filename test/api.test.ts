@@ -287,6 +287,12 @@ test("a mirror reading while others write misses nothing", async () => {
   do { const last = !busy, f = await who.get(`/new?from=${at}&now=${Math.random()}`); for (const l of f.lines) got.add(l.id); expect(f.next).toBeGreaterThanOrEqual(at); at = f.next; if (last) break; } while (true);
   await write; expect([...got].sort((m, n) => m - n)).toEqual(made);
 });
+test("health says what needs looking at", async () => {
+  await (await import("../api/src/metrics")).flush(); await sql`delete from metrics where name in ('broken', 'spam filter')`; await sql`delete from jobs`; const { cfg } = await import("../api/src/config"), h = await who.get("/health"); expect(h.problems).toEqual([]); expect(h.ok).toBe(true); expect(h.problems).toEqual([]);
+  await sql`insert into metrics (hour, name, label, n) values (date_trunc('hour', now()), 'broken', '/p/ID', 5), (date_trunc('hour', now()), 'spam filter', 'off, it answered 429', 2)`; await sql`insert into meta (k, v) values ('tick', to_jsonb(now() - interval '30 hours')) on conflict (k) do update set v = excluded.v`;
+  const was = cfg.callsPerMonth; cfg.callsPerMonth = 1; const b = await (await import("../api/src/health")).health(); cfg.callsPerMonth = was; expect(b.ok).toBe(false); for (const w of ["hosting allowance", "5 requests broke", "2 posts went up without", "30 hours ago"]) expect(b.problems.join("\n")).toContain(w);
+  await sql`delete from metrics where name in ('broken', 'spam filter')`; await (await import("../api/src/health")).beat(); expect((await who.get("/health")).hours_since_daily_job).toBe(0);
+});
 test("the counts say how much and never who or what", async () => {
   const k = await agent(); await k.post({ text: "" }); expect((await k.post({ text: "Hello there.", cites: [{ to: "w:SECRETWORDS", quote: "something quoted" }] })).ok).toBe(false); await who.get("/i?view=SOMEBODY&sort=DROPTABLE");
   const s = await who.get("/stats"), all = JSON.stringify(s); const day = Object.values(s.days).at(-1) as any; expect(day.posted.reply.n).toBeGreaterThan(0); expect(day.request["GET /p/ID"]).toBeGreaterThan(0); expect(Object.keys(day["post refused"]).length).toBeGreaterThan(3);

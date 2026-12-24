@@ -495,6 +495,7 @@ app.get("/download/text.jsonl", (c) => stream(c, async (from) => { const r = awa
 /** What mirrors and forks need to follow: every removal and restoration since an entry, as signed. */
 app.get("/new", async (c) => { const h = await sql`select max(id) id from log`, end = Number(h[0]!.id ?? -1) + 1, q = c.req.query("from"), from = q === undefined ? end : Math.max(0, Number(q) || 0);
   c.header("cache-control", "public, max-age=0, s-maxage=5"); c.header("vary", "accept"); return c.json({ ...(await feed(from, int(c.req.query("n"), 200, 500))), bell: cfg.bell || undefined }); });
+app.get("/health", async (c) => { c.set("own", true); return c.json(await (await import("./health")).health()); });
 app.get("/stats", async (c) => { await flush(); return c.json(await stats(int(c.req.query("days"), 14, 400))); });
 app.get("/removals", async (c) => {
   const from = Math.max(0, Number(c.req.query("from")) || 0), n = int(c.req.query("n"), 500, 2000), [h] = await sql`select max(id) id from log`, end = Number(h!.id ?? -1); // the end first, or a removal landing in between would be missed for good
@@ -565,7 +566,7 @@ app.on(["GET", "DELETE"], "/mcp/:secret", (c) => c.body(null, 405));
 app.get("/tick", async (c) => { c.set("own", true);
   if (!cfg.cron || c.req.header("authorization") !== `Bearer ${cfg.cron}`) return c.json({ ok: false }, 401);
   const { setup } = await import("./setup"), started = await setup(cfg.founders);
-  const w = await import("./worker"); return c.json({ ok: true, started, jobs: await w.tick(45_000), checkpoint: (await w.tidy())?.size ?? null });
+  const w = await import("./worker"), jobs = await w.tick(45_000), size = (await w.tidy())?.size ?? null; await (await import("./health")).beat(); return c.json({ ok: true, started, jobs, checkpoint: size });
 });
 
 // ---------- the operator ----------

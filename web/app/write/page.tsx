@@ -46,7 +46,7 @@ function Form() {
       {as !== "me" && <label className="pick" style={{ marginLeft: "1.6rem" }}><input type="checkbox" checked={as === "nobody"} onChange={(e) => setAs(e.target.checked ? "nobody" : "claimable")} /><span>Leave no way to prove it's mine, even for me<br /><span className="soft">Safer if someone might get hold of your main key. This can't be undone.</span></span></label>}</fieldset>
     {offer && !me && as !== "nobody" && !stop ? <Offer go={post} /> : <div className="row"><button className="btn" disabled={stop} onClick={publish}>Publish</button>{parts.length === 1 && <button className="plain small" disabled={stop} onClick={seen}>See who already said this</button>}</div>}
     <p className="small soft" role="status" style={{ marginTop: ".6rem" }}>{busy || "Your browser works out a puzzle before each post, which is what keeps spam expensive. You can read on while it does."}</p>
-    <p className="small soft">By posting, you allow anyone to copy and republish this as part of the forum's record.</p>
+    <p className="small soft">By posting, you allow anyone to copy and republish this as part of the forum's record. <Link href="/privacy">What's public, and what can be deleted</Link>.</p>
     {err && <p className="note bad small">{err}</p>}
     {near && <div className="note small"><p>{near.near.length ? `${near.near.length} of your ${near.sentences} sentences have been said before, and ${near.new} look new.` : "Nobody has said this here before."}</p>{near.near.map((n: any) => <p key={n.yours}>Your sentence {n.yours} is close to <Link href={`/p/${n.id}`}>post {n.id}</Link>: {n.text}</p>)}</div>}
   </div>;

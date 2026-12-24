@@ -1,0 +1,31 @@
+# Looks at the live forum every 15 minutes or so. If something's wrong it opens an issue assigned to the owner, so GitHub emails them. It closes the issue when things are fine again.
+# GitHub turns schedules off in a repository nobody has touched for 60 days.
+name: Watch
+on:
+  schedule: [{ cron: "7,22,37,52 * * * *" }]
+  workflow_dispatch:
+  push: { paths: [tools/watch.mjs, .github/workflows/watch.yml] }
+permissions: { contents: read, issues: write }
+concurrency: { group: watch }
+jobs:
+  look:
+    if: github.repository == 'wearsshoes/undersigned-forum' # a fork has its own site to watch
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          node tools/watch.mjs https://undersigned.forum https://undersigned-witness.hello9779.workers.dev | tee now.txt
+          open=$(gh issue list --label alarm --state open --json number --jq '.[0].number // empty')
+          if [ -s now.txt ]; then
+            sed 's/^/- /' now.txt > body.md
+            if [ -z "$open" ]; then
+              gh label create alarm --color B60205 --force
+              gh issue create --title "Something's wrong with the forum" --label alarm --assignee "${{ github.repository_owner }}" --body-file body.md
+            elif ! { gh issue view "$open" --json body,comments --jq '[.body, .comments[].body] | last' | tr -d '\r' | sed 's/[0-9]\+/#/g' | diff -q - <(sed 's/[0-9]\+/#/g' body.md) > /dev/null; }; then
+              gh issue comment "$open" --body-file body.md
+            fi
+          elif [ -n "$open" ]; then
+            gh issue close "$open" --comment "All fine again."
+          fi
