@@ -79,5 +79,7 @@ Clone the repository, download `/download/log.jsonl` and `/download/text.jsonl`,
 ## Removal
 Signed by the operator key and logged with grounds and issuer: `hide` (kept, not shown), `seal` (kept for a court, with an optional destroy date), `destroy` (text and salt deleted). Derived rows go too. The answer lists posts that quote the removed one.
 
+Mirrors follow `/removals?from=ENTRY` and are asked to delete the same texts and salts. Sentence and post embeddings are never published, and go when the post goes.
+
 ## Left out on purpose
 Declared stance. Text extraction by language models. Reply summaries. Accounts. Bulk-download keys. Trust lists. Any spam defence beyond the two above.

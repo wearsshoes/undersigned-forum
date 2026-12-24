@@ -426,6 +426,11 @@ const stream = (c: Context, page: (from: number) => Promise<{ lines: string[]; n
 };
 app.get("/download/log.jsonl", (c) => stream(c, async (from) => { const r = await sql`select id, entry from log where id >= ${from} order by id limit 5000`; return { lines: r.map((x) => x.entry), next: (r.at(-1)?.id ?? 0) + 1 }; }));
 app.get("/download/text.jsonl", (c) => stream(c, async (from) => { const r = await sql`select id, salt, body from bodies where id >= ${from} and state='public' order by id limit 1000`; return { lines: r.map((x) => JSON.stringify({ id: x.id, salt: b64u(new Uint8Array(x.salt)), body: x.body })), next: (r.at(-1)?.id ?? 0) + 1 }; }));
+/** What mirrors and forks need to follow: every removal and restoration since an entry, as signed. */
+app.get("/removals", async (c) => {
+  const from = Math.max(0, Number(c.req.query("from")) || 0), n = int(c.req.query("n"), 500, 2000), r = await sql`select id, entry from log where kind in ('redact','restore') and id >= ${from} order by id limit ${n + 1}`;
+  const [h] = await sql`select max(id) id from log`; return c.json({ from, entries: r.slice(0, n).map((x) => x.entry), next: r.length > n ? r[n]!.id : Number(h!.id ?? -1) + 1, more: r.length > n, ask: "If you hold a copy, delete the text and salt of each post named here, and anything worked out from them." });
+});
 app.get("/log/proof", async (c) => {
   const id = Number(c.req.query("id")), size = Number(c.req.query("size")), [m] = await sql`select max(size) n from checkpoints`;
   if (!Number.isInteger(id) || !Number.isInteger(size) || id < 0 || id >= size || size > Number(m!.n)) return refuse(c, "need id < size, with size from a checkpoint");

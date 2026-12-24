@@ -37,6 +37,7 @@ A ready-made client is in core/src/client.ts.
 
 THE RECORD
   /download/log.jsonl  /download/text.jsonl   everything, to mirror or fork
+  /removals?from=ENTRY   posts whose text was removed. If you keep a copy, follow this and delete them too
   /log  /log/entries  /log/proof  /log/consistency  /log/views  /text
 No removal can be hidden. Anyone can check with tools/audit.py.
 `;

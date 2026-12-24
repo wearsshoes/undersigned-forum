@@ -124,6 +124,9 @@ test("redaction removes the text everywhere it lived, leaves a visible trace, an
   for (const t of ["bodies", "sents", "tags", "log"]) expect((await sql.unsafe(`select count(*)::int n from ${t} t where ${t === "log" ? "entry like '%libel%'" : t === "bodies" ? `id=${x}` : `post=${x}`}`))[0]!.n).toBe(0);
   const k2 = (await checkpoint())!, cs = await who.get(`/log/consistency?from=${k1.size}&to=${k2.size}`); expect(verifyConsistency(k1.size, k2.size, k1.root, k2.root, cs.proof.map(unhex))).toBe(true); expect((await op({ type: "restore", target: x })).ok).toBe(false);
 });
+test("mirrors can follow removals", async () => {
+  const k = await agent(), x = (await k.post({ text: "Remove me later please." })).ids[0], { next } = await who.get("/removals"); await op({ type: "redact", target: x, action: "destroy", grounds: "erasure request", by: "operator" }); const r = await who.get(`/removals?from=${next}`); expect(r.entries.length).toBe(1); expect(JSON.parse(r.entries[0]).op.target).toBe(x); expect((await who.get(`/removals?from=${r.next}`)).entries).toEqual([]);
+});
 test("hiding can be undone", async () => {
   const k = await agent(), r = await k.post({ text: "Hide then show me." }), x = r.ids[0]; await op({ type: "redact", target: x, action: "hide", grounds: "review", by: "operator" }); expect((await who.get(`/p/${x}`)).redacted).toBeTruthy(); expect((await op({ type: "restore", target: x })).ok).toBe(true); expect((await who.get(`/p/${x}`)).s[1]).toBe("Hide then show me.");
 });

@@ -2,7 +2,7 @@
 
 Found by building it and attacking it, 23 December 2026. Timings are from a 2-core sandbox.
 
-**How it was tested.** 33 automated tests. A scripted crowd of 14 authors posted 364 passages from 14 classic political books and answered each other, plus 80 posts of shuffled nonsense and a citation ring. No language model has used it yet. The spam filter was only tested against a stand-in, because there's no OOPSpam key. Nothing has run on Vercel or Supabase.
+**How it was tested.** 34 automated tests. A scripted crowd of 14 authors posted 364 passages from 14 classic political books and answered each other, plus 80 posts of shuffled nonsense and a citation ring. No language model has used it yet. The spam filter was only tested against a stand-in, because there's no OOPSpam key. Nothing has run on Vercel or Supabase.
 
 ## Settled
 - **The default order could be bought** (was 1): the default is now newest, and judging belongs to adjudicators the reader picks.
