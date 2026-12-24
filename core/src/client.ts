@@ -25,7 +25,7 @@ export class Forum {
   /** Whose view lists come through: an adjudicator's name, or "none". The server asks if you don't say. */
   view?: string;
   async get(path: string, signed = false): Promise<any> {
-    if (this.view && !/[?&]view=/.test(path) && /^\/(i|c\/\d+|w\/[^?]+|p\/\d+\/(replies|backlinks))(\?|$)/.test(path)) path += `${path.includes("?") ? "&" : "?"}view=${encodeURIComponent(this.view)}`;
+    if (this.view && !/[?&]view=/.test(path) && /^\/(i|talks(\/\d+)?|c\/\d+|w\/[^?]+|p\/\d+\/(replies|backlinks))(\?|$)/.test(path)) path += `${path.includes("?") ? "&" : "?"}view=${encodeURIComponent(this.view)}`;
     const h: Record<string, string> = {};
     if (signed && this.key) { const t = new Date().toISOString(); Object.assign(h, { "x-forum-key": this.key.pub, "x-forum-time": t, "x-forum-sig": await sign(this.key, "get", { path: signedPath(path), t }) }); }
     const r: any = await (await this.get_(this.base + path, { headers: h })).json();

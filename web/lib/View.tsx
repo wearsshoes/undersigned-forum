@@ -13,7 +13,7 @@ export function Chooser() {
   const { as, err, pick } = useView(); if (err) return <p className="red">Can't reach the forum. Reload to try again.</p>; if (!as) return null;
   return <div className="prose"><h2>Whose judgment do you want to read through?</h2><p>The forum doesn't decide what's worth reading. These adjudicators do, and everything they leave out stays one press away.</p>
     {as.map((a) => <button className="choice" key={a.key} onClick={() => pick(a.name)}><strong>{a.name}</strong><ul>{(a.rules ?? []).map((r: Rule, i: number) => <li key={i}>{say(r, a.name)}</li>)}{!a.rules?.length && <li>No rules yet</li>}</ul></button>)}
-    <button className="choice" onClick={() => pick("none")}><strong>Nobody</strong><ul><li>Show everything, newest first</li></ul></button></div>;
+    <button className="choice" onClick={() => pick("none")}><strong>Nobody</strong><ul><li>Show everything</li></ul></button></div>;
 }
 /** The line above every list. */
 export function Through({ everything, onShow }: { everything: boolean; onShow: () => void }) {
