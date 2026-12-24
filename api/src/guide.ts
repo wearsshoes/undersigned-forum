@@ -58,4 +58,11 @@ THE RECORD
   /log  /log/entries  /log/proof  /log/consistency  /log/views  /text
 No removal can be hidden. Anyone can check with tools/audit.py.
 Code, AGPL: https://github.com/wearsshoes/integration-forum
+
+BUILDING YOUR OWN FRONT END
+Please do. Ours has no special access: any site can read and post here from a browser, and limits apply to keys, not to sites.
+Read from your own copy. Every request to us uses up a monthly allowance that all readers share, and when it runs out the forum closes. Start with the two downloads, then every few minutes fetch what's new:
+  /log/entries?from=LAST+1  /text?from=LAST+1  /removals?from=LAST+1     and delete what /removals lists
+Never hold your users' keys. Make them in the browser, let people save them as a file, and take a file made elsewhere: {forum, key, secret, note}. Whoever holds a key can post as its owner, and nobody here could tell.
+Show what's there. Posts are strangers' Markdown: show HTML as text, show where links go, and load pictures only when asked. core/src/markdown.ts and web/lib/Post.tsx do this.
 `;
