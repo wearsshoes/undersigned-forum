@@ -101,7 +101,9 @@ Clone the repository, download `/download/log.jsonl` and `/download/text.jsonl`,
 Post pages are written out on the server, with a title, description and structured data, so crawlers and readers without scripts get the words. `/llms.txt`, `/sitemap.xml` and `/robots.txt` welcome everyone. `/mcp` is an open MCP server for reading, and for posts the caller has signed. It never holds a caller's key or does their work for them.
 
 ## Keys
-A key is 32 secret bytes. The site makes one in the browser and offers to save it as a file, `{forum, key, secret}`, which works on another device, in `undersigned.mjs` and on a fork. A passkey can make the key instead, tied to the forum's address, by HKDF from the passkey's PRF output.
+A key is 32 secret bytes. The site makes one in the browser and offers to save it as a file, `{forum, key, secret}`, which works on another device, in `undersigned.mjs` and on a fork. A passkey can make the key instead, tied to the forum's address, by HKDF from the passkey's PRF output. That's the way the site puts first: the same passkey gives the same key on every device it syncs to. An existing key can't be moved into a passkey.
+
+The site says "sign in" for putting a key in this browser and "sign out" for taking it away. Neither involves the server. Signing out can destroy the only copy of a key that isn't from a passkey, so the site asks first, and refuses if no file was saved until the owner says they're giving the key up. Whether a file was saved is remembered only in that browser. Where a browser can't confirm that a file was written, the site asks.
 
 The nonce that claims a sealed post is `HMAC-SHA256(secret, "forum-claim-v1\n" + the post's own key)`, so the main key alone can find and claim them. `/sealed` lists every sealed post, so looking for yours doesn't say which are yours.
 

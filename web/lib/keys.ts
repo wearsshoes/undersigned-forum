@@ -1,27 +1,51 @@
 "use client";
-import { b64u, claimNonce, keyFrom, random, sealFor, unb64u, type KeyPair } from "@forum/core";
+import { useEffect, useSyncExternalStore } from "react"; import { b64u, claimNonce, keyFrom, random, sealFor, unb64u, type KeyPair } from "@forum/core";
 /** Your key is 32 secret bytes. They live in this browser, and leave it only when you save them. */
 export interface Mine extends KeyPair { seed: Uint8Array; saved?: boolean; passkey?: boolean }
 const db = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open("undersigned", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 export const kv = {
   get: async <T,>(k: string) => { const d = await db(); return new Promise<T | undefined>((ok, no) => { const r = d.transaction("kv").objectStore("kv").get(k); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); },
-  set: async (k: string, v: unknown) => { const d = await db(); return new Promise<void>((ok, no) => { const t = d.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = () => ok(); t.onerror = () => no(t.error); }); },
+  /** Reads and writes in one step, so two tabs can't overwrite each other. Returning undefined deletes, throwing changes nothing. */
+  change: async <T,>(k: string, f: (old: T | undefined) => T | undefined) => { const d = await db(); return new Promise<T | undefined>((ok, no) => { const t = d.transaction("kv", "readwrite"), s = t.objectStore("kv"), r = s.get(k); let v: T | undefined, bad: unknown; r.onsuccess = () => { try { v = f(r.result); } catch (e) { bad = e; return t.abort(); } if (v === undefined) s.delete(k); else s.put(v, k); }; t.oncomplete = () => ok(v); t.onabort = () => no(bad ?? t.error); }); },
 };
 export const myKey = () => kv.get<Mine>("key");
-const adopt = async (seed: Uint8Array, x: { saved?: boolean; passkey?: boolean } = {}) => { const m: Mine = { ...(await keyFrom(seed)), seed, ...x }; await kv.set("key", m); void navigator.storage?.persist?.().catch(() => {}); return m; };
-export const mainKey = async () => (await myKey()) ?? adopt(random(32));
+export const short = (m: { pub: string }) => m.pub.slice(0, 8);
+/** Is there a way to get this key back once it's gone from this browser? */
+export const safe = (m: Mine) => !!(m.saved || m.passkey);
+
+// ---------- who is signed in, the same in every tab ----------
+let mine: Mine | null | undefined; const subs = new Set<() => void>(), tabs = typeof window === "undefined" || typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel("key");
+const refresh = () => myKey().catch(() => null).then((k) => { mine = k ?? null; subs.forEach((f) => f()); }), changed = () => { tabs?.postMessage(0); return refresh(); };
+if (typeof window !== "undefined") { if (tabs) tabs.onmessage = () => void refresh(); addEventListener("pageshow", (e) => { if (e.persisted) void refresh(); }); }
+/** Undefined until we've looked, null when signed out. */
+export const useMine = () => { useEffect(() => { if (mine === undefined) void refresh(); }, []); return useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => mine, () => undefined); };
+
+/** Never replaces a different key: that could destroy it. Sign out first, which checks that there's a copy. */
+const adopt = async (seed: Uint8Array, x: { saved?: boolean; passkey?: boolean } = {}, orKeep = false) => {
+  const m: Mine = { ...(await keyFrom(seed)), seed, ...x }, k = await kv.change<Mine>("key", (o) => { if (!o) return m; if (o.pub === m.pub) return { ...o, ...x }; if (orKeep) return o; throw new Error("This browser is already signed in with another key. Sign out of that one first."); });
+  void navigator.storage?.persist?.().catch(() => {}); await changed(); return k!;
+};
+export const mainKey = async () => (await myKey()) ?? adopt(random(32), {}, true);
+/** A key with no copy anywhere goes only if its owner has said they're giving it up. */
+export async function signOut(m: Mine, givingUp = false) {
+  await kv.change<Mine>("key", (o) => { if (o && o.pub !== m.pub) throw new Error("This browser is now signed in with a different key. Reload the page."); if (o && !safe(o) && !givingUp) throw new Error("This key hasn't been saved."); return undefined; }); tabs?.postMessage(0);
+}
 
 /** The same file works here and in undersigned.mjs. */
-export async function saveKey() {
-  const m = await mainKey(), text = JSON.stringify({ forum: "Undersigned", key: m.pub, secret: b64u(m.seed), note: "Whoever has this file can post as you and find the posts you can claim. Keep it private." }, null, 2);
-  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = `undersigned-key-${m.pub.slice(0, 6)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
-  await kv.set("key", { ...m, saved: true });
+export const fileName = (m: Mine) => `undersigned-key-${short(m)}.json`;
+/** True once the file is known to be written. False if the browser only offers a plain download, which it can't tell us the end of: then ask, and call markSaved. */
+export async function saveKey(m: Mine) {
+  const text = JSON.stringify({ forum: "Undersigned", key: m.pub, secret: b64u(m.seed), note: "Whoever has this file can post as you and find the posts you can claim. Keep it private." }, null, 2);
+  const pick = (window as any).showSaveFilePicker; let to: any; if (pick) try { to = await pick.call(window, { suggestedName: fileName(m), types: [{ description: "Key file", accept: { "application/json": [".json"] } }] }); } catch (e: any) { if (e?.name === "AbortError") throw new Error("Nothing was saved."); }
+  if (to) { const w = await to.createWritable(); await w.write(text); await w.close(); if ((await (await to.getFile()).text()) !== text) throw new Error("The file didn't save properly. Try again."); await markSaved(m); return true; }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = fileName(m); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000); return false;
 }
+export async function markSaved(m: Mine) { await kv.change<Mine>("key", (o) => (o?.pub === m.pub ? { ...o, saved: true } : o)); await changed(); }
 export async function readKeyFile(text: string): Promise<Uint8Array> {
   let seed: Uint8Array, pub: string | undefined; try { const j = JSON.parse(text); seed = unb64u(j.secret); pub = j.key; } catch { throw new Error("That isn't a key file from here."); }
   if (seed.length !== 32 || (pub && (await keyFrom(seed)).pub !== pub)) throw new Error("That key file is damaged: its two halves don't match."); return seed;
 }
-export const useKey = (seed: Uint8Array) => adopt(seed, { saved: true });
+export const useKey = (seed: Uint8Array) => adopt(seed, { saved: true }); export const createKey = () => adopt(random(32));
 
 // ---------- claiming ----------
 export const sealNew = async (m: Mine, postKey: string) => sealFor(m.pub, await claimNonce(m.seed, postKey));
@@ -38,7 +62,12 @@ export async function findMine(m: Mine, get: (p: string) => Promise<any>) {
  * so this stays off until the forum has its permanent one: set NEXT_PUBLIC_PASSKEY_DOMAIN to it.
  */
 const domain = process.env.NEXT_PUBLIC_PASSKEY_DOMAIN;
-export const passkeys = () => !!domain && typeof PublicKeyCredential !== "undefined" && (location.hostname === domain || location.hostname.endsWith(`.${domain}`));
+/** Why passkeys can't be used here, or undefined if they're worth trying. Not every browser says so in advance. */
+export async function noPasskeys(): Promise<string | undefined> {
+  if (!domain) return "This copy of the forum isn't set up for passkeys."; if (location.hostname !== domain && !location.hostname.endsWith(`.${domain}`)) return `Passkeys for this forum only work at ${domain}, and this is a different address.`;
+  if (typeof PublicKeyCredential === "undefined") return "This browser can't use passkeys.";
+  const can = await (PublicKeyCredential as any).getClientCapabilities?.().catch(() => undefined); if (can?.["extension:prf"] === false) return "This browser has passkeys, but not the kind that can hold a key.";
+}
 const prf = { eval: { first: new TextEncoder().encode("undersigned-key-v1") as BufferSource } };
 const seedOf = async (c: Credential | null) => {
   const x = (c as PublicKeyCredential | null)?.getClientExtensionResults().prf?.results?.first; if (!x) return;
@@ -47,8 +76,9 @@ const seedOf = async (c: Credential | null) => {
 const ask = (allow?: BufferSource) => navigator.credentials.get({ publicKey: { rpId: domain, challenge: random(32) as BufferSource, userVerification: "required", allowCredentials: allow ? [{ type: "public-key", id: allow }] : [], extensions: { prf } } });
 /** Undefined means this device's passkeys can't make a key; the caller falls back to an ordinary one. */
 export async function newPasskey() {
-  const c = await navigator.credentials.create({ publicKey: { rp: { id: domain, name: "Undersigned" }, user: { id: random(16) as BufferSource, name: "Undersigned key", displayName: "Undersigned key" }, challenge: random(32) as BufferSource, pubKeyCredParams: [-8, -7, -257].map((alg) => ({ type: "public-key" as const, alg })), authenticatorSelection: { residentKey: "required", userVerification: "required" }, extensions: { prf } } }) as PublicKeyCredential;
-  if (!c.getClientExtensionResults().prf?.enabled) return;
+  const name = `Undersigned key, ${new Date().toLocaleDateString(undefined, { dateStyle: "medium" })}`, c = await navigator.credentials.create({ publicKey: { rp: { id: domain, name: "Undersigned" }, user: { id: random(16) as BufferSource, name, displayName: name }, challenge: random(32) as BufferSource, pubKeyCredParams: [-8, -7, -257].map((alg) => ({ type: "public-key" as const, alg })), authenticatorSelection: { residentKey: "required", userVerification: "required" }, extensions: { prf } } }) as PublicKeyCredential;
+  if (!c.getClientExtensionResults().prf?.enabled) { void (PublicKeyCredential as any).signalUnknownCredential?.({ rpId: domain, credentialId: b64u(new Uint8Array(c.rawId)) })?.catch(() => {}); return; } // ask the device to drop the useless one
   const seed = (await seedOf(c)) ?? (await seedOf(await ask(c.rawId))); return seed && adopt(seed, { passkey: true });
 }
+export const why = (e: any, making = false) => (e?.name === "NotAllowedError" ? (making ? "No passkey was created. It may have been cancelled." : "No passkey was used. Either it was cancelled, or this device has none for this forum.") : (e?.message ?? "That didn't work."));
 export async function usePasskey() { const seed = await seedOf(await ask()); return seed && adopt(seed, { passkey: true }); }
