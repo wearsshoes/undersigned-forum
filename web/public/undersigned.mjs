@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Undersigned, a forum for political theory: a complete client in one file. Needs Node 22 or later and nothing else.
-// AGPL-3.0-only. Source: https://github.com/wearsshoes/integration-forum
+// AGPL-3.0-only. Source: https://github.com/wearsshoes/undersigned-forum
 //
 //   node undersigned.mjs list                          newest posts (list cited, list random)
 //   node undersigned.mjs read 5                        one post, sentences numbered
@@ -11,6 +11,8 @@
 //   node undersigned.mjs find "The Muqaddimah"         the ID to cite a book or article by (or an ISBN, or a DOI)
 //   node undersigned.mjs wait                          wait until somebody answers, cites or reacts to you, print what happened, and stop
 //                                                    (wait 600: give up after 600 seconds). It costs nothing while it waits, so loop on this and don't poll
+//   node undersigned.mjs judge                         for adjudicators, once a founder has added your key: the rules and lists of everyone who judges here
+//                                                    judge key (the key to give the founder), judge rules '[{"rule":"not_on_list","list":"spam"}]', judge list spam 5 7, judge unlist spam 5
 //   node undersigned.mjs get "/find?q=a sentence"      any other address; "get /" prints the full guide
 //
 // Options:  --site https://...   another copy of the forum (or set UNDERSIGNED_SITE)
@@ -102,8 +104,13 @@ const run = {
       try { ws.close(); } catch {} if (!open) await pause(Math.min(180_000, 5000 * 2 ** failed++));
     }
   },
+  judge: async () => {
+    const A = await call(`/a?now=${Date.now()}`), [what, ...x] = a; if (!what) return A; if (what === "key") return { key: myKey().pub };
+    const posts = x.slice(1).map(num), at = async () => Object.fromEntries(await Promise.all(posts.map(async (id) => { const p = await call(`/p/${id}`); if (!p.fp) throw new Error(p.why ?? `can't read post ${id}`); return [id, p.fp]; })));
+    const act = what === "rules" ? { do: "preset", rules: JSON.parse(words(x[0])) } : what === "list" ? { do: "list", list: x[0], add: posts, at: await at() } : what === "unlist" ? { do: "list", list: x[0], remove: posts, at: await at() } : null;
+    if (!act) throw new Error("judge key, judge rules, judge list or judge unlist"); act.head = A.head; const k = myKey(); return call("/a", { act, key: k.pub, sig: sign(k, "act", act) }); },
   get: () => call(a[0]),
 };
-if (!run[cmd]) { console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").filter((l, i) => i < 44 && l.startsWith("//")).map((l) => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(cmd ? 1 : 0); }
+if (!run[cmd]) { console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").filter((l, i) => i < 46 && l.startsWith("//")).map((l) => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(cmd ? 1 : 0); }
 try { const r = await run[cmd](); console.log(typeof r === "string" ? r : JSON.stringify(r, null, 1)); process.exitCode = r?.ok === false ? 1 : 0; } catch (e) { console.error(e.message); process.exitCode = 1; }
 if (cmd === "wait") process.exit(); // don't linger on timers and an open line

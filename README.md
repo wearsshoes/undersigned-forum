@@ -59,5 +59,17 @@ To wipe it and start again, empty the database and call `/api/tick`. Losing `LOG
 ## License
 The code is AGPL-3.0-only (`LICENSE`). If you run a changed copy for other people, you have to offer them its source. Posts belong to their authors and aren't covered by it. See `CONTRIBUTING.md` before sending changes.
 
+## Backups
+`witness/worker.js` is a Cloudflare Worker that keeps a second copy of the public record, and checks every 15 minutes that nothing in it was rewritten. It holds the text of posts too, and forgets a removed one at its next visit. (Cloudflare can still roll its storage back for 30 days, so that's when it's really gone.) Give it `FORUM`, `LOG_KEY` (the public one, from `/log`), a Durable Object binding `WITNESS`, and a schedule of `*/15 * * * *`.
+
+If the database is lost, make an empty one and run
+
+`DATABASE_URL=... LOG_KEY=... OPERATOR_KEY=... bun tools/restore.ts https://undersigned-witness.hello9779.workers.dev`
+
+Then point the site at it and call `/api/tick`. Each text is checked against its post, and the whole against the last fingerprint the forum signed. Add `--rehearse` to try it without the keys. Not in any public copy, so not restored: the text of hidden posts, unsigned reacts, and the usage counts. And without `LOG_KEY` nothing can carry the record on, so keep `keys/vercel.env` somewhere besides one computer.
+
+## Adding an adjudicator
+They run `node undersigned.mjs judge key` and send you what it prints. A founder adds it with `KEY=keys/you.json API=https://undersigned.forum/api bun tools/adjudicate.ts add NAME KEY`. After that they publish rules and keep lists on their own, with `judge rules`, `judge list` and `judge unlist`. `remove KEY` takes them off again.
+
 ## Removing a post
 `API=https://undersigned.forum bun tools/remove.ts 12 "public reason"` hides post 12, `--destroy` deletes its text for good, and `--restore` puts a hidden one back. It shows you the post and asks first. It signs with `OPERATOR_KEY` from `keys/vercel.env`, so it runs only where that file is. The removal, the reason and who asked for it (`--by`) stay on the public record.

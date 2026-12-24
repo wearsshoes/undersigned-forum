@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Check the forum from outside. Shares no code with it: written from SPEC.md, needs only `pip install cryptography`.
    python3 tools/audit.py https://api.example.org [state.json]
-Keep state.json: next time, the audit also proves that nothing you saw before has been rewritten."""
+Keep state.json: next time, the audit also proves that nothing you saw before has been rewritten.
+   WITNESS=https://witness.example also checks that the forum shows a witness the same record it shows you."""
 import sys,json,hashlib,base64,urllib.request,os
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 base=sys.argv[1] if len(sys.argv)>1 else "http://localhost:8800"; keep=sys.argv[2] if len(sys.argv)>2 else None
@@ -62,5 +63,8 @@ while len(v)<cp["rsize"]:
 v=v[:cp["rsize"]]; ok(not cp["rsize"] or root([H(b"\0"+bytes.fromhex(x)) for x in v]).hex()==cp["rroot"],"the views don't produce the signed fingerprint")
 if keep and os.path.exists(keep):
     o=json.load(open(keep)); ok(o["size"]<=n and root(leaf[:o["size"]]).hex()==o["root"],"HISTORY WAS REWRITTEN since your last audit"); ok(o["log_key"]==L["log_key"],"the log key changed since your last audit")
+if os.environ.get("WITNESS"):
+    w=json.load(urllib.request.urlopen(urllib.request.Request(os.environ["WITNESS"],headers={"user-agent":"audit"}))); c=w.get("checkpoint")
+    if ok(c and w["ok"] and not w["alarms"],f"the witness has a complaint: {w.get('alarms') or w.get('last_failure') or 'it has seen nothing yet'}") and c["size"]<=n: ok(root(leaf[:c["size"]]).hex()==c["root"],"THE WITNESS WAS SHOWN A DIFFERENT RECORD"); print(f"the witness agrees up to entry {c['size']-1}, seen {w['seen']}") if not bad else None
 if keep and not bad: json.dump(dict(size=n,root=cp["root"],log_key=L["log_key"],sig=cp["sig"],t=cp["t"]),open(keep,"w"))
 print(f"{n} entries, {len(posts)} posts, {len(have)} texts, {len(gone)} removals on record, {len(v)} views"); print("Everything checks." if not bad else "PROBLEMS:\n  "+"\n  ".join(bad[:20])); sys.exit(bool(bad))

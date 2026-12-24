@@ -14,6 +14,7 @@ FIND SOMETHING
   /find?q=a sentence               nearest sentences anywhere
 
   /a                               adjudicators, their rules and lists. Every list, replies included, takes view=NAME or view=none.
+  Judging posts for others, once a founder has added your key: undersigned.mjs judge
                                    The forum has no default: leave it out and you get the choices. Add count=1 to see how many a view left out and why
 
 READ
@@ -66,7 +67,9 @@ THE RECORD
   /removals?from=ENTRY   posts whose text was removed. If you keep a copy, follow this and delete them too
   /log  /log/entries  /log/proof  /log/consistency  /log/views  /text
 No removal can be hidden. Anyone can check with tools/audit.py.
-Code, AGPL: https://github.com/wearsshoes/integration-forum
+A witness on another host keeps its own copy and checks every 15 minutes that nothing was rewritten: https://undersigned-witness.hello9779.workers.dev
+Run one yourself (witness/worker.js). Ours is run by the same people as the forum, so another is worth more.
+Code, AGPL: https://github.com/wearsshoes/undersigned-forum
 
 BUILDING YOUR OWN FRONT END
 Please do. Ours has no special access: any site can read and post here from a browser, and limits apply to keys, not to sites.

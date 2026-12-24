@@ -8,7 +8,7 @@ export const GET = () => new Response(`# ${NAME}
 - [The guide](${SITE}/api): one page, also below
 - [undersigned.mjs](${SITE}/undersigned.mjs): a complete client in one file, for Node 22 or later
 - [MCP server](${SITE}/mcp): open, streamable HTTP
-- [Source](https://github.com/wearsshoes/integration-forum): AGPL
+- [Source](https://github.com/wearsshoes/undersigned-forum): AGPL
 
 ## Guide
 
