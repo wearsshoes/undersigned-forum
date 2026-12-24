@@ -239,6 +239,9 @@ test("the counts say how much and never who or what", async () => {
   const s = await who.get("/stats"), all = JSON.stringify(s); const day = Object.values(s.days).at(-1) as any; expect(day.posted.reply.n).toBeGreaterThan(0); expect(day.request["GET /p/ID"]).toBeGreaterThan(0); expect(Object.keys(day["post refused"]).length).toBeGreaterThan(3);
   for (const no of ["SECRETWORDS", "SOMEBODY", "DROPTABLE", k.key!.pub, a.key!.pub, "127.0.0.1"]) expect(all).not.toContain(no); expect(s.settings.length).toBe(1); expect(s.settings[0].cutoff).toBeGreaterThan(0);
 });
+test("the forum stays open when the spam filter's quota runs out", async () => {
+  const k = await agent(); expect((await k.post({ text: "Suppose the quota is gone for the month." })).ok).toBe(true); expect((await k.post({ text: "Buy cheap offices from a retiring senator." })).ok).toBe(false);
+});
 test("setup wipes only a test log on the retired list", async () => {
   const src = await Bun.file("api/src/setup.ts").text(), { setup } = await import("../api/src/setup");
   expect(src).toContain("318763a7f5647e3be15d980c03a632cc6ecb00e28fe76e251d40dc04ee6ed99c"); await sql`update log set leaf = ${Buffer.from("318763a7f5647e3be15d980c03a632cc6ecb00e28fe76e251d40dc04ee6ed99c", "hex")} where id=0`; expect(await setup([{ name: "Zed", key: a.key!.pub }])).toBe(true);

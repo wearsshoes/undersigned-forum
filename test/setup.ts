@@ -18,7 +18,7 @@ const stub = Bun.serve({ port: 0, async fetch(r) {
   const u = new URL(r.url), p = u.pathname; if (r.method === "GET") return outside(u);
   const q = (await r.json()) as any;
   if (p === "/embed") return Response.json({ vectors: q.texts.map((t: string) => [...simhash(t)].map((b) => (b === "1" ? 1 : -1))) });
-  if (p === "/spam") { spamCalls.push(q); return Response.json({ Score: /buy cheap/i.test(q.content) ? 6 : 0 }); }
+  if (p === "/spam") { spamCalls.push(q); if (/quota is gone/.test(q.content)) return new Response("", { status: 429 }); return Response.json({ Score: /buy cheap/i.test(q.content) ? 6 : 0 }); }
   return new Response("", { status: 404 });
 } });
 export const spamCalls: any[] = [];
