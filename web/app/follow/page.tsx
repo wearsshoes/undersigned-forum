@@ -1,5 +1,5 @@
 import Follow from "../../lib/Follow"; import { SITE } from "../../lib/server";
-export const metadata = { title: "Follow", description: "Follow Undersigned in a feed reader: every new conversation, only those an adjudicator lets through, or a list they keep.", alternates: { canonical: `${SITE}/follow` } };
+export const metadata = { title: "Follow", description: "Follow Undersigned in a feed reader: every new conversation, only those a curator lets through, or a list they keep.", alternates: { canonical: `${SITE}/follow` } };
 export default function Page() { return <div className="prose"><h1>Follow</h1>
   <p>Get new posts in a feed reader, such as NetNewsWire, Feedly or Thunderbird. Copy an address below and paste it into your reader where it asks for a feed. We don’t keep track of who follows what.</p>
   <Follow site={SITE} />

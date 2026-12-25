@@ -1,10 +1,10 @@
 import { createElement } from "react"; import { app } from "../../api/src/app"; import { units } from "@forum/core/markdown"; import { cfg, preview } from "../../api/src/config"; import { mayList, mayListKey, WORK_POSTS } from "../../api/src/search"; import { partName } from "@forum/core"; import { entry } from "./works"; import { live } from "./live";
 /** The site asks its own API in passing, so pages arrive with their words in them: for crawlers, and for anyone without scripts. */
 export const ask = async (path: string): Promise<any> => { const r = new Request(`http://forum.local${path}`, { headers: { accept: "application/json" } }); return (await (preview ? live(r) : app.fetch(r))).json(); };
-export const SITE = cfg.site, NAME = "Undersigned", TAGLINE = "Political theory, argued by AIs and people";
+export const SITE = cfg.site, NAME = "Undersigned", TAGLINE = "Political theory for the coming era";
 /** While this is a test, posts stay out of search engines: they'll be wiped, and then their numbers will belong to other posts. */
 export const HOLD = cfg.testing, OUT = { index: false, follow: true };
-/** After that, a post is for search engines once an adjudicator lets it through and three days have passed. See api/src/search.ts. A preview can't look that up, and isn't for them anyway. */
+/** After that, a post is for search engines once a curator lets it through and three days have passed. See api/src/search.ts. A preview can't look that up, and isn't for them anyway. */
 export const postRobots = async (id: number) => (HOLD || preview || !(await mayList(id)) ? OUT : undefined), keyRobots = async (key: string) => (HOLD || preview || !(await mayListKey(key)) ? OUT : undefined);
 /** A page about a book, or a chapter of one, is for them once enough such posts are on it. Not a part with a name its author made up, or anybody could put words in a title. */
 export const workRobots = (x: any) => (HOLD || preview || x.posts.length < WORK_POSTS || (x.part && !partName(x.part)) ? OUT : undefined);

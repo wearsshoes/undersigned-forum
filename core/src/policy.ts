@@ -1,4 +1,4 @@
-// An adjudicator's rules and lists as one file, and what it takes to make another adjudicator's match it.
+// A curator's rules and lists as one file, and what it takes to make another curator's match it.
 import { badRule, LIST, type Rule } from "./rules";
 export interface Policy { policy: 1; name?: string; key?: string; record: string; as_of?: number; rules: Rule[]; lists: Record<string, { post: number; fp: string }[]> }
 export type Step = { do: "preset"; rules: Rule[] } | { do: "list"; list: string; add?: number[]; remove?: number[]; at: Record<string, string> };

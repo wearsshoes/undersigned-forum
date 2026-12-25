@@ -5,7 +5,7 @@ import { newKey, type Author, type KeyPair, type Work } from "@forum/core";
 import { aliasKey, mainKey, myKey, rememberAlias, sealNew } from "./keys"; import { dropPosted } from "./drafts";
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 export const reader = new Forum(BASE);
-/** Whose view this browser uses: an adjudicator's name, "none", or undefined until the person picks. */
+/** Whose view this browser uses: a curator's name, "none", or undefined until the person picks. */
 export const savedView = () => { try { return localStorage.getItem("view") ?? undefined; } catch { return undefined; } };
 export function chooseView(v: string) { reader.view = v; try { localStorage.setItem("view", v); } catch { /* remembered for this visit only */ } }
 
@@ -48,7 +48,7 @@ let job: Job | null = null; const subs = new Set<() => void>(), set = (j: Job | 
 const leaving = (e: BeforeUnloadEvent) => e.preventDefault();
 export function startPosting(draft: Draft) {
   if (job?.state === "working") return; set({ state: "working", share: 0, draft }); addEventListener("beforeunload", leaving);
-  publish(draft, (a, b) => set({ ...job!, share: a / b })).then((r) => { if (r.ok) dropPosted(draft.parent, draft.text); set(r.ok ? { state: "done", share: 1, draft, url: r.url } : { state: "failed", share: 0, draft, why: r.why }); }, () => set({ state: "failed", share: 0, draft, why: "Can’t reach the forum. Your text is kept; try again." })).finally(() => removeEventListener("beforeunload", leaving));
+  publish(draft, (a, b) => set({ ...job!, share: a / b })).then((r) => { if (r.ok) dropPosted(draft.parent, draft.text); set(r.ok ? { state: "done", share: 1, draft, url: r.url } : { state: "failed", share: 0, draft, why: r.why }); }, () => set({ state: "failed", share: 0, draft, why: "Can’t reach the forum. Your text is saved; try again." })).finally(() => removeEventListener("beforeunload", leaving));
 }
 export const clearJob = () => set(null);
 export const useJob = () => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => job, () => null);
