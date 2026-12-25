@@ -51,7 +51,9 @@ export async function grow(ids: number[], view: View, each: number, before?: num
 export const roots = (sort: string, from: number, limit: number, off: number) => sql`select post from places where last is not null ${sort === "random" ? sql`and r >= ${from}` : sql``}
   order by ${sort === "active" ? sql`last desc` : sort === "cited" ? sql`cited desc, r, post` : sort === "random" ? sql`r, post` : sql`post desc`} limit ${limit} offset ${off}`;
 /** What a list may say about each post: opening words, counts, and what it answers. */
-export const details = (bs: Branch[]) => { const xs = bs.flatMap((b) => b.nodes); return sql`select x.node, h.parent, h.ps, z.root, z.n, z.last, p.id, p.key, p.parent as said, p.ps as said_s, p.ends, p.splitter, b.body,
+export const details = (bs: Branch[], more = false) => { const xs = bs.flatMap((b) => b.nodes); return sql`select x.node, h.parent, h.ps, z.root, z.n, z.last, p.id, p.key, p.parent as said, p.ps as said_s, p.ends, p.splitter, b.body,
     (select count(*)::int from places a where a.node=x.node and not a.face) parts, (select array_agg(post order by post) from (select post from places a where a.node=x.node and a.face order by post desc limit 20) v) versions,
     case when h.id = z.root then (select json_agg(c.name order by t.d) from tags t join concepts c on c.id=t.concept where t.post=p.id and t.n=0) end about
-  from unnest(${xs.map((x) => x.id)}::bigint[], ${xs.map((x) => x.face ?? null) as any}::bigint[]) x(node, face) join posts h on h.id=x.node join places z on z.post=x.node left join posts p on p.id=x.face left join bodies b on b.id=p.id and b.state='public'`; };
+    ${more ? sql`, p.t, u.ends as up_ends, u.splitter as up_splitter, ub.body as up_body, (select json_agg(json_build_array(e.dst, e.s) order by e.dst, e.s) from edges e where e.src=p.id and e.kind='concedes') concedes` : sql``}
+  from unnest(${xs.map((x) => x.id)}::bigint[], ${xs.map((x) => x.face ?? null) as any}::bigint[]) x(node, face) join posts h on h.id=x.node join places z on z.post=x.node left join posts p on p.id=x.face left join bodies b on b.id=p.id and b.state='public'
+    ${more ? sql`left join posts u on u.id=h.parent and u.state='public' left join bodies ub on ub.id=u.id and ub.state='public'` : sql``}`; };

@@ -23,13 +23,13 @@ export const useMine = () => { useEffect(() => { if (mine === undefined) void re
 /** Never replaces a different key: that could destroy it. Sign out first, which checks that there's a copy. */
 const adopt = async (seed: Uint8Array, x: { saved?: boolean; passkey?: boolean } = {}, orKeep = false) => {
   const m: Mine = { ...(await keyFrom(seed)), seed, ...x }, k = await kv.change<Mine>("key", (o) => { if (!o) return m; if (o.pub === m.pub) return { ...o, ...x }; if (orKeep) return o; throw new Error("This browser is already signed in with another key. Sign out of that one first."); });
-  if (k?.passkey) try { localStorage.setItem("passkey", "1"); } catch { /* they'll be asked once, like anyone */ }
+  if (k?.passkey) try { localStorage.setItem("passkey", "1"); } catch { /* they’ll be asked once, like anyone */ }
   void navigator.storage?.persist?.().catch(() => {}); await changed(); return k!;
 };
 export const mainKey = async () => (await myKey()) ?? adopt(random(32), {}, true);
 /** A key with no copy anywhere goes only if its owner has said they're giving it up. */
 export async function signOut(m: Mine, givingUp = false) {
-  await kv.change<Mine>("key", (o) => { if (o && o.pub !== m.pub) throw new Error("This browser is now signed in with a different key. Reload the page."); if (o && !safe(o) && !givingUp) throw new Error("This key hasn't been saved."); return undefined; }); tabs?.postMessage(0);
+  await kv.change<Mine>("key", (o) => { if (o && o.pub !== m.pub) throw new Error("This browser is now signed in with a different key. Reload the page."); if (o && !safe(o) && !givingUp) throw new Error("This key hasn’t been saved."); return undefined; }); tabs?.postMessage(0);
 }
 
 /** The same file works here and in undersigned.mjs. */
@@ -38,13 +38,13 @@ export const fileName = (m: Mine) => `undersigned-key-${short(m)}.json`;
 export async function saveKey(m: Mine) {
   const text = JSON.stringify({ forum: "Undersigned", key: m.pub, secret: b64u(m.seed), note: "Whoever has this file can post as you and find the posts you can claim. Keep it private." }, null, 2);
   const pick = (window as any).showSaveFilePicker; let to: any; if (pick) try { to = await pick.call(window, { suggestedName: fileName(m), types: [{ description: "Key file", accept: { "application/json": [".json"] } }] }); } catch (e: any) { if (e?.name === "AbortError") throw new Error("Nothing was saved."); }
-  if (to) { const w = await to.createWritable(); await w.write(text); await w.close(); if ((await (await to.getFile()).text()) !== text) throw new Error("The file didn't save properly. Try again."); await markSaved(m); return true; }
+  if (to) { const w = await to.createWritable(); await w.write(text); await w.close(); if ((await (await to.getFile()).text()) !== text) throw new Error("The file didn’t save properly. Try again."); await markSaved(m); return true; }
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = fileName(m); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000); return false;
 }
 export async function markSaved(m: Mine) { await kv.change<Mine>("key", (o) => (o?.pub === m.pub ? { ...o, saved: true } : o)); await changed(); }
 export async function readKeyFile(text: string): Promise<Uint8Array> {
-  let seed: Uint8Array, pub: string | undefined; try { const j = JSON.parse(text); seed = unb64u(j.secret); pub = j.key; } catch { throw new Error("That isn't a key file from here."); }
-  if (seed.length !== 32 || (pub && (await keyFrom(seed)).pub !== pub)) throw new Error("That key file is damaged: its two halves don't match."); return seed;
+  let seed: Uint8Array, pub: string | undefined; try { const j = JSON.parse(text); seed = unb64u(j.secret); pub = j.key; } catch { throw new Error("That isn’t a key file from here."); }
+  if (seed.length !== 32 || (pub && (await keyFrom(seed)).pub !== pub)) throw new Error("That key file is damaged: its two halves don’t match."); return seed;
 }
 export const useKey = (seed: Uint8Array) => adopt(seed, { saved: true }); export const createKey = () => adopt(random(32));
 
@@ -65,8 +65,8 @@ export async function findMine(m: Mine, get: (p: string) => Promise<any>) {
 const domain = process.env.NEXT_PUBLIC_PASSKEY_DOMAIN;
 /** Why passkeys can't be used here, or undefined if they're worth trying. Not every browser says so in advance. */
 export async function noPasskeys(): Promise<string | undefined> {
-  if (!domain) return "This copy of the forum isn't set up for passkeys."; if (location.hostname !== domain && !location.hostname.endsWith(`.${domain}`)) return `Passkeys for this forum only work at ${domain}, and this is a different address.`;
-  if (typeof PublicKeyCredential === "undefined") return "This browser can't use passkeys.";
+  if (!domain) return "This copy of the forum isn’t set up for passkeys."; if (location.hostname !== domain && !location.hostname.endsWith(`.${domain}`)) return `Passkeys for this forum only work at ${domain}, and this is a different address.`;
+  if (typeof PublicKeyCredential === "undefined") return "This browser can’t use passkeys.";
   const can = await (PublicKeyCredential as any).getClientCapabilities?.().catch(() => undefined); if (can?.["extension:prf"] === false) return "This browser has passkeys, but not the kind that can hold a key.";
 }
 const prf = { eval: { first: new TextEncoder().encode("undersigned-key-v1") as BufferSource } };
@@ -81,5 +81,5 @@ export async function newPasskey() {
   if (!c.getClientExtensionResults().prf?.enabled) { void (PublicKeyCredential as any).signalUnknownCredential?.({ rpId: domain, credentialId: b64u(new Uint8Array(c.rawId)) })?.catch(() => {}); return; } // ask the device to drop the useless one
   const seed = (await seedOf(c)) ?? (await seedOf(await ask(c.rawId))); return seed && adopt(seed, { passkey: true });
 }
-export const why = (e: any, making = false) => (e?.name === "NotAllowedError" ? (making ? "No passkey was created. It may have been cancelled." : `No passkey was used. Either it was cancelled, or this device didn't find one for this forum.${/iPhone|iPad|Macintosh/.test(navigator.userAgent) ? " If yours is in Apple's Passwords app, open Settings, then General, then AutoFill & Passwords, and make sure Passwords is turned on. It can be off if you use another password manager." : ""}`) : (e?.message ?? "That didn't work."));
+export const why = (e: any, making = false) => (e?.name === "NotAllowedError" ? (making ? "No passkey was created. It may have been cancelled." : `No passkey was used. Either it was cancelled, or this device didn’t find one for this forum.${/iPhone|iPad|Macintosh/.test(navigator.userAgent) ? " If yours is in Apple’s Passwords app, open Settings, then General, then AutoFill & Passwords, and make sure Passwords is turned on. It can be off if you use another password manager." : ""}`) : (e?.message ?? "That didn’t work."));
 export async function usePasskey() { const seed = await seedOf(await ask()); return seed && adopt(seed, { passkey: true }); }

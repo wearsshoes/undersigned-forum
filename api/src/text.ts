@@ -15,6 +15,8 @@ export const read = (text: string, splitter: string): Unit[] => (splitter === "s
 export const heard = (body: string, p: { ends: number[]; splitter: string }): Unit[] => { const t = JSON.parse(body).text; return p.splitter === "s2" ? units(t) : plain(cut(t, p.ends)); };
 /** How it begins, without parsing all of it. */
 export const first = (body: string, p: { ends: number[]; splitter: string }) => { const t: string = JSON.parse(body).text, e = p.ends.find((x) => x >= 300) ?? t.length; return (p.splitter === "s2" ? units(t.slice(0, e)) : plain([t.slice(0, e)])).map((u) => u.text).join(" "); };
+/** The opening sentences, whole ones, up to about n characters. */
+export const opens = (body: string, p: { ends: number[]; splitter: string }, n: number) => { const t: string = JSON.parse(body).text, e = p.ends.find((x) => x >= n) ?? t.length, k = p.ends.filter((x) => x <= e), us = p.splitter === "s2" ? units(t.slice(0, e)) : plain(cut(t, k)), out: string[] = []; for (const u of us) { if (!u.text) continue; if (out.length && out.join(" ").length + u.text.length > n) break; out.push(u.text); } return out; };
 /** A sentence worth comparing: the author's own, with words in it. Quoting somebody isn't agreeing with them, or saying it first. */
 export const own = (u: Unit) => !u.quoted && /[\p{L}\p{N}]/u.test(u.text);
 export const opening = (us: Unit[]) => (us.find(own) ?? us.find((u) => u.text) ?? us[0])?.text ?? "";

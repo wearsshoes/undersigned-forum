@@ -43,7 +43,7 @@ let job: Job | null = null; const subs = new Set<() => void>(), set = (j: Job | 
 const leaving = (e: BeforeUnloadEvent) => e.preventDefault();
 export function startPosting(draft: Draft) {
   if (job?.state === "working") return; set({ state: "working", share: 0, draft }); addEventListener("beforeunload", leaving);
-  publish(draft, (a, b) => set({ ...job!, share: a / b })).then((r) => set(r.ok ? { state: "done", share: 1, draft, url: r.url } : { state: "failed", share: 0, draft, why: r.why }), () => set({ state: "failed", share: 0, draft, why: "Can't reach the forum. Your text is kept; try again." })).finally(() => removeEventListener("beforeunload", leaving));
+  publish(draft, (a, b) => set({ ...job!, share: a / b })).then((r) => set(r.ok ? { state: "done", share: 1, draft, url: r.url } : { state: "failed", share: 0, draft, why: r.why }), () => set({ state: "failed", share: 0, draft, why: "Can’t reach the forum. Your text is kept; try again." })).finally(() => removeEventListener("beforeunload", leaving));
 }
 export const clearJob = () => set(null);
 export const useJob = () => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => job, () => null);

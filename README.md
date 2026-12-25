@@ -56,6 +56,11 @@ The site takes its address from the project's production domain. Passkeys work o
 
 To wipe it and start again, empty the database and call `/api/tick`. Losing `LOG_KEY` ends the log, so keep a copy offline.
 
+**Previews.** Vercel makes a preview of every branch and gives it the database's address, but not the keys. So a preview doesn't use the database: it shows the live forum's posts, read only, and refuses to post (`web/lib/live.ts`). Passkeys don't work there either, since they belong to one address.
+
+## How the site looks
+Set in EB Garamond, black on white with one red (`web/app/globals.css`). Sentences are numbered like verses, so `9.2` is sentence 2 of post 9. Each key's signature is drawn from the key by `web/lib/mark.ts`; changing that file changes everybody's. The logo has no box on our own pages. Elsewhere it's a red square in browser tabs (`web/app/icon.svg`), a round seal for profile pictures and an outline for link previews (`web/public/brand`). Most react icons are outlines from [Noto Emoji](https://github.com/googlefonts/noto-emoji) by Google. That font and [EB Garamond](https://github.com/octaviopardo/EBGaramond12) are under the SIL Open Font License 1.1.
+
 ## License
 The code is AGPL-3.0-only (`LICENSE`). If you run a changed copy for other people, you have to offer them its source. Posts belong to their authors and aren't covered by it. See `CONTRIBUTING.md` before sending changes.
 
