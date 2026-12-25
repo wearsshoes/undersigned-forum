@@ -40,15 +40,15 @@ for e in E:
     if k=="genesis": judges={f["key"]:True for f in e.get("founders",[])}; last={x:e["id"] for x in judges}
     if k=="act":
         a=e["act"]; me=e["key"]; h=a["head"]
-        ok(me in judges and signed(me,"act",a,e["sig"]),f"act {e['id']} isn't signed by an adjudicator"); ok(last.get(me,0)<=h["id"]<e["id"] and leaf[h["id"]].hex()==h["fp"],f"act {e['id']} was replayed or made for another forum"); last[me]=e["id"]
+        ok(me in judges and signed(me,"act",a,e["sig"]),f"act {e['id']} isn't signed by a curator"); ok(last.get(me,0)<=h["id"]<e["id"] and leaf[h["id"]].hex()==h["fp"],f"act {e['id']} was replayed or made for another forum"); last[me]=e["id"]
         ok(all(leaf[int(i)].hex()==x for i,x in a.get("at",{}).items()),f"act {e['id']} lists a different post")
-        if a["do"]=="add": ok(judges.get(me),f"act {e['id']}: only founders add adjudicators"); judges[a["key"]]=False; last[a["key"]]=e["id"]
+        if a["do"]=="add": ok(judges.get(me),f"act {e['id']}: only founders add curators"); judges[a["key"]]=False; last[a["key"]]=e["id"]
         if a["do"]=="about":
             stale.add(said.pop(me,None))
             if a.get("text"): namehash[e["id"]]=a["text"]; said[me]=e["id"]
         if a["do"]=="remove": stale.add(said.pop(a["key"],None))
         if a["do"]=="release": ok(judges.get(me),f"act {e['id']}: only founders release reserved names")
-        if a["do"]=="remove": ok(judges.get(me) and judges.get(a["key"]) is False,f"act {e['id']}: only founders remove adjudicators, and never founders"); judges.pop(a["key"],None)
+        if a["do"]=="remove": ok(judges.get(me) and judges.get(a["key"]) is False,f"act {e['id']}: only founders remove curators, and never founders"); judges.pop(a["key"],None)
     if k=="post" and e["post"].get("pen"): namehash[e["id"]]=e["post"]["pen"]
     if k=="username":
         u=e["username"]; me=u["key"]; h=u["head"]; namehash[e["id"]]=u["name"]; ok(signed(me,"username",u,e["sig"]),f"username {e['id']} isn't signed by its key")
@@ -80,7 +80,7 @@ while namehash:
         if x["id"]>=n: continue
         named[x["id"]]=x["name"]; ok(namehash.get(x["id"])==hashlib.sha256(un(x["salt"])+f"forum-name-v1\n{x['name']}".encode()).hexdigest(),f"the name on entry {x['id']} was altered")
     at=t[-1]["id"]+1
-for e in tail: # what an adjudicator said about themselves goes when they say something else, which may be newer than the signed fingerprint
+for e in tail: # what a curator said about themselves goes when they say something else, which may be newer than the signed fingerprint
     if e["kind"]=="act" and e["act"]["do"] in("about","remove"): late=said.pop(e["key"] if e["act"]["do"]=="about" else e["act"]["key"],None); late in named or stale.add(late)
 dropped=[i for i in namehash if i not in named and i not in unnamed and i not in gone and i not in stale]; ok(not dropped or not kept,f"names missing with no removal on record: {dropped[:10]}"); ok(not [i for i in (*unnamed,*stale) if i in named],"a name that was removed is still being given out")
 owner={}

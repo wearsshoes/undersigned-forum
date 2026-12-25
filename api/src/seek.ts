@@ -1,7 +1,7 @@
 // Searching the forum, by words and by meaning at once. Words find a name or a phrase; meaning finds a claim somebody made in other words, or in another language.
 // Not to be confused with search.ts, which is about what search engines are told.
 import { fold, squash, type Body } from "@forum/core";
-import { flags, type View } from "./adjudicate";
+import { flags, type View } from "./curate";
 import { cfg, sql, type Tx } from "./config";
 import { embed } from "./embed";
 import { open as named } from "./names";
@@ -81,7 +81,7 @@ const like = (x: string) => x.replace(/[\\%_]/g, "\\$&");
 export async function people(q: string, view: View): Promise<{ username?: string; pen?: string; key?: string; posts: number }[]> {
   const x = squash(level(q)).replace(/^@/, ""); if (x.length < 2 || x.length > 60 || !(await named())) return []; const start = `${like(x.toLowerCase())}%`;
   const count = async (rows: any[], of: (r: any) => unknown) => { const m = new Map<unknown, number>(); for (const r of rows) if (passes(r, view)) m.set(of(r), (m.get(of(r)) ?? 0) + 1); return m; };
-  const keys = await sql`select distinct on (c.name) c.name, c.key, exists (select 1 from adjudicators a where a.key=c.key) judge from usernames u join usernames c on c.key=u.key and c.current and c.name is not null where u.name is not null and (u.fold=${fold(x)} or lower(u.name) like ${start}) order by c.name limit 5`;
+  const keys = await sql`select distinct on (c.name) c.name, c.key, exists (select 1 from curators a where a.key=c.key) judge from usernames u join usernames c on c.key=u.key and c.current and c.name is not null where u.name is not null and (u.fold=${fold(x)} or lower(u.name) like ${start}) order by c.name limit 5`;
   const bare = /^[A-Za-z0-9_-]{8,43}$/.test(x) ? await sql`select key from keys where starts_with(key, ${x}) and posts > 0 limit 3` : [], who = [...new Set([...keys, ...bare].map((k) => k.key as string))];
   const signed = who.length ? await count(await sql`select p.key ${flags(view)} from posts p where p.key = any(${who}) and p.state='public' order by p.id desc limit 2000`, (r) => r.key) : new Map();
   const pens = await count(await sql`select n.name ${flags(view)} from names n join posts p on p.id=n.id and p.state='public' where lower(n.name) like ${start} order by p.id desc limit 500`, (r) => r.name);

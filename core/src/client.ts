@@ -22,7 +22,7 @@ export class Forum {
   private fps = new Map<number, string>();
   /** A post's fingerprint: its leaf in the log. Signed along with its number. */
   async fp(id: number): Promise<string> { if (!this.fps.has(id)) { const p = await this.get(`/p/${id}`); if (!p.fp) throw new Error(`no post ${id}`); } return this.fps.get(id)!; }
-  /** Whose view lists come through: an adjudicator's name, or "none". The server asks if you don't say. */
+  /** Whose view lists come through: a curator's name, or "none". The server asks if you don't say. */
   view?: string;
   async get(path: string, signed = false): Promise<any> {
     if (this.view && !/[?&]view=/.test(path) && /^\/(i|search|talks(\/\d+)?|c\/\d+|w\/[^?]+|k\/[^?]+|u\/[^?]+|as\/[^?]+|p\/\d+\/(replies|backlinks))(\?|$)/.test(path)) path += `${path.includes("?") ? "&" : "?"}view=${encodeURIComponent(this.view)}`;
@@ -67,28 +67,28 @@ export class Forum {
     const k = await newKey(), nonce = b64u(random(24)), r = await this.post({ ...d, seal: sealFor(this.key!.pub, nonce) }, undefined, k);
     return { ...r, opening: r.ok ? { post: r.ids[0], key: this.key!.pub, nonce } : undefined };
   }
-  /** For adjudicators: publish a preset, change a list, or (founders) add or remove another adjudicator. */
-  async adjudicate(act: { do: "add"; key: string; name: string } | { do: "remove"; key: string } | { do: "release"; key: string; name: string; why: string } | { do: "preset"; rules: Rule[] } | { do: "list"; list: string; add?: number[]; remove?: number[] }) {
+  /** For curators: publish a preset, change a list, or (founders) add or remove another curator. */
+  async curate(act: { do: "add"; key: string; name: string } | { do: "remove"; key: string } | { do: "release"; key: string; name: string; why: string } | { do: "preset"; rules: Rule[] } | { do: "list"; list: string; add?: number[]; remove?: number[] }) {
     // a new address each time, because a cached answer has an old head
     const { head } = await this.get(`/a?now=${Date.now()}`), full: any = { ...act, head };
     if (act.do === "list" && !full.at) full.at = Object.fromEntries(await Promise.all([...(act.add ?? []), ...(act.remove ?? [])].map(async (id) => [id, await this.fp(id)])));
     return this.send("/a", { act: full, key: this.key!.pub, sig: await sign(this.key!, "act", full) });
   }
-  /** For adjudicators: say who you are, on your page. Replaces what you said before, which is deleted. Null takes it down. */
+  /** For curators: say who you are, on your page. Replaces what you said before, which is deleted. Null takes it down. */
   async about(a: About | null) {
     const { head } = await this.get(`/a?now=${Date.now()}`), salt = random(24), act = { do: "about", ...(a && { text: nameHash(salt, canonical(a)) }), head };
     return this.send("/a", { act, key: this.key!.pub, sig: await sign(this.key!, "act", act), ...(a && { about: a, salt: b64u(salt) }) });
   }
-  /** Everything an adjudicator has decided, as a file. */
+  /** Everything a curator has decided, as a file. */
   async policy(name = this.key!.pub): Promise<Policy> { const p = await this.get(`/a/${encodeURIComponent(name)}?now=${Date.now()}`); if (p.policy !== 1) throw new Error(p.why ?? "that forum can't export policies"); return p; }
   /** Load a policy file as your own. Says what it would do, and does it only if told to. */
   async adopt(file: unknown, o: { replace?: boolean; go?: boolean } = {}) {
     const p = plan(file, await this.policy(), o.replace); if (typeof p === "string") return { ok: false, why: p }; if (!o.go) return { ok: true, would: p.says };
-    for (const [i, s] of p.steps.entries()) { const r = await this.adjudicate(s as any); if (!r.ok) return { ok: false, why: r.why, done: i, of: p.steps.length }; } return { ok: true, did: p.says };
+    for (const [i, s] of p.steps.entries()) { const r = await this.curate(s as any); if (!r.ok) return { ok: false, why: r.why, done: i, of: p.steps.length }; } return { ok: true, did: p.says };
   }
   /** Put a list up front for whoever reads through me, or stop. Everything else in my rules stays. */
   async pin(list: string, o: { about?: number; of?: string; off?: boolean } = {}) {
-    const rest = (await this.policy()).rules.filter((r) => !(r.rule === "pin" && r.list === list && r.of === o.of)); return this.adjudicate({ do: "preset", rules: o.off ? rest : [...rest, { rule: "pin", list, ...(o.of && { of: o.of }), ...(o.about && { about: o.about }) }] });
+    const rest = (await this.policy()).rules.filter((r) => !(r.rule === "pin" && r.list === list && r.of === o.of)); return this.curate({ do: "preset", rules: o.off ? rest : [...rest, { rule: "pin", list, ...(o.of && { of: o.of }), ...(o.about && { about: o.about }) }] });
   }
   /** Take a username for this key, or change it. Unique, public and never given to anyone else, even after you change it. */
   async takeName(name: string) {

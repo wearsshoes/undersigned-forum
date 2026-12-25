@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { hex, REACTS, sign, SPLITTER } from "@forum/core";
 import calibration from "../../embed/calibration.json" with { type: "json" };
-import { found } from "./adjudicate";
+import { found } from "./curate";
 import { cfg, logKey, opKey, sql } from "./config";
 import { append } from "./log";
 import { settings } from "./metrics";
@@ -35,7 +35,7 @@ export async function setup(founders: { name: string; key: string }[]) {
     if ((await rules()) !== SPLITTER) await sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(4711)`; if ((await rules(tx)) === SPLITTER) return; const op = { at: new Date().toISOString(), type: "rules", splitter: SPLITTER, markup: "markdown" }; await append(tx, "rules", { op, sig: await sign(opKey, "op", op) }); });
     await sql.begin((tx) => adopt(tx)); await reserve(); await fill(); return false;
   }
-  if (!founders.length) throw new Error("name the founding adjudicators in FOUNDERS before the first run");
+  if (!founders.length) throw new Error("name the founding curators in FOUNDERS before the first run");
   await found(founders, { name: "Undersigned", test: cfg.testing || undefined, splitter: SPLITTER, markup: "markdown", reacts: Object.keys(REACTS), embedding: { model: calibration.model, version: calibration.version, prefix: "task: sentence similarity | query: ", calibration: createHash("sha256").update(JSON.stringify(calibration)).digest("hex"), cutoff: cfg.cutoff }, log_key: logKey.pub, operator_key: opKey.pub }); await reserve();
   return true;
 }

@@ -40,7 +40,7 @@ const stub = Bun.serve({ port: 0, async fetch(r) {
 } });
 export const spamCalls: any[] = [];
 const url = process.env.TEST_DATABASE_URL ?? "postgres://forum:forum@localhost:5432/forum_test";
-Object.assign(process.env, { DATABASE_URL: url, EMBED_URL: `http://127.0.0.1:${stub.port}/embed`, OOPSPAM_URL: `http://127.0.0.1:${stub.port}/spam`, OOPSPAM_KEY: "test", WIKIDATA_URL: `http://127.0.0.1:${stub.port}`, OPENLIBRARY_URL: `http://127.0.0.1:${stub.port}`, WORK_TRIES: "2", MCP_SECRET: "s".repeat(40), ADJUDICATOR_KEY: JSON.stringify(await crypto.subtle.exportKey("jwk", (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]) as CryptoKeyPair).privateKey)), HIT_CUTOFF: "300", KEYS_DIR: (await $`mktemp -d`.text()).trim(), POSTS_PER_HOUR: "12", CRON_SECRET: "cron", GOOGLE_URL: `http://127.0.0.1:${stub.port}` });
+Object.assign(process.env, { DATABASE_URL: url, EMBED_URL: `http://127.0.0.1:${stub.port}/embed`, OOPSPAM_URL: `http://127.0.0.1:${stub.port}/spam`, OOPSPAM_KEY: "test", WIKIDATA_URL: `http://127.0.0.1:${stub.port}`, OPENLIBRARY_URL: `http://127.0.0.1:${stub.port}`, WORK_TRIES: "2", MCP_SECRET: "s".repeat(40), CURATOR_KEY: JSON.stringify(await crypto.subtle.exportKey("jwk", (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]) as CryptoKeyPair).privateKey)), HIT_CUTOFF: "300", KEYS_DIR: (await $`mktemp -d`.text()).trim(), POSTS_PER_HOUR: "12", CRON_SECRET: "cron", GOOGLE_URL: `http://127.0.0.1:${stub.port}` });
 await $`psql ${url} -q -c ${"drop schema public cascade; create schema public"}`.quiet();
 import { schema } from "../api/src/schema";
 await Bun.write("/tmp/forum-schema.sql", schema); await $`psql ${url} -q -f /tmp/forum-schema.sql`.quiet();

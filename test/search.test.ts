@@ -36,7 +36,7 @@ test("names, keys and books are found as well", async () => {
   expect((await find("Ibn Khaldūn")).works).toEqual([{ to: "w:Q1259616", title: "Muqaddimah", author: "Ibn Khaldun", cited_by: 1 }]); expect((await find("%%%%a")).people).toBeUndefined();
 });
 test("a view hides from searches what it hides from lists, names and books too", async () => {
-  await judge.adjudicate({ do: "preset", rules: [{ rule: "not_on_list", list: "banned" }] }); await judge.adjudicate({ do: "list", list: "banned", add: [KINGS, BOOK] }); const v = "&view=wearsshoes";
+  await judge.curate({ do: "preset", rules: [{ rule: "not_on_list", list: "banned" }] }); await judge.curate({ do: "list", list: "banned", add: [KINGS, BOOK] }); const v = "&view=wearsshoes";
   expect(await ids("kings", v)).toEqual([]); expect((await find("kings", v)).everything).toContain("view=none"); expect((await find("Brutus", v)).people).toBeUndefined(); expect((await find("Muqaddimah", v)).works).toBeUndefined(); expect(await ids("gauge", v)).toEqual([GAUGE]); expect(await ids("kings")).toEqual([KINGS]);
 });
 test("of an author's versions the newest shows, and an old one that alone matches says it's been replaced", async () => {
@@ -53,4 +53,4 @@ test("a forum from before the index makes it at the first search", async () => {
 test("checking a draft lists what's close, closest first, and gives no verdict", async () => {
   const r: any = await (await agent()).check("Kings inherit power without inheriting their wisdom. Hereditary monarchy places infants upon thrones. Zebras graze quietly beside volcanoes."); expect(r.near.map((x: any) => [x.yours, x.id, x.s])).toEqual([[2, KINGS, 1], [1, KINGS, 2]]); expect(Object.keys(r).sort()).toEqual(["near", "sentences", "spent"]);
 });
-afterAll(async () => { await sql`delete from adjudicators`; });
+afterAll(async () => { await sql`delete from curators`; });

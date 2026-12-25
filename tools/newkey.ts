@@ -1,4 +1,4 @@
-// Make the founding adjudicators' keys on your own machine:  bun tools/newkey.ts "Name One" "Name Two"
+// Make the founding curators' keys on your own machine:  bun tools/newkey.ts "Name One" "Name Two"
 // Private keys go in keys/ and are never printed or sent. data/founders.json gets the public halves, which tools/seed.ts reads.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"; import { newKey } from "@forum/core";
 const names = process.argv.slice(2); if (!names.length) { console.log('usage: bun tools/newkey.ts "Name One" "Name Two"'); process.exit(1); }

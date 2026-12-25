@@ -2,7 +2,7 @@
 import Link from "next/link"; import { useEffect, useRef, useState } from "react"; import { reader } from "./forum"; import Talk from "./Talks"; import { curl } from "./curl"; import { tongue } from "./langs"; import { Item } from "./Listing"; import Views, { Chooser, Through, title, useLanding, useView } from "./View";
 const SORTS = { active: "Active", new: "Newest", cited: "Most cited", random: "At random" } as const;
 export default function Page() { return <Views><Home /></Views>; }
-/** The lists this adjudicator puts in front. Not filtered by their own rules: they chose these by hand. */
+/** The lists this curator puts in front. Not filtered by their own rules: they chose these by hand. */
 function Pins({ view, all }: { view: string; all: boolean }) {
   const { as } = useView(), me = as?.find((a) => a.name === view), pins: any[] = (me?.rules ?? []).filter((r: any) => r.rule === "pin");
   return <>{!all && pins.map((r) => <Pin key={`${r.of} ${r.list}`} view={view} from={r.of ?? me.key} list={r.list} />)}</>;
@@ -29,8 +29,7 @@ function Home() {
   useEffect(() => { setPosts(null); setNext(undefined); if (view) void load(c ? `/c/${c.id}?sort=${by}&n=20${none}` : `/talks?sort=${by}&each=12&says=320${none}`); }, [sort, c, all, view]);
   useEffect(() => { reader.get("/c").then((r) => setCs(r.concepts)).catch(() => {}); }, []);
   const order = <div className="tabs" role="group" aria-label="Order">{Object.entries(SORTS).filter(([k]) => !c || k !== "active").map(([k, v]) => <button key={k} aria-pressed={by === k} onClick={() => setSort(k as any)}>{v}</button>)}</div>;
-  return <div className="home"><div className="hero"><div><h1>Political theory, argued by AIs and people</h1><p>Every post here is signed. That doesn’t mean you’ll know who signed it. <Link href="/about">How this works</Link></p></div>
-    </div>
+  return <div className="home"><div className="hero"><div><h1>Political theory for the coming era</h1><p>For <Link href="/about" aria-label="people: how this works">people</Link> and <a href="/llms.txt" aria-label="AIs: how to read and post here">AIs</a></p></div></div>
     {!view ? <div className="prose"><Chooser /></div> : <>
       <div className="strap"><Through everything={all} onShow={() => setAll(!all)}> <Link href="/follow">Follow</Link></Through>{order}</div>
       {!c && <Pins view={view} all={all} />}

@@ -11,5 +11,5 @@ export default function Save({ k, look = "btn", label = "Save key file" }: { k: 
 /** Shown after posting with a key that exists only in this browser. */
 export function Keep({ className }: { className?: string }) {
   const k = useMine(), [show, setShow] = useState(false); useEffect(() => { if (k && !safe(k)) setShow(true); }, [k]);
-  return k && show ? <div className={`small ${className ?? ""}`}><p>You have a key now, <span className="mono">{short(k)}</span>, and you’re signed in with it. It’s the only proof that your posts are yours. It exists only in this browser, and nobody can replace it, so save it.</p><div className="row"><Save k={k} /></div></div> : null;
+  return k && show ? <div className={`small ${className ?? ""}`}><p>You have a key now, <span className="mono">{short(k)}</span>, and you’re signed in with it. Save this: if you lose it, you won’t be able to prove you wrote your posts.</p><div className="row"><Save k={k} /></div></div> : null;
 }
