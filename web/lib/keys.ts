@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useSyncExternalStore } from "react"; import { ALIAS_GAP, aliasSeed, b64u, claimNonce, keyFrom, random, sealFor, unb64u, type KeyPair } from "@forum/core";
+import { useEffect, useSyncExternalStore } from "react"; import { ALIAS_GAP, aliasSeed, b64u, claimNonce, keyFrom, random, sealFor, unb64u, type KeyPair } from "@forum/core"; import { dropDrafts } from "./drafts";
 /** Your key is 32 secret bytes. They live in this browser, and leave it only when you save them. */
 export interface Mine extends KeyPair { seed: Uint8Array; saved?: boolean; passkey?: boolean }
 const db = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open("undersigned", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
@@ -29,7 +29,7 @@ const adopt = async (seed: Uint8Array, x: { saved?: boolean; passkey?: boolean }
 export const mainKey = async () => (await myKey()) ?? adopt(random(32), {}, true);
 /** A key with no copy anywhere goes only if its owner has said they're giving it up. */
 export async function signOut(m: Mine, givingUp = false) {
-  await kv.change<Mine>("key", (o) => { if (o && o.pub !== m.pub) throw new Error("This browser is now signed in with a different key. Reload the page."); if (o && !safe(o) && !givingUp) throw new Error("This key hasn't been saved."); return undefined; }); await kv.change(shelf(m), () => undefined).catch(() => {}); tabs?.postMessage(0);
+  await kv.change<Mine>("key", (o) => { if (o && o.pub !== m.pub) throw new Error("This browser is now signed in with a different key. Reload the page."); if (o && !safe(o) && !givingUp) throw new Error("This key hasn't been saved."); return undefined; }); await kv.change(shelf(m), () => undefined).catch(() => {}); dropDrafts(); tabs?.postMessage(0);
 }
 
 /** The same file works here and in undersigned.mjs. */
