@@ -1,8 +1,8 @@
 "use client";
 import { useSyncExternalStore } from "react";
 import { Forum, solve, type Solver } from "@forum/core/client";
-import { newKey, type KeyPair, type Work } from "@forum/core";
-import { mainKey, myKey, sealNew } from "./keys";
+import { newKey, type Author, type KeyPair, type Work } from "@forum/core";
+import { aliasKey, mainKey, myKey, rememberAlias, sealNew } from "./keys";
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 export const reader = new Forum(BASE);
 /** Whose view this browser uses: an adjudicator's name, "none", or undefined until the person picks. */
@@ -25,16 +25,17 @@ const spread: Solver = async (seed, price, have, onPart) => {
   return n;
 };
 const as_ = (key: KeyPair, onPart?: (a: number, b: number) => void) => { const f = new Forum(BASE, key, spread); f.onPart = onPart; return f; };
-export type As = "me" | "claimable" | "nobody";
-const keyFor = async (as: As): Promise<KeyPair> => (as === "me" ? mainKey() : newKey());
+export type As = "me" | "claimable" | "nobody" | `alias:${number}`;
+export const aliasOf = (as: As) => (as.startsWith("alias:") ? Number(as.slice(6)) : 0);
+const keyFor = async (as: As): Promise<KeyPair> => (as === "me" ? mainKey() : aliasOf(as) ? aliasKey(await mainKey(), aliasOf(as)) : newKey());
 /** Checking makes nobody a main key, so signed out it borrows one, and that work is done again to publish. A checked draft otherwise keeps the key it was checked under. Checking under your main key and then posting under a fresh one would tell the server they're both you. */
 export interface Checked { as: As; text: string; key: KeyPair; work: Work }
-export async function check(text: string, as: As, onPart: (a: number, b: number) => void) { const key = as === "me" ? ((await myKey()) ?? (await newKey())) : await newKey(), r = await as_(key, onPart).check(text); return { ...r, checked: r.spent && r.ok !== false ? { as, text, key, work: r.spent } as Checked : undefined }; }
-export interface Draft { text: string[]; parent?: number; ps?: number; cites?: any[]; concedes?: (number | [number, number])[]; point?: string; as: As; checked?: Checked }
+export async function check(text: string, as: As, onPart: (a: number, b: number) => void) { const key = as === "me" ? ((await myKey()) ?? (await newKey())) : await keyFor(as), r = await as_(key, onPart).check(text); return { ...r, checked: r.spent && r.ok !== false ? { as, text, key, work: r.spent } as Checked : undefined }; }
+export interface Draft { text: string[]; parent?: number; ps?: number; cites?: any[]; concedes?: (number | [number, number])[]; point?: string; pen?: string; author?: Author; as: As; checked?: Checked }
 async function publish(d: Draft, onPart: (a: number, b: number) => void) {
   const me = d.as === "nobody" ? undefined : await mainKey(), c = d.checked?.as === d.as && d.text.length === 1 && d.checked.text === d.text[0] && (d.as !== "me" || d.checked.key.pub === me!.pub) ? d.checked : undefined, key = c?.key ?? (await keyFor(d.as)), f = as_(key, onPart);
-  const seal = d.as === "claimable" ? await sealNew(me!, key.pub) : undefined, drafts = d.text.map((text, i) => ({ text, seal, ...(i ? {} : { parent: d.parent, ps: d.ps, cites: d.cites, concedes: d.concedes }), ...(d.text.length === 1 && { point: d.point }) }));
-  return drafts.length > 1 ? f.thread(drafts) : f.post(drafts[0]!, c?.work);
+  const seal = d.as === "claimable" ? await sealNew(me!, key.pub) : undefined, drafts = d.text.map((text, i) => ({ text, seal, pen: d.pen, author: d.author, ...(i ? {} : { parent: d.parent, ps: d.ps, cites: d.cites, concedes: d.concedes }), ...(d.text.length === 1 && { point: d.point }) }));
+  const r = await (drafts.length > 1 ? f.thread(drafts) : f.post(drafts[0]!, c?.work)); if (r.ok && aliasOf(d.as)) await rememberAlias(me!, { n: aliasOf(d.as), pub: key.pub, ...(d.pen && { pen: d.pen }) }).catch(() => {}); return r;
 }
 
 // ---------- posting in the background, so you can read on meanwhile ----------
@@ -51,3 +52,7 @@ export const useJob = () => useSyncExternalStore((f) => (subs.add(f), () => subs
 /** react is "crux" or "crux:3" */
 export async function signedReact(code: string, react: string) { const [r, n] = react.split(":"); return new Forum(BASE, await mainKey()).react(code, r!, n ? Number(n) : undefined); }
 export async function claim(o: { post: number; key: string; nonce: string }) { return new Forum(BASE, await mainKey()).claim(o); }
+
+/** Take or change a username, for the main key or for an alias of it. */
+export async function takeName(name: string, alias?: number) { const m = await mainKey(); return new Forum(BASE, alias ? await aliasKey(m, alias) : m).takeName(name); }
+export async function linkAlias(n: number) { const m = await mainKey(); return new Forum(BASE, m).link(await aliasKey(m, n)); }

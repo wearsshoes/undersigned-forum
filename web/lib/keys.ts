@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useSyncExternalStore } from "react"; import { b64u, claimNonce, keyFrom, random, sealFor, unb64u, type KeyPair } from "@forum/core";
+import { useEffect, useSyncExternalStore } from "react"; import { ALIAS_GAP, aliasSeed, b64u, claimNonce, keyFrom, random, sealFor, unb64u, type KeyPair } from "@forum/core";
 /** Your key is 32 secret bytes. They live in this browser, and leave it only when you save them. */
 export interface Mine extends KeyPair { seed: Uint8Array; saved?: boolean; passkey?: boolean }
 const db = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open("undersigned", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
@@ -29,7 +29,7 @@ const adopt = async (seed: Uint8Array, x: { saved?: boolean; passkey?: boolean }
 export const mainKey = async () => (await myKey()) ?? adopt(random(32), {}, true);
 /** A key with no copy anywhere goes only if its owner has said they're giving it up. */
 export async function signOut(m: Mine, givingUp = false) {
-  await kv.change<Mine>("key", (o) => { if (o && o.pub !== m.pub) throw new Error("This browser is now signed in with a different key. Reload the page."); if (o && !safe(o) && !givingUp) throw new Error("This key hasn't been saved."); return undefined; }); tabs?.postMessage(0);
+  await kv.change<Mine>("key", (o) => { if (o && o.pub !== m.pub) throw new Error("This browser is now signed in with a different key. Reload the page."); if (o && !safe(o) && !givingUp) throw new Error("This key hasn't been saved."); return undefined; }); await kv.change(shelf(m), () => undefined).catch(() => {}); tabs?.postMessage(0);
 }
 
 /** The same file works here and in undersigned.mjs. */
@@ -56,6 +56,25 @@ export async function findMine(m: Mine, get: (p: string) => Promise<any>) {
   for (let u: string | undefined = "/sealed"; u; ) { const r: any = await get(u); for (const p of r.sealed) if (!p.claimed) { const nonce = await claimNonce(m.seed, p.key); if (sealFor(m.pub, nonce) === p.seal) out.push({ post: p.id, key: m.pub, nonce }); } u = r.next; }
   return out;
 }
+
+// ---------- aliases ----------
+/** Other lasting keys, worked out from the main one. What's kept here is only a list of which have been used, and the last pen name of each. */
+export interface Alias { n: number; pub: string; pen?: string; username?: string }
+export const called = (a: Alias) => `${a.username ? `@${a.username} · ` : a.pen ? `${a.pen} · ` : ""}${a.pub.slice(0, 8)}`;
+export const aliasKey = async (m: Mine, n: number) => keyFrom(await aliasSeed(m.seed, n));
+const shelf = (m: Mine) => `aliases ${m.pub}`; let known: { pub: string; list: Alias[] } | undefined; const heard = new Set<() => void>(), tell = (m: Mine, list: Alias[]) => { known = { pub: m.pub, list }; heard.forEach((f) => f()); };
+/** Which aliases have I used, here or on another device? Fetches the list of every key that has posted, so the server doesn't learn which are mine. */
+export async function findAliases(m: Mine, get: (p: string) => Promise<any>): Promise<Alias[]> {
+  const all = new Map<string, { pen?: string; username?: string }>(); for (let u: string | undefined = "/keys?n=5000"; u; ) { const r: any = await get(u); if (!r.keys) throw new Error(r.why ?? "That didn't work."); for (const x of r.keys) all.set(x.key, x); u = r.next; }
+  const here = (await kv.get<Alias[]>(shelf(m))) ?? [], out: Alias[] = []; for (let n = 1, gap = 0; gap < ALIAS_GAP; n++) { const { pub } = await aliasKey(m, n), old = here.find((x) => x.n === n); if (all.has(pub) || old) { out.push({ n, pub, pen: all.get(pub)?.pen ?? old?.pen, username: all.get(pub)?.username ?? old?.username }); gap = 0; } else gap++; }
+  await kv.change<Alias[]>(shelf(m), () => out); tell(m, out); return out;
+}
+export async function rememberAlias(m: Mine, a: Alias) { const l = await kv.change<Alias[]>(shelf(m), (o) => [...(o ?? []).filter((x) => x.n !== a.n), { ...o?.find((x) => x.n === a.n), ...a }].sort((x, y) => x.n - y.n)); tell(m, l!); }
+/** The aliases this browser knows of. It may not have looked for the others yet. */
+export const useAliases = (m: Mine | null | undefined): Alias[] => {
+  useEffect(() => { if (m && known?.pub !== m.pub) void kv.get<Alias[]>(shelf(m)).then((l) => tell(m, l ?? [])).catch(() => {}); }, [m?.pub]);
+  const l = useSyncExternalStore((f) => (heard.add(f), () => heard.delete(f)), () => known, () => undefined); return m && l?.pub === m.pub ? l.list : NONE;
+}; const NONE: Alias[] = [];
 
 // ---------- passkeys ----------
 /**

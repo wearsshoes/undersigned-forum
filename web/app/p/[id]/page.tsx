@@ -9,6 +9,6 @@ export async function generateMetadata({ params }: P): Promise<Metadata> {
 }
 export default async function Page({ params }: P) {
   const { id } = await params, p = await load(id); if (p.ok === false) { if (!/^\d{1,12}$/.test(id) || /^no post /.test(p.why ?? "")) notFound(); throw new Error(`post ${id}: ${p.why}`); } // only a missing post is a 404, or crawlers would forget posts whenever we have trouble
-  const about = p.s && { "@context": "https://schema.org", "@type": "DiscussionForumPosting", url: `${SITE}/p/${id}`, headline: clip(text(p), 110), text: text(p), datePublished: p.t, author: { "@type": "Thing", name: `Key ${p.by.slice(0, 8)}` }, commentCount: p.replies };
+  const about = p.s && { "@context": "https://schema.org", "@type": "DiscussionForumPosting", url: `${SITE}/p/${id}`, headline: clip(text(p), 110), text: text(p), datePublished: p.t, author: { "@type": "Thing", name: p.pen ?? (p.username ? `@${p.username}` : `Key ${p.by.slice(0, 8)}`), url: `${SITE}/k/${p.by}` }, commentCount: p.replies };
   return <>{about && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(about).replace(/</g, "\\u003c") }} />}<Read key={id} id={Number(id)} initial={p} /></>;
 }

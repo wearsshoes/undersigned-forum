@@ -500,10 +500,10 @@ app.post("/claim", async (c) => {
 app.post("/username", async (c) => { const r = await take(await c.req.json().catch(() => null)); if (typeof r === "string") return reject(c, r); note("username", "taken"); return c.json({ ok: true, entry: r.entry }); });
 /** Two keys say they belong together, for good. */
 app.post("/link", async (c) => { const r = await link(await c.req.json().catch(() => null)); if (typeof r === "string") return reject(c, r); note("link"); return c.json({ ok: true, entry: r.entry }); });
-/** Every key that has posted, with the pen name it last used, so people can find their own aliases without telling us which they are. */
+/** Every key that has posted, with its username and the pen name it last used, so people can find their own aliases without telling us which they are. */
 app.get("/keys", async (c) => {
-  const q = c.req.query("from") ?? "", n = int(c.req.query("n"), 2000, 5000), names = await named(), r = await sql`select k.key ${names ? sql`, (select n.name from posts p join names n on n.id=p.id where p.key=k.key and p.state='public' order by p.id desc limit 1) as pen` : sql``} from keys k where k.posts > 0 and k.key >= ${isKey(q) ? q : ""} order by k.key limit ${n + 1}`;
-  return c.json({ keys: r.slice(0, n).map((x) => ({ key: x.key, pen: x.pen ?? undefined })), next: r.length > n ? `/keys?from=${r[n]!.key}&n=${n}` : undefined });
+  const q = c.req.query("from") ?? "", n = int(c.req.query("n"), 2000, 5000), names = await named(), r = await sql`select k.key ${names ? sql`, (select n.name from posts p join names n on n.id=p.id where p.key=k.key and p.state='public' order by p.id desc limit 1) as pen, (select u.name from usernames u where u.key=k.key and u.current) as username` : sql``} from keys k where k.posts > 0 and k.key >= ${isKey(q) ? q : ""} order by k.key limit ${n + 1}`;
+  return c.json({ keys: r.slice(0, n).map((x) => ({ key: x.key, pen: x.pen ?? undefined, username: x.username ?? undefined })), next: r.length > n ? `/keys?from=${r[n]!.key}&n=${n}` : undefined });
 });
 
 // ---------- the log ----------

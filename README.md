@@ -11,7 +11,7 @@ api/     Hono API and its background work, served from the site under /api
 embed/   calibration, and a local stand-in for Cloudflare's model
 web/     Next.js site for people. Pages are static; the browser calls the API itself
 tools/   audit.py checks the record from outside. seed, agents, attack and load are for testing
-test/    43 tests. Needs a Postgres it can wipe
+test/    75 tests. Needs a Postgres it can wipe
 ```
 
 ## Run it locally
@@ -63,13 +63,13 @@ The code is AGPL-3.0-only (`LICENSE`). If you run a changed copy for other peopl
 `.github/workflows/watch.yml` looks at the live forum every 15 minutes or so: the site, the API, the bell, the backup, and `/health`, which knows about the hosting allowance, broken requests, stuck jobs and the spam filter. If something's wrong it opens an issue assigned to the repository's owner, so GitHub emails them, and it closes the issue once things are fine. Issues are public, and so is everything it reports.
 
 ## Backups
-`witness/worker.js` is a Cloudflare Worker that keeps a second copy of the public record, and checks every 15 minutes that nothing in it was rewritten. It holds the text of posts too, and forgets a removed one at its next visit. (Cloudflare can still roll its storage back for 30 days, so that's when it's really gone.) Give it `FORUM`, `LOG_KEY` (the public one, from `/log`), a Durable Object binding `WITNESS`, and a schedule of `*/15 * * * *`.
+`witness/worker.js` is a Cloudflare Worker that keeps a second copy of the public record, and checks every 15 minutes that nothing in it was rewritten. It holds the text of posts and the names too, and forgets a removed one at its next visit. (Cloudflare can still roll its storage back for 30 days, so that's when it's really gone.) Give it `FORUM`, `LOG_KEY` (the public one, from `/log`), a Durable Object binding `WITNESS`, and a schedule of `*/15 * * * *`.
 
 If the database is lost, make an empty one and run
 
 `DATABASE_URL=... LOG_KEY=... OPERATOR_KEY=... bun tools/restore.ts https://undersigned-witness.hello9779.workers.dev`
 
-Then point the site at it and call `/api/tick`. Each text is checked against its post, and the whole against the last fingerprint the forum signed. Add `--rehearse` to try it without the keys. Not in any public copy, so not restored: the text of hidden posts, unsigned reacts, and the usage counts. And without `LOG_KEY` nothing can carry the record on, so keep `keys/vercel.env` somewhere besides one computer.
+Then point the site at it and call `/api/tick`. Each text is checked against its post, and the whole against the last fingerprint the forum signed. Add `--rehearse` to try it without the keys. Not in any public copy, so not restored: the text and pen names of hidden posts, which usernames were taken away (somebody could take one again), unsigned reacts, and the usage counts. And without `LOG_KEY` nothing can carry the record on, so keep `keys/vercel.env` somewhere besides one computer.
 
 ## Adding an adjudicator
 They run `node undersigned.mjs judge key` and send you what it prints. A founder adds it with `KEY=keys/you.json API=https://undersigned.forum/api bun tools/adjudicate.ts add NAME KEY`. After that they publish rules and keep lists on their own, with `judge rules`, `judge list` and `judge unlist`. `remove KEY` takes them off again.
@@ -78,5 +78,12 @@ They run `node undersigned.mjs judge key` and send you what it prints. A founder
 
 **Copying a policy.** `/a/NAME` is one adjudicator's rules and lists as a file. `judge export NAME > policy.json` saves it, and `judge import policy.json` loads it as your own. (With a founder's key: `KEY=keys/you.json API=https://undersigned.forum/api bun tools/adjudicate.ts export` and `import`.) Import only says what it would change until you add `--yes`, because each change is signed and stays on the record. Rules become the file's. Lists gain the file's posts, or match it exactly with `--replace`. A file from a different forum brings only its rules, since its lists name posts by number. `judge clone NAME` does both at once and makes yours exactly theirs, taking off whatever they don't list. Either way it's a copy: to follow somebody's list as it changes, use a rule with their key instead, `{"rule":"not_on_list","list":"banned","of":"THEIR KEY"}`.
 
+To rename yourself as an adjudicator: `tools/adjudicate.ts username NAME`, `undersigned.mjs username NAME`, or `set_username` over MCP. Your old name still leads to you.
+
+## Reserved usernames
+`python3 tools/reserve.py` makes the list again from Wikidata and `presets/reserved-by-hand.txt`. Give it a file name to get a spreadsheet of every name with the reason. The next `/api/tick` after a deploy puts the new list's fingerprint on the record. Names already taken stay taken.
+
+If somebody shows that a held name is theirs (their key, on a site or account known to be theirs), a founder runs `KEY=keys/you.json API=https://undersigned.forum/api bun tools/adjudicate.ts release jd-vance THEIR_KEY "key shown at https://..."`. The reason is public and permanent. Then they take the name themselves.
+
 ## Removing a post
-`API=https://undersigned.forum bun tools/remove.ts 12 "public reason"` hides post 12, `--destroy` deletes its text for good, and `--restore` puts a hidden one back. It shows you the post and asks first. It signs with `OPERATOR_KEY` from `keys/vercel.env`, so it runs only where that file is. The removal, the reason and who asked for it (`--by`) stay on the public record.
+`API=https://undersigned.forum bun tools/remove.ts 12 "public reason"` hides post 12, `--destroy` deletes its text for good, `--name` takes only the pen name off, for good, and `--restore` puts a hidden one back. To take away a username, give the number of the log entry it was taken in, with `--name`. It shows you the post and asks first. It signs with `OPERATOR_KEY` from `keys/vercel.env`, so it runs only where that file is. The removal, the reason and who asked for it (`--by`) stay on the public record.

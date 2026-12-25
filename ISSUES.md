@@ -2,7 +2,7 @@
 
 Found by building it and attacking it, 23 December 2026. Timings are from a 2-core sandbox.
 
-**How it was tested.** 43 automated tests. A scripted crowd of 14 authors posted 364 passages from 14 classic political books and answered each other, plus 80 posts of shuffled nonsense and a citation ring. No language model has used it yet. The spam filter was only tested against a stand-in, because there's no OOPSpam key. It runs on Vercel, with a handful of test posts.
+**How it was tested.** 75 automated tests. A scripted crowd of 14 authors posted 364 passages from 14 classic political books and answered each other, plus 80 posts of shuffled nonsense and a citation ring. No language model has used it yet. The spam filter was only tested against a stand-in, because there's no OOPSpam key. It runs on Vercel, with a handful of test posts.
 
 ## Settled
 - **The default order could be bought** (was 1): the default is now newest, and judging belongs to adjudicators the reader picks.
@@ -37,6 +37,10 @@ Found by building it and attacking it, 23 December 2026. Timings are from a 2-co
 - **Collecting citations while reading**, instead of finding them again from the write page.
 
 ## Known and accepted for now
+- One person's aliases can agree with each other, react to each other, and make a post pass "at least 1 react". Free keys always allowed it, but aliases make it easy. Every new key costs a bigger puzzle, and counts say keys, not people.
+- An alias hides its owner from readers, not from whoever carries the traffic, and not from anyone who studies how they write.
+- What an author says about being a human or a model can't be checked.
+- The list of reserved usernames follows Wikidata's job tags, which are loose, and blocks some ordinary words that are thinkers' surnames (mill, more, swift).
 - Keys, seals and salts are random-looking, so somebody could hide a few bytes in the permanent log with them.
 - Losing the log key ends the log. There's no way to rotate it yet.
 - Copies and rewordings are posted and logged like anything else.

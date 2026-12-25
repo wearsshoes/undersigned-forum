@@ -6,6 +6,6 @@ export default {
   transpilePackages: ["@forum/core"], outputFileTracingRoot: new URL("..", import.meta.url).pathname, turbopack: { root: new URL("..", import.meta.url).pathname },
   rewrites: async () => ({ beforeFiles: [
     { source: "/", missing: program, destination: "/api" },
-    { source: "/:head(p|t|i|c|a|w|find|check|claim|sealed|mcp|log|download|text|removals|new|stats|health|talks)/:rest*", missing: program, destination: "/api/:head/:rest*" },
+    { source: "/:head(p|t|i|c|a|w|k|u|as|keys|names|username|link|find|check|claim|sealed|mcp|log|download|text|removals|new|stats|health|talks)/:rest*", missing: program, destination: "/api/:head/:rest*" },
   ], afterFiles: [], fallback: [] }),
 } satisfies NextConfig;
