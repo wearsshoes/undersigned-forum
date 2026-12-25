@@ -3,6 +3,13 @@
  "framework": "nextjs",
  "installCommand": "cd .. && bun install",
  "buildCommand": "next build",
+ "git": {
+  "deploymentEnabled": {
+   "*": false,
+   "main": true,
+   "preview-*": true
+  }
+ },
  "schedules": {
   "daily": {
    "schedule": "17 9 * * *",
