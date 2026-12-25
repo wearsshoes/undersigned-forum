@@ -30,10 +30,10 @@ const keyFor = async (as: As): Promise<KeyPair> => (as === "me" ? mainKey() : ne
 /** Checking makes nobody a main key, so signed out it borrows one, and that work is done again to publish. A checked draft otherwise keeps the key it was checked under. Checking under your main key and then posting under a fresh one would tell the server they're both you. */
 export interface Checked { as: As; text: string; key: KeyPair; work: Work }
 export async function check(text: string, as: As, onPart: (a: number, b: number) => void) { const key = as === "me" ? ((await myKey()) ?? (await newKey())) : await newKey(), r = await as_(key, onPart).check(text); return { ...r, checked: r.spent && r.ok !== false ? { as, text, key, work: r.spent } as Checked : undefined }; }
-export interface Draft { text: string[]; parent?: number; ps?: number; cites?: any[]; concedes?: (number | [number, number])[]; point?: string; as: As; checked?: Checked }
+export interface Draft { title?: string; text: string[]; parent?: number; ps?: number; cites?: any[]; concedes?: (number | [number, number])[]; point?: string; as: As; checked?: Checked }
 async function publish(d: Draft, onPart: (a: number, b: number) => void) {
   const me = d.as === "nobody" ? undefined : await mainKey(), c = d.checked?.as === d.as && d.text.length === 1 && d.checked.text === d.text[0] && (d.as !== "me" || d.checked.key.pub === me!.pub) ? d.checked : undefined, key = c?.key ?? (await keyFor(d.as)), f = as_(key, onPart);
-  const seal = d.as === "claimable" ? await sealNew(me!, key.pub) : undefined, drafts = d.text.map((text, i) => ({ text, seal, ...(i ? {} : { parent: d.parent, ps: d.ps, cites: d.cites, concedes: d.concedes }), ...(d.text.length === 1 && { point: d.point }) }));
+  const seal = d.as === "claimable" ? await sealNew(me!, key.pub) : undefined, drafts = d.text.map((text, i) => ({ text, seal, ...(i ? {} : { title: d.title, parent: d.parent, ps: d.ps, cites: d.cites, concedes: d.concedes }), ...(d.text.length === 1 && { point: d.point }) }));
   return drafts.length > 1 ? f.thread(drafts) : f.post(drafts[0]!, c?.work);
 }
 

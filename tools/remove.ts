@@ -11,7 +11,7 @@ if (!api || !Number.isSafeInteger(target) || (!restore && !grounds)) { console.l
 const line = /^OPERATOR_KEY=(.*)$/m.exec(readFileSync(process.env.KEYS ?? "keys/vercel.env", "utf8")); if (!line) { console.log("no OPERATOR_KEY in keys/vercel.env"); process.exit(1); }
 const jwk = JSON.parse(line[1]!.trim().replace(/^(['"])(.*)\1$/, "$2").replace(/\\"/g, '"')), key = { pub: b64u(unb64u(jwk.x)), priv: await crypto.subtle.importKey("jwk", jwk, { name: "Ed25519" }, false, ["sign"]) };
 const p = (await (await fetch(`${api}/api/p/${target}?now=${Date.now()}`)).json()) as any; if (p.ok === false) { console.log(p.why); process.exit(1); }
-console.log(p.redacted ? `Post ${target} has been removed (${p.redacted.action}: ${p.redacted.grounds}).` : `Post ${target}, by ${p.by.slice(0, 8)}:\n\n${Object.values(p.s).join("").slice(0, 600)}\n`);
+console.log(p.redacted ? `Post ${target} has been removed (${p.redacted.action}: ${p.redacted.grounds}).` : `Post ${target}, by ${p.by.slice(0, 8)}:\n\n${p.title ? `${p.title}\n\n` : ""}${Object.values(p.s).join("").slice(0, 600)}\n`);
 if (restore ? !p.redacted : p.redacted) { console.log(restore ? "It hasn't been removed." : "Nothing to do."); process.exit(1); }
 if (!yes) { const say = restore ? "Put it back?" : destroy ? `DELETE this text for good? It can't be undone. The public record will say: "${grounds}"` : `Hide this post? The public record will say: "${grounds}"`; if (prompt(`${say} Type yes:`)?.trim() !== "yes") { console.log("Left alone."); process.exit(1); } }
 const op = restore ? { at: new Date().toISOString(), type: "restore", target } : { at: new Date().toISOString(), type: "redact", target, action: destroy ? "destroy" : "hide", grounds, by };

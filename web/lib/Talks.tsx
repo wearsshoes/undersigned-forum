@@ -17,8 +17,8 @@ function Line({ x, depth, view, above, total }: { x: Node; depth: number; view: 
   const p = x.p, to = <Link prefetch={false} href={`/p/${p.id}`}>post {p.id}</Link>;
   if (p.left_out) return <p className="small soft gone">{view} leaves out {to}</p>; if (p.removed) return <p className="small soft gone">Removed: {to}</p>;
   const facts = [depth ? answers(p, depth, above) : p.about?.join(", "), p.versions && "revised", p.more_parts && `${p.more_parts + 1} parts`, !depth && (total > 1 ? plural(total - 1, "reply", "replies") : "no replies yet"), p.cited_by > 0 && `cited by ${p.cited_by}`].filter(Boolean);
-  const words = <Link prefetch={false} href={`/p/${p.id}`}>{p.start || `Post ${p.id}`}</Link>;
-  return <>{depth ? <p className="says">{words}</p> : <h2 className="says">{words}</h2>}<p className="small soft"><span className="who">{p.by.slice(0, 8)}</span>{facts.map((f, i) => <span key={i}>, {f}</span>)}</p></>;
+  const words = <Link prefetch={false} href={`/p/${p.id}`}>{p.title && depth ? <strong>{p.title}</strong> : p.title || p.start || `Post ${p.id}`}</Link>, rest = p.title && p.start;
+  return <>{depth ? <p className="says">{words}{rest && <> {rest}</>}</p> : <><h2 className="says">{words}</h2>{rest && <p>{rest}</p>}</>}<p className="small soft"><span className="who">{p.by.slice(0, 8)}</span>{facts.map((f, i) => <span key={i}>, {f}</span>)}</p></>;
 }
 export default function Talk({ talk, view }: { talk: any; view: string }) {
   const [root, setRoot] = useState(() => nest(talk.posts)), [busy, setBusy] = useState(0), [err, setErr] = useState(0), go = useRef(0), box = useRef<HTMLElement>(null);
