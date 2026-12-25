@@ -9,7 +9,7 @@ export default {
   // The API is for programs, so search results should lead to the page and not to its JSON. Opened in a browser, it may run nothing
   headers: async () => [
     { source: "/api/:path*", headers: [{ key: "x-robots-tag", value: "noindex" }, { key: "content-security-policy", value: "default-src 'none'; frame-ancestors 'none'" }] },
-    // For everything. What a page may run is in lib/csp.ts.
+    // For everything. What a page may run is in lib/csp.mjs.
     { source: "/:path*", headers: [
       { key: "x-content-type-options", value: "nosniff" }, // the words of a post are never mistaken for a script
       { key: "x-frame-options", value: "DENY" }, // nobody can put us in a frame and trick a reader into pressing Publish
@@ -19,6 +19,7 @@ export default {
     ] },
   ],
   poweredByHeader: false,
+  adapterPath: new URL("./lock-pages.mjs", import.meta.url).pathname, // on Vercel this takes the place of theirs, and then calls it
   // The address from before the forum had its own. Only pages move: the adjudicator's connector still uses the API there.
   redirects: async () => [{ source: "/:path((?!api/|api$|_next/).*)", has: [{ type: "host" as const, value: "integration-forum.vercel.app" }, { type: "header" as const, key: "accept", value: "(.*)text/html(.*)" }], destination: "https://undersigned.forum/:path", permanent: true }],
   rewrites: async () => ({ beforeFiles: [
