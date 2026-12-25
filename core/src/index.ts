@@ -39,7 +39,7 @@ export function canonical(x: unknown): string {
 export type CiteTo = number | string; // post id, or "w:leviathan:13"
 export interface Cite { to: CiteTo; s?: number; quote: string }
 /** The deletable part. Everything a redaction must remove lives here, quotes included. */
-export interface Body { title?: string; text: string; cites?: Cite[]; seen?: string[]; point?: string; author?: Author } // title: needed when a post starts a conversation. point: words from the one sentence of the text the author most wants answered. author: who the author says wrote it
+export interface Body { title?: string; text: string; cites?: Cite[]; seen?: string[]; point?: string; author?: Author; lang?: string } // title: needed when a post starts a conversation. point: words from the one sentence of the text the author most wants answered. author: who the author says wrote it. lang: the language it's in, so a screen reader can pronounce it
 
 /** The permanent part, signed by the author. Holds no text. */
 export interface Envelope {

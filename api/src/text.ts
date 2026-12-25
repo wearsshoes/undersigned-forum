@@ -15,6 +15,8 @@ export const read = (text: string, splitter: string): Unit[] => (splitter === "s
 export const heard = (body: string, p: { ends: number[]; splitter: string }): Unit[] => { const t = JSON.parse(body).text; return p.splitter === "s2" ? units(t) : plain(cut(t, p.ends)); };
 /** The author's title, if there is one. It goes when the text goes. */
 export const titled = (body?: string | null): string | undefined => (body ? JSON.parse(body).title : undefined);
+/** The language the author says it's in, if they said. */
+export const spoken = (body?: string | null): string | undefined => (body ? JSON.parse(body).lang : undefined);
 /** How it begins, without parsing all of it. */
 export const first = (body: string, p: { ends: number[]; splitter: string }) => { const t: string = JSON.parse(body).text, e = p.ends.find((x) => x >= 300) ?? t.length; return (p.splitter === "s2" ? units(t.slice(0, e)) : plain([t.slice(0, e)])).map((u) => u.text).join(" "); };
 /** The opening sentences, whole ones, up to about n characters. */

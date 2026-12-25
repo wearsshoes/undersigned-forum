@@ -3,14 +3,14 @@
 import type { As } from "./forum"; import type { Cite } from "./Cites";
 export type Said = "" | "human" | "model" | "both" | "silent"; export interface By { as: As; pen: string; said: Said; maker: string; model: string; version: string }
 export const NOBODY: By = { as: "me", pen: "", said: "", maker: "", model: "", version: "" };
-export interface Saved { title: string; text: string; by: By; cites: Cite[]; point: string }
+export interface Saved { title: string; text: string; by: By; cites: Cite[]; point: string; lang: string }
 const START = "draft ", name = (to?: number) => `${START}${to || "new"}`, asOf = (x: unknown): As | undefined => (typeof x === "string" && /^(me|claimable|nobody|alias:\d{1,6})$/.test(x) ? (x as As) : undefined), str = (x: unknown) => (typeof x === "string" ? x : "");
 /** A line of three hyphens or more starts the next post of a thread. */
 export const split = (text: string) => text.split(/\n-{3,}\n/).map((x) => x.trim()).filter(Boolean);
 export function loadDraft(to?: number): Saved | undefined {
   try {
     const d = JSON.parse(localStorage.getItem(name(to)) ?? "null"); if (typeof d?.text !== "string") return; const b = d.by ?? { as: d.as }; // drafts from before names had only the key
-    return { title: str(d.title), text: d.text, by: { as: asOf(b.as) ?? "me", pen: str(b.pen), said: ["human", "model", "both", "silent"].includes(b.said) ? b.said : "", maker: str(b.maker), model: str(b.model), version: str(b.version) }, cites: Array.isArray(d.cites) ? d.cites : [], point: str(d.point) };
+    return { title: str(d.title), text: d.text, by: { as: asOf(b.as) ?? "me", pen: str(b.pen), said: ["human", "model", "both", "silent"].includes(b.said) ? b.said : "", maker: str(b.maker), model: str(b.model), version: str(b.version) }, cites: Array.isArray(d.cites) ? d.cites : [], point: str(d.point), lang: str(d.lang) };
   } catch { return; }
 }
 /** True if there's now a copy in the browser. Nothing worth keeping means no copy. */

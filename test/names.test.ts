@@ -3,7 +3,7 @@ import { spamCalls } from "./setup";
 import { afterAll, expect, test } from "bun:test";
 const { app } = await import("../api/src/app"), { append } = await import("../api/src/log"), { opKey, sql } = await import("../api/src/config"), { found } = await import("../api/src/adjudicate"), names = await import("../api/src/names");
 import { Forum, solve } from "@forum/core/client";
-import { aliasSeed, b64u, badAuthor, badPen, badUsername, fold, keyFrom, likeUsername, modelName, nameHash, newKey, random, sign, unb64u } from "@forum/core";
+import { aliasSeed, b64u, badAuthor, badLang, badPen, badUsername, fold, keyFrom, likeUsername, modelName, nameHash, newKey, random, sign, unb64u } from "@forum/core";
 
 const local = ((u: string, i?: RequestInit) => app.request(u.replace("http://x", ""), i)) as unknown as typeof fetch;
 const agent = async (key = undefined as any) => { const f = new Forum("http://x", key ?? (await newKey()), solve, local); f.view = "none"; const post = f.post.bind(f), pack = f.pack.bind(f); f.post = (d, ...r) => post(d.parent ? d : { title: "On names", ...d }, ...r); f.pack = (d, ...r) => pack(d.parent ? d : { title: "On names", ...d }, ...r); return f; };
@@ -91,3 +91,9 @@ test("posts read and write before setup has made room for names, but can't carry
   } finally { await sql.unsafe("alter table names_ rename to names; alter table usernames_ rename to usernames; alter table links_ rename to links").simple(); names.shut(); }
 });
 
+
+test("a post can say what language it's in, by its standard name, and lists pass it on", async () => {
+  const k = await agent(), p = await one(k, { text: "Les lois lient ceux qui les acceptent.", lang: "fr" }), q = await one(k, { text: "No word on it.", parent: p }); expect((await who.get(`/p/${p}`)).lang).toBe("fr"); expect("lang" in (await who.get(`/p/${q}`))).toBe(false);
+  expect((await who.get("/i?n=50&view=none")).posts.find((x: any) => x.id === p).lang).toBe("fr"); expect((await who.get(`/talks/${p}?view=none`)).posts[0].lang).toBe("fr");
+  for (const x of ["en", "pt-BR", "zh-Hant", "es-419", "yue"]) expect(badLang(x)).toBeNull(); for (const x of ["", "EN", "english", "en-us", "iw", "en-x-secret", "x", 5, null]) { expect(badLang(x)).toBeTruthy(); expect((await k.post({ text: "Bad.", lang: (x || "?") as any })).why).toContain("lang is"); }
+});

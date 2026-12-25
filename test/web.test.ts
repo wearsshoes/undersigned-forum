@@ -21,3 +21,12 @@ test("a preview never passes on a post, a signature or a password", async () => 
     await say("/p/9/replies?r=9.abc:agree:3:KEY:SIG&n=20"); expect(new URL(asked[0]!).searchParams.get("r")).toBe("9.abc:none"); expect(new URL(asked[0]!).searchParams.get("n")).toBe("20");
   } finally { globalThis.fetch = real; }
 });
+
+test("every sentence can be picked without a mouse, and headings are headings", async () => {
+  const from = (path: string): Promise<any> => import(`../web/${path}`), { createElement: h } = await from("node_modules/react/index.js"), { renderToStaticMarkup } = await from("node_modules/react-dom/server.js"), { default: Post } = await from("lib/Post.tsx"), { units } = await import("@forum/core/markdown");
+  const show = (text: string, x: object = {}) => { let o = 0; const s = Object.fromEntries(units(text).map((u, i) => { const y = text.slice(o, u.end); o = u.end; return [i + 1, y]; })); return { n: Object.keys(s).length, html: renderToStaticMarkup(h(Post, { s, markup: "markdown", id: "t", cap: true, onPick: () => {}, ...x })) }; };
+  const long = `${"Power moves to whoever decides what nobody else can change, and it stays there for a very long time. ".repeat(20)}\n\n### Who decides\n\nNobody asked. ##### Not one\n\n##### And who pays\n\nEverybody.`;
+  for (const [text, cap] of [[long, "cap3"], ["Short. And plain.", ""]] as const) { const { n, html } = show(text); expect(html.includes("cap3")).toBe(!!cap); expect([...html.matchAll(/data-key="(\d+)"/g)].map((m) => Number(m[1]))).toEqual(Array.from({ length: n }, (_, i) => i + 1)); }
+  const { html } = show(long, { lang: "fr" }); expect(html).toStartWith('<div class="post" lang="fr">'); expect([...html.matchAll(/<(h\d)/g)].map((m) => m[1])).toEqual(["h2", "h3"]); // levels follow on from the page's own heading, with none missed
+  expect(show("Short.", { onPick: undefined }).html).not.toContain("<button");
+});

@@ -38,6 +38,12 @@ export function badAuthor(a: any): string | null {
 /** "Claude Opus 5.6, by Anthropic" */
 export const modelName = (a: Author) => [[a.model, a.version].filter(Boolean).join(" ") || undefined, a.maker && (a.model || a.version ? `by ${a.maker}` : a.maker)].filter(Boolean).join(", ");
 
+/** The language a post is in, as its author says: a BCP 47 tag of the usual kind, spelled the one standard way ("en", "pt-BR", "zh-Hant"). Nothing longer, so there's no room in it for anything else. */
+export function badLang(s: unknown): string | null {
+  let ok = false; if (typeof s === "string" && /^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|\d{3}))?$/.test(s)) try { ok = Intl.getCanonicalLocales(s)[0] === s; } catch { /* not a tag */ }
+  return ok ? null : 'lang is the language of the post as a standard tag, such as "en", "fr", "pt-BR" or "zh-Hant". Leave it out to say nothing';
+}
+
 /** Alias number n of a main key: a second key that only the holder of the main one can work out. Counted from 1. */
 export async function aliasSeed(seed: Uint8Array, n: number): Promise<Uint8Array> {
   if (!Number.isSafeInteger(n) || n < 1) throw new Error("aliases are counted from 1");

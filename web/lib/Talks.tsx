@@ -16,14 +16,14 @@ const clip = (t: string, n = 88) => (t.length > n ? `${t.slice(0, n).replace(/[\
 /** What a reply is about, by number: "On 9.2, conceding 9.4, “the words it answers”". */
 function Answers({ p, above }: { p: any; above: any }) {
   const gave: [number, number | null][] = p.concedes ?? []; if (!p.reply_to) return null;
-  return <p className="on">{!p.under ? "On " : above?.versions?.includes(p.reply_to) ? "On another version, " : "On a later part, "}<Ref id={p.reply_to} s={p.reply_to_s} />{gave.length > 0 && <>, conceding {gave.map(([id, s], i) => <span key={i}>{i > 0 && ", "}{s ? <Ref id={id} s={s} /> : <>all of <Ref id={id} /></>}</span>)}</>}{p.on && <>, “{clip(curl(p.on)).replace(/^[“"]|[”"]$/g, "")}”</>}</p>;
+  return <p className="on">{!p.under ? "On " : above?.versions?.includes(p.reply_to) ? "On another version, " : "On a later part, "}<Ref id={p.reply_to} s={p.reply_to_s} />{gave.length > 0 && <>, conceding {gave.map(([id, s], i) => <span key={i}>{i > 0 && ", "}{s ? <Ref id={id} s={s} /> : <>all of <Ref id={id} /></>}</span>)}</>}{p.on && <>, <span lang={above?.lang}>“{clip(curl(p.on)).replace(/^[“"]|[”"]$/g, "")}”</span></>}</p>;
 }
 function Line({ x, depth, view, above, total }: { x: Node; depth: number; view: string; above?: any; total: number }) {
   const p = x.p, to = <Link prefetch={false} href={`/p/${p.id}`}>post {p.id}</Link>, no = depth ? <Link prefetch={false} className="n" href={`/p/${p.id}`} aria-label={`Post ${p.id}`}>{p.id.toLocaleString("en")}</Link> : <Num id={p.id} />;
   if (p.left_out || p.removed) return <div className={depth ? "line" : "line first"}>{no}<div><p className="small soft gone">{p.removed ? <>Removed: {to}</> : <>{view} leaves out {to}</>}</p></div></div>;
   const says: string[] = p.says ?? [p.start || `Post ${p.id}`], head = p.title ?? says[0]!, rest = p.title ? says : says.slice(1), facts = [p.versions && "revised", p.more_parts && `${p.more_parts + 1} parts`].filter(Boolean).join(", ");
   return <div className={depth ? "line" : "line first"}>{no}
-    <div>{depth ? <><Answers p={p} above={above} /><p className="says"><Link prefetch={false} href={`/p/${p.id}`}><Run t={p.title} />{curl(fit(says, p.title ? 130 : 175))}</Link></p></> : <><h2 className="says"><Link prefetch={false} href={`/p/${p.id}`}>{curl(head)}</Link></h2>{rest.length > 0 && <p className="excerpt">{curl(fit(rest, 230))}</p>}{p.about?.length > 0 && <p className="on">On {p.about.join(", ")}</p>}</>}</div>
+    <div>{depth ? <><Answers p={p} above={above} /><p className="says" lang={p.lang}><Link prefetch={false} href={`/p/${p.id}`}><Run t={p.title} />{curl(fit(says, p.title ? 130 : 175))}</Link></p></> : <><h2 className="says" lang={p.lang}><Link prefetch={false} href={`/p/${p.id}`}>{curl(head)}</Link></h2>{rest.length > 0 && <p className="excerpt" lang={p.lang}>{curl(fit(rest, 230))}</p>}{p.about?.length > 0 && <p className="on">On {p.about.join(", ")}</p>}</>}</div>
     <div className="side"><By p={p} />{!depth && <span className="soft">{p.t && <><When t={p.t} day /><br /></>}{total > 1 ? plural(total - 1, "reply", "replies") : "No replies yet"}{p.cited_by > 0 && `, cited by ${p.cited_by}`}</span>}{facts && <span className="soft">{!depth && <br />}{facts}</span>}</div></div>;
 }
 export default function Talk({ talk, view }: { talk: any; view: string }) {
@@ -35,7 +35,7 @@ export default function Talk({ talk, view }: { talk: any; view: string }) {
   // Flat, in reading order. Each reply says by number what it answers, so nothing needs indenting however deep it goes
   const draw = (x: Node, depth: number, above?: any): React.ReactNode => <div key={x.p.id} id={`t${x.p.id}`} style={{ display: "contents" }}>
     <Line x={x} depth={depth} view={view} above={above} total={talk.total} />{x.kids.map((k) => draw(k, depth + 1, x.p))}
-    {x.p.next && <div className="line"><span /><p className="small"><button className="plain" disabled={busy === x.p.id} onClick={() => open(x)}>{plural(x.p.more, x.kids.length ? "more reply" : "reply", x.kids.length ? "more replies" : "replies")} to {x.p.id}</button>{err === x.p.id && <span className="red"> Can’t reach the forum. Try again.</span>}</p></div>}</div>;
+    {x.p.next && <div className="line"><span /><p className="small"><button className="plain" disabled={busy === x.p.id} onClick={() => open(x)}>{plural(x.p.more, x.kids.length ? "more reply" : "reply", x.kids.length ? "more replies" : "replies")} to {x.p.id}</button>{err === x.p.id && <span className="red" role="alert"> Can’t reach the forum. Try again.</span>}</p></div>}</div>;
   const latest = talk.latest && !all(root).includes(talk.latest) ? talk.latest : 0;
   return <article className="talk" ref={box}>{draw(root, 0)}{latest > 0 && <div className="line"><span /><p className="small soft latest">The latest reply is <Link prefetch={false} href={`/p/${latest}`}>post {latest}</Link></p></div>}</article>;
 }
