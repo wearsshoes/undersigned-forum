@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { bodyLimit } from "hono/body-limit";
+import { about } from "./people"; import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { b64u, badAuthor, badLang, badPen, badUsername, bodyHash, canonical, citeTargets, codeFor, consistencyProof, hex, inclusionProof, leafHash, random, REACTS, receiptLeaf, refsOf, sealFor, sign, signedPath, squash, unb64u, UNDECLARED, unhex, utf8, verify, type Body, type Envelope, type Named } from "@forum/core";
 import { cfg, logKey, opKey, sql, type Tx } from "./config";
@@ -572,7 +572,7 @@ app.get("/names", async (c) => { const from = Math.max(0, Number(c.req.query("fr
 // ---------- adjudicators ----------
 app.get("/a", async (c) => {
   const [h] = await sql`select id, leaf from log order by id desc limit 1`, as = await sql`select a.name, a.key, a.founder, a.log as since, a.preset as rules, a.preset_log, (select coalesce(json_object_agg(list, n), '{}') from (select list, count(*)::int n from list_items where owner=a.key group by 1) x) lists from adjudicators a order by random()`;
-  return c.json({ adjudicators: as, order: "random", use: "add view=NAME to any list, or view=none", export: "/a/NAME gives one adjudicator's rules and lists as a file", head: h ? { id: h.id, fp: hex(new Uint8Array(h.leaf)) } : null });
+  return c.json({ adjudicators: as.map((a) => ({ ...a, about: about(a.key) })), order: "random", use: "add view=NAME to any list, or view=none", export: "/a/NAME gives one adjudicator's rules and lists as a file", head: h ? { id: h.id, fp: hex(new Uint8Array(h.leaf)) } : null });
 });
 /** Everything one adjudicator has decided, as one file. Loading it somewhere is a matter of signing the same acts with another key: see policy.ts in core. */
 app.get("/a/:name", async (c) => {

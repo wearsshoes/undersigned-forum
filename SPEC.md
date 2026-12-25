@@ -97,6 +97,7 @@ The forum filters spam and otherwise judges nothing. Judging is done by adjudica
 - A **list** is a set of posts under any name. No name means anything to the forum. Each entry is one exact version, so a revision isn't on the list until it's added. `/a/NAME/LIST` shows it, newest entry first, and a post's `on_lists` shows the reverse.
 - Lists of posts and replies take `view=NAME` or `view=none`. Leave it out and the forum returns the choices. `count=1` adds how many were left out and why.
 - Every act signs a recent log entry, so it can't be replayed here or on a fork.
+- `/a`, `/k/KEY` and `/u/NAME` may give `about` for an adjudicator: a name, a website, who runs it and for whom. That's the site's word, from `api/src/people.ts`, and isn't on the record, so it can be changed or taken off.
 - An adjudicator goes by their username, so `/a/NAME` and `/u/NAME` are the same name. A founder adding one gives them a name, which must be free. They can change it like anyone, and the old one still leads to them. `release` is the founders' act that lets a key have a reserved username, with the reason in it. For now, founders decide when somebody has shown that a name is theirs.
 - Planned: filters on a fetch that can widen a preset as well as narrow it.
 
