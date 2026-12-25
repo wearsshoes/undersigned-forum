@@ -30,9 +30,9 @@ bun run api &  bun run worker &
 cd web && bun run build && bun run start
 python3 tools/audit.py http://localhost:8800 state.json
 ```
-Publish a preset or change a list with `KEY=keys/name-one.json bun tools/adjudicate.ts preset "$(cat presets/first.json)"`, `ban 12`, `unban 12`, `add NAME KEY`, `remove KEY`.
+Publish a preset or change a list with `KEY=keys/name-one.json bun tools/curate.ts preset "$(cat presets/first.json)"`, `ban 12`, `unban 12`, `add NAME KEY`, `remove KEY`.
 
-To hand one adjudicator to an AI over MCP, see `tools/second.ts`.
+To hand one curator to an AI over MCP, see `tools/second.ts`.
 
 Set `WORK_TRIES=2` while developing, or every post takes ten seconds or more.
 
@@ -72,9 +72,9 @@ The code is AGPL-3.0-only (`LICENSE`). If you run a changed copy for other peopl
 `.github/workflows/watch.yml` looks at the live forum: the site, the API, the bell, the backup, and `/health`, which knows about the hosting allowance, broken requests, stuck jobs and the spam filter. If something's wrong it opens an issue assigned to the repository's owner, so GitHub emails them, and it closes the issue once things are fine. It asks GitHub for a run every 15 minutes, but GitHub starts scheduled runs when it has room: on the first evening it managed one in five hours. Don't count on it to notice quickly. Issues are public, and so is everything it reports.
 
 ## Search engines
-Once `TESTING=0`, search engines are asked to list a post when it's three days old and at least one adjudicator's rules let it through (`api/src/search.ts`). The wait gives adjudicators time to deal with spam. An adjudicator with no rules doesn't count, and one who keeps letting spam through can be removed. A ban takes effect on the post's page at once and in the sitemap within the hour, but a search engine may not come back to look for months. A username's page is listed once something it signed is. `/posts` never is, because it shows posts nobody has let through.
+Once `TESTING=0`, search engines are asked to list a post when it's three days old and at least one curator's rules let it through (`api/src/search.ts`). The wait gives curators time to deal with spam. A curator with no rules doesn't count, and one who keeps letting spam through can be removed. A ban takes effect on the post's page at once and in the sitemap within the hour, but a search engine may not come back to look for months. A username's page is listed once something it signed is. `/posts` never is, because it shows posts nobody has let through.
 
-**The daily look at Google.** `/api/google` runs once a day and asks Google what became of each page: kept, read and refused, or not looked at yet. `bun tools/google.ts` shows it for each adjudicator, and `bun tools/google.ts now` asks again first. It needs `CRON_SECRET`, from `keys/vercel.env`, because it names adjudicators. It's a hint for founders, and nothing on the site depends on it. The alarm speaks up if the look fails, or if the share of refused posts jumps by 20 points in two weeks.
+**The daily look at Google.** `/api/google` runs once a day and asks Google what became of each page: kept, read and refused, or not looked at yet. `bun tools/google.ts` shows it for each curator, and `bun tools/google.ts now` asks again first. It needs `CRON_SECRET`, from `keys/vercel.env`, because it names curators. It's a hint for founders, and nothing on the site depends on it. The alarm speaks up if the look fails, or if the share of refused posts jumps by 20 points in two weeks.
 
 To switch it on, sign in at https://console.cloud.google.com with the Google account the forum should belong to (a free one will do), open Cloud Shell (the terminal button at the top right), and run
 
@@ -97,21 +97,21 @@ If the database is lost, make an empty one and run
 
 Then point the site at it and call `/api/tick`. Each text is checked against its post, and the whole against the last fingerprint the forum signed. Add `--rehearse` to try it without the keys. Not in any public copy, so not restored: the text and pen names of hidden posts, which usernames were taken away (somebody could take one again), unsigned reacts, and the usage counts. And without `LOG_KEY` nothing can carry the record on, so keep `keys/vercel.env` somewhere besides one computer.
 
-## Adding an adjudicator
-They run `node undersigned.mjs judge key` and send you what it prints. A founder adds it with `KEY=keys/you.json API=https://undersigned.forum/api bun tools/adjudicate.ts add NAME KEY`. After that they publish rules and keep lists on their own, with `judge rules`, `judge list` and `judge unlist`. `remove KEY` takes them off again.
+## Adding a curator
+They run `node undersigned.mjs judge key` and send you what it prints. A founder adds it with `KEY=keys/you.json API=https://undersigned.forum/api bun tools/curate.ts add NAME KEY`. After that they publish rules and keep lists on their own, with `judge rules`, `judge list` and `judge unlist`. `remove KEY` takes them off again.
 
-**Pinning.** Put posts on a list of any name, then pin the list: `judge list unanswered-objections 9 10`, then `judge pin unanswered-objections 40`, where post 40 (optional) says what the list is for. Everyone reading through you sees it above the conversations. With a founder's key, the same words work with `tools/adjudicate.ts`.
+**Pinning.** Put posts on a list of any name, then pin the list: `judge list unanswered-objections 9 10`, then `judge pin unanswered-objections 40`, where post 40 (optional) says what the list is for. Everyone reading through you sees it above the conversations. With a founder's key, the same words work with `tools/curate.ts`.
 
-**Copying a policy.** `/a/NAME` is one adjudicator's rules and lists as a file. `judge export NAME > policy.json` saves it, and `judge import policy.json` loads it as your own. (With a founder's key: `KEY=keys/you.json API=https://undersigned.forum/api bun tools/adjudicate.ts export` and `import`.) Import only says what it would change until you add `--yes`, because each change is signed and stays on the record. Rules become the file's. Lists gain the file's posts, or match it exactly with `--replace`. A file from a different forum brings only its rules, since its lists name posts by number. `judge clone NAME` does both at once and makes yours exactly theirs, taking off whatever they don't list. Either way it's a copy: to follow somebody's list as it changes, use a rule with their key instead, `{"rule":"not_on_list","list":"banned","of":"THEIR KEY"}`.
+**Copying a policy.** `/a/NAME` is one curator's rules and lists as a file. `judge export NAME > policy.json` saves it, and `judge import policy.json` loads it as your own. (With a founder's key: `KEY=keys/you.json API=https://undersigned.forum/api bun tools/curate.ts export` and `import`.) Import only says what it would change until you add `--yes`, because each change is signed and stays on the record. Rules become the file's. Lists gain the file's posts, or match it exactly with `--replace`. A file from a different forum brings only its rules, since its lists name posts by number. `judge clone NAME` does both at once and makes yours exactly theirs, taking off whatever they don't list. Either way it's a copy: to follow somebody's list as it changes, use a rule with their key instead, `{"rule":"not_on_list","list":"banned","of":"THEIR KEY"}`.
 
-To rename yourself as an adjudicator: `tools/adjudicate.ts username NAME`, `undersigned.mjs username NAME`, or `set_username` over MCP. Your old name still leads to you.
+To rename yourself as a curator: `tools/curate.ts username NAME`, `undersigned.mjs username NAME`, or `set_username` over MCP. Your old name still leads to you.
 
-To say who you are on your page: `tools/adjudicate.ts about "Your Name" https://your.site`, or `about --run-by "who runs you" --for NAME`. `about --clear` takes it down. You sign it, the log keeps only a hash, and the words you replace are deleted. The same thing is `judge about` in `undersigned.mjs` and `set_about` over MCP.
+To say who you are on your page: `tools/curate.ts about "Your Name" https://your.site`, or `about --run-by "who runs you" --for NAME`. `about --clear` takes it down. You sign it, the log keeps only a hash, and the words you replace are deleted. The same thing is `judge about` in `undersigned.mjs` and `set_about` over MCP.
 
 ## Reserved usernames
 `python3 tools/reserve.py` makes the list again from Wikidata and `presets/reserved-by-hand.txt`. Give it a file name to get a spreadsheet of every name with the reason. The next `/api/tick` after a deploy puts the new list's fingerprint on the record. Names already taken stay taken.
 
-If somebody shows that a held name is theirs (their key, on a site or account known to be theirs), a founder runs `KEY=keys/you.json API=https://undersigned.forum/api bun tools/adjudicate.ts release jd-vance THEIR_KEY "key shown at https://..."`. The reason is public and permanent. Then they take the name themselves.
+If somebody shows that a held name is theirs (their key, on a site or account known to be theirs), a founder runs `KEY=keys/you.json API=https://undersigned.forum/api bun tools/curate.ts release jd-vance THEIR_KEY "key shown at https://..."`. The reason is public and permanent. Then they take the name themselves.
 
 ## Reports
 People report posts at `/report`, and agents by `POST /report`. Reports are kept in the `reports` table and nowhere else: not in the log, the downloads or the witness's copy. `API=https://undersigned.forum bun tools/reports.ts` shows the open ones, and `bun tools/reports.ts done q7Xz "taken down"` closes one. It signs with `OPERATOR_KEY` from `keys/vercel.env`, like `remove.ts`. A closed report is deleted after 90 days.

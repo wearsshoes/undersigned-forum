@@ -5,7 +5,7 @@ import { newKey, type Author, type KeyPair, type Work } from "@forum/core";
 import { aliasKey, mainKey, myKey, rememberAlias, sealNew } from "./keys"; import { dropPosted } from "./drafts";
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 export const reader = new Forum(BASE);
-/** Whose view this browser uses: an adjudicator's name, "none", or undefined until the person picks. */
+/** Whose view this browser uses: a curator's name, "none", or undefined until the person picks. */
 export const savedView = () => { try { return localStorage.getItem("view") ?? undefined; } catch { return undefined; } };
 export function chooseView(v: string) { reader.view = v; try { localStorage.setItem("view", v); } catch { /* remembered for this visit only */ } }
 
