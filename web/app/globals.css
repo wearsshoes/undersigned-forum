@@ -109,7 +109,7 @@ html:has(.status) { scroll-padding-bottom: 7rem; }
   .paper-only { display: block; } span.paper-only { display: inline; } .url { overflow-wrap: anywhere; font-size: .85em; } a, .fn { text-decoration: none; color: inherit; } .ref { color: var(--red); }
   .read { display: block; } .paper { display: block; max-width: 14.5cm; margin: 0 auto; }
   .post-title { font-size: 21pt; margin-bottom: 12pt; break-after: avoid; } .post p, .post ul, .post ol, .post blockquote, .post .head, .post pre { margin-bottom: 9pt; } .post .head { break-after: avoid; } .post .s { cursor: auto; padding: 0; } .v.up { color: var(--faint); font-weight: 400; }
-  .post pre { white-space: pre-wrap; } .post pre, .pic, .signed, .foot-note, .paper section > div { break-inside: avoid; } .pic img { max-height: 11cm; }
+  .post pre { white-space: pre-wrap; } .post pre, .pic, .signed, .foot-note, .paper section > div { break-inside: avoid; } .pic img { max-height: 7.5cm; margin-inline: auto; }
   .foot-note { font-size: 10.5pt; } .notes { margin-top: 16pt; padding-top: 8pt; } .notes .small { display: none; } .signed { margin-top: 16pt; } .signed .pen { font-size: 13pt; } .paper h2 { font-size: 14pt; break-after: avoid; } .note.versions { border: 0; padding: 0; margin: 0 0 10pt; }
   .colophon { margin-top: 20pt; padding-top: 6pt; border-top: 1px solid var(--rule); font-size: 9.5pt; line-height: 1.35; color: var(--soft); break-inside: avoid; } .colophon p { margin: 0 0 3pt; } .colophon dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 10pt; margin: 0; } .colophon dt { font-style: italic; } .colophon dd { margin: 0; font: 8pt/1.65 ui-monospace, monospace; font-variant-numeric: normal; overflow-wrap: anywhere; }
 }
