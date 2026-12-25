@@ -65,3 +65,17 @@ test("older rules still cut as they did, and a served post is read by the ones t
   expect(split("من وافق؟ لا أحد. Yes.")).toEqual(["من وافق؟ لا أحد. ", "Yes."]); expect(cuts("s2")).toHaveLength(3); expect(cuts("s3")).toHaveLength(5);
   for (const by of ["s2", "s3"] as const) expect(reread(cuts(by))).toEqual(units(t, by));
 });
+
+test("one chapter has one name, and an author's own label is never taken for ours", async () => {
+  const { partOf, partName } = await import("@forum/core"); for (const x of ["13", "xiii", "ch.13", "ch-13", "chap.xiii", "chapter-13", "013", "13."]) expect(partOf(x)).toBe("13"); for (const [a, b] of [["i.6", "1.6"], ["3.26", "3.26"], ["book-2", "book-2"], ["part-ii", "part-ii"], ["c", "c"], ["iv", "4"], ["xlii", "42"], ["chivalry", "chivalry"], ["civil", "civil"], ["1-6", "1-6"]] as const) expect(partOf(a)).toBe(b);
+  expect(["13", "3.26", "part-2", "book-iv", "preface"].map(partName)).toEqual(["chapter 13", "chapter 3.26", "part 2", "book iv", "preface"]); expect(["call-jane-doe", "x", "part-time", "page-boy"].map(partName)).toEqual([null, null, null, null]);
+});
+test("quotes of the same words find each other, and others don't", async () => {
+  const { passages } = await import("../api/src/passages"), group = (qs: string[], w = (_: number) => 1) => { const r = passages(qs.map((quote, post) => ({ post, quote })), w); return { groups: r.passages.map((p) => p.quotes.map((q) => q.post).sort()), shared: r.passages.map((p) => p.shared), rest: r.rest.map((q) => q.post) }; };
+  // Leviathan, chapter 13, as people quote it: in old spelling, in new, cut short, with a slip, from the start, and then a made-up one and one that only sounds alike
+  const H = ["In such condition, there is no place for Industry; because the fruit thereof is uncertain: and consequently no Culture of the Earth; and the life of man, solitary, poore, nasty, brutish, and short.", "the life of man, solitary, poor, nasty, brutish, and short", "solitary, poor, nasty, brutish and short", "life in the state of nature is solitary, poor, nasty, brutish, and short", "In such condition, there is no place for industry; because the fruit thereof is uncertain", "man without government lives in misery and fear, for there is no trust among enemies", "there is no place for that in such a condition of war"];
+  expect(group(H)).toEqual({ groups: [[0, 1, 2, 3], [0, 4]], shared: ["solitary, poor, nasty, brutish, and short", "In such condition, there is no place for industry; because the fruit thereof is uncertain"], rest: [5, 6] });
+  expect(group(H, (p) => (p === 4 || p === 0 ? 5 : 0)).groups[0]).toEqual([0, 4]); // the order goes by weight
+  expect(group(["一 二三 天命之謂性，率性之謂道", "天命之謂性", "「天命之謂性，率性之謂道，修道之謂教。」"]).groups).toEqual([[0, 2]]); expect(group(["وَاعْلَمْ أَنَّ الْمُلْكَ يَنْتَقِلُ إِلَى الْأَبْنَاءِ بَعْدَ الْآبَاءِ", "واعلم أن الملك ينتقل إلى الأبناء"]).groups).toEqual([[0, 1]]); expect(group(["Man is free", "man is FREE!", "man is free, and"]).groups).toEqual([[0, 1]]); expect(group([])).toEqual({ groups: [], shared: [], rest: [] });
+  const chain = Array.from({ length: 40 }, (_, i) => `w${i}x`); expect(group([chain.slice(0, 16).join(" "), chain.slice(10, 28).join(" "), chain.slice(20, 40).join(" ")]).groups.sort()).toEqual([[0, 1], [1, 2]]); // overlapping one after another doesn't make one long passage
+});

@@ -7,6 +7,7 @@ const item = (id: string, title: string, claims: Record<string, any> = {}, links
 const items: Record<string, any> = { Q1: item("Q1", "Leviathan", { P50: { id: "Q3" }, P577: { time: "+1651-00-00T00:00:00Z" } }), Q2: item("Q2", "Leviathan (Penguin)", { P629: { id: "Q1" } }), Q3: item("Q3", "Thomas Hobbes", { P31: { id: "Q5" } }), Q9: item("Q9", "On Commons"),
   Q20: item("Q20", "Leviathan", { P31: { id: "Q7889" }, P178: { id: "Q21" } }, 9), Q22: item("Q22", "Leviathan", { P50: { id: "Q23" } }, 2), Q23: item("Q23", "Paul Auster", { P31: { id: "Q5" } }), Q24: item("Q24", "Leviathan", { P31: { id: "Q4167410" } }, 30),
   Q30: item("Q30", "tragedy of the commons", {}, 43), Q31: item("Q31", "The Tragedy of the Commons", { P50: { id: "Q32" } }), Q32: item("Q32", "Garrett Hardin", { P31: { id: "Q5" } }), Q33: item("Q33", "Beyond the Tragedy of the Commons", { P2093: "A. Critic" }, 3),
+  Q1259616: item("Q1259616", "Muqaddimah", { P50: { id: "Q41" } }, 60),
   Q40: { ...item("Q40", "", { P50: { id: "Q41" } }, 5), labels: { ar: { value: "المقدمة" } } }, Q41: item("Q41", "Ibn Khaldun", { P31: { id: "Q5" } }, 0, { ar: "ابن خلدون" }) };
 items.Q1.sitelinks = item("", "", {}, 5).sitelinks;
 /** The full search: everything with all of the words somewhere, its authors' names included, and nothing about what kind of thing it is. */
