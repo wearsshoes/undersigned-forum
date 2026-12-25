@@ -1,5 +1,5 @@
 // Usernames, pen names and linked keys. Names are kept apart from the log, which holds only their salted hashes, so a name can be taken away and leave the rest standing.
-import { badPen, badUsername, fold, hex, likeUsername, nameHash, sign, unb64u, verify, type Linking, type Named, type Taking } from "@forum/core";
+import { about } from "./people"; import { badPen, badUsername, fold, hex, likeUsername, nameHash, sign, unb64u, verify, type Linking, type Named, type Taking } from "@forum/core";
 import { createHash } from "node:crypto";
 import reserved from "./data/reserved.json" with { type: "json" };
 import { opKey, sql, type Tx } from "./config";
@@ -41,7 +41,7 @@ export const holder = async (name: string, tx: Tx = sql) => (await open(tx)) ? (
 export async function profile(key: string) {
   const [[k], names, [a], links] = await Promise.all([sql`select first_t, posts from keys where key=${key}`, (await open()) ? sql`select name, current from usernames where key=${key} and name is not null order by log` : [], sql`select name from adjudicators where key=${key}`, group(key)]);
   if (!k && !names.length && !a) return null; const others = links.filter((x) => x !== key), who = await faces(others.map((x) => ({ id: -1, key: x })));
-  return { key, username: names.find((n) => n.current)?.name as string | undefined, was: names.some((n) => !n.current) ? names.filter((n) => !n.current).map((n) => n.name as string) : undefined, since: k?.first_t as Date | undefined, wrote: (k?.posts as number | undefined) ?? 0, adjudicator: a?.name as string | undefined, linked: others.length ? others.map((x) => ({ key: x, username: who({ id: -1, key: x }).username })) : undefined };
+  return { key, username: names.find((n) => n.current)?.name as string | undefined, was: names.some((n) => !n.current) ? names.filter((n) => !n.current).map((n) => n.name as string) : undefined, since: k?.first_t as Date | undefined, wrote: (k?.posts as number | undefined) ?? 0, adjudicator: a?.name as string | undefined, about: about(key), linked: others.length ? others.map((x) => ({ key: x, username: who({ id: -1, key: x }).username })) : undefined };
 }
 
 // ---------- taking a name ----------
