@@ -10,3 +10,4 @@ __pycache__
 *.tsbuildinfo
 keys
 embed/.model
+web/AGENTS.md

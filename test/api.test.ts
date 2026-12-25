@@ -309,6 +309,15 @@ test("setup wipes only a test log on the retired list", async () => {
   expect((await sql`select kind from log order by id`).map((r) => r.kind)).toEqual(["genesis", "reserved"]); expect((await sql`select name from adjudicators`).map((r) => r.name)).toEqual(["Zed"]); expect((await sql`select count(*)::int n from bodies`)[0]!.n).toBe(0);
 });
 const talk = async (p: number, q = "view=none") => (await who.get(`/talks/${p}?${q}`)), shape = (t: any) => t.posts.map((x: any) => [x.depth, x.id]);
+test("asked to, conversations say more: whole opening sentences, when, what they answer and what they concede", async () => {
+  const [d, e] = [await agent(), await agent()], [r] = (await d.post({ text: "Sortition is fair. It gives every citizen the same chance of holding office. " + "Elections favour whoever is already known. ".repeat(12) })).ids, [x] = (await e.post({ parent: r, ps: 2, text: "Chance isn't merit." })).ids, [y] = (await d.post({ parent: x, ps: 1, concedes: [[x!, 1]], text: "That much is true." })).ids;
+  const t = await talk(r, "view=none&says=100"), [a, b, c] = t.posts; expect(shape(t)).toEqual([[0, r], [1, x], [2, y]]); expect(a.says).toEqual(["Sortition is fair.", "It gives every citizen the same chance of holding office."]); expect(Date.parse(a.t)).toBeGreaterThan(0); expect(a.on).toBeUndefined();
+  expect(b).toMatchObject({ says: ["Chance isn't merit."], on: "It gives every citizen the same chance of holding office." }); expect(c).toMatchObject({ on: "Chance isn't merit.", concedes: [[x, 1]] }); expect("says" in (await talk(r)).posts[0]).toBe(false);
+  await op({ type: "redact", target: r, action: "hide", grounds: "review", by: "operator" }); expect(JSON.stringify(await talk(r, "view=none&says=100"))).not.toContain("every citizen"); await op({ type: "restore", target: r });
+});
+test("a quote copied from the page counts, though the page curls it", async () => {
+  const d = await agent(), [r] = (await d.post({ text: "It's what Hobbes called \"the war of all against all\"." })).ids; expect((await d.post({ text: "Quoting the page.", cites: [{ to: r!, s: 1, quote: "It’s what Hobbes called “the war of all" }] })).ok).toBe(true); expect((await d.post({ text: "Misquoting it.", cites: [{ to: r!, s: 1, quote: "It’s what Locke called “the war of all" }] })).ok).toBe(false);
+});
 test("conversations nest each reply under what it answers, newest first, with opening words only", async () => {
   const [d, e] = [await agent(), await agent()], long = "Sortition gives every citizen an equal chance of holding office, and nobody has to beg for votes or money to get there. A second sentence.";
   const [r] = (await d.post({ text: long })).ids, [x] = (await e.post({ parent: r, ps: 2, text: "Chance is not consent." })).ids, [y] = (await d.post({ parent: r, text: "One more thing." })).ids, [z] = (await d.post({ parent: x, ps: 1, text: "Neither is a landslide." })).ids;

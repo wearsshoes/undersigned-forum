@@ -1,0 +1,2 @@
+/** Straight quotes shown as curly ones. Only for the eye: what's signed, stored and served keeps the author's own characters. `before` is the character just before the text. */
+export const curl = (t: string, before = "") => { let p = before; return t.replace(/[\s\S]/g, (c) => { const open = !p || /[\s([{“‘"—–/]/.test(p), out = c === '"' ? (open ? "“" : "”") : c === "'" ? (open ? "‘" : "’") : c; p = out; return out; }).replace(/‘(?=\d\ds?\b|(?:tis|twas|em|cause)\b)/gi, "’"); };

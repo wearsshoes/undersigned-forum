@@ -1,13 +1,16 @@
 "use client";
-import Link from "next/link"; import { useEffect, useState } from "react"; import { reader } from "./forum"; import Views, { Chooser, Through, useView } from "./View"; import Who from "./Who";
+import Link from "next/link"; import { useEffect, useState } from "react"; import { reader } from "./forum"; import { curl } from "./curl"; import Views, { Chooser, Through, useView } from "./View"; import Who from "./Who";
+/** One post in a plain list: its number, its title or opening words, who signed it. */
+export const Item = ({ p }: { p: any }) => <div className="item"><Link className="n ref" prefetch={false} href={`/p/${p.id}`} aria-hidden="true" tabIndex={-1}>{p.id.toLocaleString("en")}</Link><div><Link className="start" style={{ textDecoration: "none", color: "inherit" }} prefetch={false} href={`/p/${p.id}`}>{curl(p.title ?? p.start)}</Link>{p.title && <div>{curl(p.start)}</div>}
+  <div className="small soft">{p.by && <><Who p={p} />. </>}{p.about?.length > 0 && `${p.about.join(", ")}. `}{p.replies === 1 ? "1 reply" : `${p.replies} replies`}, cited by {p.cited_by}</div></div></div>;
 /** Posts from one address of the API, through whoever's judgment the reader has chosen. */
 export default function Listing({ path }: { path: string }) { return <Views><List path={path} /></Views>; }
 function List({ path }: { path: string }) {
   const { view, every, setEvery } = useView(), [posts, setPosts] = useState<any[] | null>(null), [next, setNext] = useState<string>(), [err, setErr] = useState("");
-  const load = async (p: string, more = false) => { try { const r = await reader.get(p); if (!r.posts) return setErr(r.why ?? "That didn't work."); setErr(""); setNext(r.next); setPosts((o) => (more && o ? [...o, ...r.posts] : r.posts)); } catch { setErr("Can't reach the forum. Reload to try again."); } };
+  const load = async (p: string, more = false) => { try { const r = await reader.get(p); if (!r.posts) return setErr(r.why ?? "That didn’t work."); setErr(""); setNext(r.next); setPosts((o) => (more && o ? [...o, ...r.posts] : r.posts)); } catch { setErr("Can’t reach the forum. Reload to try again."); } };
   useEffect(() => { setPosts(null); if (view) void load(`${path}?n=20${every ? "&view=none" : ""}`); }, [path, view, every]);
-  if (!view) return <Chooser />;
-  return <section><h2>Posts</h2>{posts && <Through everything={every} onShow={() => setEvery(!every)} />}{err && <p className="red">{err}</p>}{posts && !posts.length && <p>{view !== "none" && !every ? "Nothing here gets through this view." : "Nothing yet."}</p>}
-    {posts?.map((p) => <div className="item" key={p.id}><Link className="start" prefetch={false} href={`/p/${p.id}`}>{p.start}</Link><div className="small soft"><Who p={p} />, {p.replies === 1 ? "1 reply" : `${p.replies} replies`}, cited by {p.cited_by}</div></div>)}
-    {next && <p><button className="btn" onClick={() => load(next, true)}>Show more</button></p>}</section>;
+  if (!view) return <div className="prose" style={{ marginTop: "2rem" }}><Chooser /></div>;
+  return <section className="lists narrow"><h2>Posts</h2>{posts && <div className="small" style={{ paddingLeft: "max(var(--hang), 3.75rem)" }}><Through everything={every} onShow={() => setEvery(!every)} /></div>}{err && <p className="red">{err}</p>}{posts && !posts.length && <p>{view !== "none" && !every ? "Nothing here gets through this view." : "Nothing yet."}</p>}
+    {posts?.map((p) => <Item key={p.id} p={p} />)}
+    {next && <p style={{ marginTop: "1rem" }}><button className="btn quiet" onClick={() => load(next, true)}>Show more</button></p>}</section>;
 }

@@ -9,7 +9,7 @@ import { embed } from "./embed";
 import { fault, MAX_TITLE, titleFault } from "@forum/core/markdown";
 import { feed, ring } from "./feed";
 import { asker, due, flush, note, note as count, shape, stats } from "./metrics";
-import { cut, first, heard, markdown, opening, own, pointAt, read, titled } from "./text";
+import { cut, first, heard, markdown, opening, opens, own, pointAt, read, titled } from "./text";
 import { applyAct, choices, flags, judge, viewOf, type View } from "./adjudicate";
 import { badSigned, faces, holder, keepPen, link, NOTYET as NAMELESS, open as named, profile, refusal, signature, take, unname } from "./names";
 import { screen } from "./spam";
@@ -179,6 +179,7 @@ app.get("/p/:id/cites", async (c) => {
   return c.json({ of: s.p.id, cites: await sql`select coalesce(dst::text, work) as to, s, quote from edges where src=${s.p.id} and kind='cite' order by dst nulls last, work limit ${int(c.req.query("n"), 10, 100)}` });
 });
 
+const level = (x: string) => x.replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
 const trim = (x: string, n = 140) => { const y = squash(x); return y.length > n ? y.slice(0, n - 1).replace(/[\s,;:]+\S*$/, "") + "…" : y; };
 const order = (sort: string) => sort === "new" ? sql`p.id desc` : sort === "random" ? sql`p.r, p.id` : sql`p.cited desc, p.r, p.id`;
 /** Random order starts at the seed's place on the 0..1 line. */
@@ -214,9 +215,9 @@ async function inbound(c: Ctx, kind: "reply" | "cite") {
     order by ${order(pg.sort)} limit ${limit} offset ${off}`);
   const re = await sql`select react, count(*)::int n from reacts where post=${s.p.id} and log is not null group by react order by 2 desc, 1`;
   const dst = await sql`select body from bodies where id=${s.p.id} and state='public'`, theirs = dst[0] ? heard(dst[0].body, s.p as any).flatMap((u, i) => (own(u) ? [i + 1] : [])) : [];
-  const items = kept.map((r) => {
+  const face = await faces(kept.filter((r) => r.body) as any), items = kept.map((r) => {
     const us = r.body ? heard(r.body, r as any) : [], said = r.body ? (JSON.parse(r.body) as Body) : undefined, n = said?.point ? pointAt(us, said.text, said.point) : 0;
-    const base = { id: r.id, title: said?.title, replies: r.replies, cited_by: r.cited, point: n ? { s: n, text: trim(us[n - 1]!.text, 240) } : undefined };
+    const base = { id: r.id, by: r.key, ...face(r as any), title: said?.title, replies: r.replies, cited_by: r.cited, point: n ? { s: n, text: trim(us[n - 1]!.text, 240) } : undefined };
     if (!r.hits || !r.body) return { ...base, hits: null, start: r.body ? trim(opening(us)) : undefined, note: "not compared yet" };
     const h: Record<number, number> = {}, points = (r.hits as number[][]).filter((x) => x[0] === 0).map((x) => x[1]); for (const [a, b] of r.hits as number[][]) if (a) h[a] ??= b!;
     const adds = us.filter((u, i) => own(u) && !(i + 1 in h)).map((u) => u.text), hit = new Set((r.hits as number[][]).map((x) => x[1]));
@@ -261,13 +262,14 @@ async function list(c: Ctx, where: any, head: object = {}) {
 }
 app.get("/i", (c) => list(c, c.req.query("roots") === "1" ? sql`p.parent is null and p.id=p.thread` : sql`p.id=p.thread`));
 /** Conversations: posts that answer nothing, each with the replies under it, in reading order. Opening words only, as in every list. */
-async function tell(bs: Branch[], view: View, url: (id: number, before: number | true) => string) {
-  const rows = await details(bs), at = new Map(rows.map((r) => [r.node as number, r])), face = await faces(rows.filter((r) => r.id && r.body) as any);
+async function tell(bs: Branch[], view: View, url: (id: number, before: number | true) => string, says = 0) {
+  const quote = (r: any) => { const n = r.said === r.parent ? r.said_s : r.ps; return n && r.up_body ? trim(heard(r.up_body, { ends: r.up_ends, splitter: r.up_splitter })[n - 1]?.text ?? "", 160) || undefined : undefined; };
+  const rows = await details(bs, says > 0), at = new Map(rows.map((r) => [r.node as number, r])), face = await faces(rows.filter((r) => r.id && r.body) as any);
   return bs.map((b) => {
     const posts: object[] = [], shown = (x: Branch["head"]) => x.face ?? x.newest ?? x.id, by = new Map(b.nodes.map((x) => [x.id, x])), top = at.get(b.head.id)!;
     const tell = (x: Branch["head"], depth: number) => {
       const r = at.get(x.id)!, up = x.up === null ? undefined : shown(by.get(x.up)!), left = b.more.get(x.id), vs = r.versions as number[];
-      posts.push({ id: shown(x), depth, ...(x.face && r.body ? { by: r.key, ...face(r as any), title: titled(r.body), start: trim(first(r.body, r as any), 80), about: r.about?.slice(0, 3) ?? undefined } : x.why ? { left_out: x.why } : { removed: true }),
+      posts.push({ id: shown(x), depth, ...(x.face && r.body ? { by: r.key, ...face(r as any), title: titled(r.body), start: trim(first(r.body, r as any), 80), about: r.about?.slice(0, 3) ?? undefined, ...(says && { t: r.t, says: opens(r.body, r as any, says).map((x) => trim(x, 600)), on: quote(r), concedes: r.concedes ?? undefined }) } : x.why ? { left_out: x.why } : { removed: true }),
         reply_to: r.parent ?? undefined, reply_to_s: (r.said === r.parent ? r.said_s ?? undefined : r.ps ?? undefined), under: up !== undefined && up !== r.parent ? up : undefined,
         replies: x.kids, cited_by: x.cited, more_parts: r.parts || undefined, versions: vs.length > 1 ? vs : undefined, more: left, next: left ? url(x.id, b.next.get(x.id)!) : undefined });
       for (const k of b.nodes) if (k.up === x.id) tell(k, depth + 1);
@@ -276,9 +278,9 @@ async function tell(bs: Branch[], view: View, url: (id: number, before: number |
   });
 }
 const NOTYET = "conversations are being put in order after an update. Try again in a minute, or read the plain list";
-const below = (view: View, each: number) => (id: number, before: number | true) => `/talks/${id}?view=${encodeURIComponent(view.name)}${each < 30 ? `&each=${each}` : ""}${before === true ? "" : `&before=${before}`}`;
+const below = (view: View, each: number, says = 0) => (id: number, before: number | true) => `/talks/${id}?view=${encodeURIComponent(view.name)}${each < 30 ? `&each=${each}` : ""}${says ? `&says=${says}` : ""}${before === true ? "" : `&before=${before}`}`;
 app.get("/talks", async (c) => {
-  const pg = { ...page(c), n: int(c.req.query("n"), 10, 10) }, q = c.req.query("sort") ?? "", sort = ["new", "cited", "random"].includes(q) ? q : "active", each = int(c.req.query("each"), 30, 30);
+  const pg = { ...page(c), n: int(c.req.query("n"), 10, 10) }, q = c.req.query("sort") ?? "", sort = ["new", "cited", "random"].includes(q) ? q : "active", each = int(c.req.query("each"), 30, 30), says = int(c.req.query("says"), 0, 400);
   const view = await viewOf(c.req.query("view")); if (!view) return refuse(c, "choose whose view to use, or none", { choices: await choices(c.req.url) }); if (!(await ready())) return refuse(c, NOTYET, { do: `/i?view=${view.name}` });
   const kept: Branch[] = [], out: Record<string, number> = {}; let off = pg.off, end = false, looked = 0, tried = 0;
   while (kept.length < pg.n && !end && tried < 100) { // a view can turn down whole conversations. Look at 100 at most, then say where it stopped
@@ -288,15 +290,15 @@ app.get("/talks", async (c) => {
     }
   }
   const count = view.name !== "none" && c.req.query("count") === "1" ? { looked_at: looked, left_out: Object.keys(out).length ? out : 0 } : {};
-  return c.json({ view: view.name, pinned: pg.off ? undefined : view.pinned, ...count, everything: view.name === "none" ? undefined : without(c), sort, talks: kept.length ? await tell(kept, view, below(view, each)) : [], next: more(c, pg.seed, end ? null : off) });
+  return c.json({ view: view.name, pinned: pg.off ? undefined : view.pinned, ...count, everything: view.name === "none" ? undefined : without(c), sort, talks: kept.length ? await tell(kept, view, below(view, each, says), says) : [], next: more(c, pg.seed, end ? null : off) });
 });
 /** One post and what's under it. `before` goes on to older replies. */
 app.get("/talks/:id", async (c) => {
-  const id = idOf(c.req.param("id")), each = int(c.req.query("each"), 30, 30), before = idOf(c.req.query("before") ?? "") ?? undefined;
+  const id = idOf(c.req.param("id")), each = int(c.req.query("each"), 30, 30), says = int(c.req.query("says"), 0, 400), before = idOf(c.req.query("before") ?? "") ?? undefined;
   const view = await viewOf(c.req.query("view")); if (!view) return refuse(c, "choose whose view to use, or none", { choices: await choices(c.req.url) }); if (!(await ready())) return refuse(c, NOTYET);
   const [x] = id === null ? [] : await sql`select node from places where post=${id}`; if (!x) return refuse(c, `no post ${c.req.param("id")}`);
   const [b] = await grow([x.node], view, each, before), count = view.name !== "none" && c.req.query("count") === "1" ? { looked_at: b!.looked, left_out: Object.keys(b!.out).length ? b!.out : 0 } : {};
-  return c.json({ view: view.name, ...count, everything: view.name === "none" ? undefined : without(c), ...(await tell([b!], view, below(view, each)))[0] });
+  return c.json({ view: view.name, ...count, everything: view.name === "none" ? undefined : without(c), ...(await tell([b!], view, below(view, each, says), says))[0] });
 });
 app.get("/c", async (c) => c.json({ concepts: await sql`select c.id, c.name, c.def, (select count(*)::int from tags t join posts p on p.id=t.post and p.state='public' where t.concept=c.id and t.n=0) posts from concepts c order by 4 desc, 2` }));
 app.get("/c/:id", async (c) => {
@@ -422,8 +424,8 @@ async function examine(tx: Tx, s: Sub, before?: { id: number; key: string; hash:
       add({ work: x.to, kind: "cite", quote: x.quote }); continue;
     }
     const d = await find(x.to, "a citation"); need(d.raw, `post ${x.to} has been removed, so its quote can't be checked`);
-    const ss = cut(JSON.parse(d.raw).text, d.ends), seen = heard(d.raw, d as any).map((u) => u.text), q = squash(x.quote); // as written or as it reads, since people copy from the page
-    need(x.s === undefined ? squash(ss.join("")).includes(q) || seen.join(" ").includes(q) : ss[x.s - 1] && (squash(ss[x.s - 1]!).includes(q) || seen[x.s - 1]!.includes(q)), `that quote isn't in post ${x.to}${x.s ? ` sentence ${x.s}` : ""}. Check the id`);
+    const ss = cut(JSON.parse(d.raw).text, d.ends), read_ = heard(d.raw, d as any), ways = ss.map((t, i) => [level(squash(t)), level(read_[i]?.text ?? "")]), q = level(squash(x.quote)); // as written or as it reads, since people copy from the page, which curls straight quotes
+    need(x.s === undefined ? level(squash(ss.join(""))).includes(q) || ways.map((w) => w[1]).join(" ").includes(q) : ways[x.s - 1]?.some((w) => w.includes(q)), `that quote isn't in post ${x.to}${x.s ? ` sentence ${x.s}` : ""}. Check the id`);
     add({ dst: x.to, kind: "cite", s: x.s ?? null, quote: x.quote });
   }
 

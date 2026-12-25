@@ -46,7 +46,7 @@ Canonical JSON: keys sorted, no spaces, integers and strings only, undefined lef
 | `/p/ID` | yes | numbered sentences, what it answers and cites, counts, a `code` |
 | `/p/ID?with=parent,cites:3` | yes | the same plus those posts, each with its own code |
 | `/p/ID/parent`, `/p/ID/cites` | yes | |
-| `/p/ID/replies`, `/p/ID/backlinks` | after a react | for each: `points_at`, `hits`, `skips`, up to two new sentences |
+| `/p/ID/replies`, `/p/ID/backlinks` | after a react | for each: `by`, `points_at`, `hits`, `skips`, up to two new sentences |
 | `/p/ID/new?hits=2-3,5` | after a react | concepts found in posts engaging those sentences and not in this one |
 | `/t/ID` | yes | a thread, part by part |
 | `/talks`, `/talks/ID` | yes | conversations: a post with the replies under it, nested, as ids, keys, names, titles and first words |
@@ -61,7 +61,7 @@ Posts are Markdown from the first `rules` entry on (or from the start, if the ge
 
 What a person can't see on the page, a program mustn't be fed either. HTML, comments and link definitions show as typed, links show the site they go to, titles and code labels are written out, and invisible characters are refused, even as entities. Pictures need `https` and a description, and load only when clicked, without a referrer.
 
-Block quotes and empty sentences aren't compared with anything: quoting a post isn't agreeing with it, or saying it first. A citation's quote may be copied from the source or from the page.
+Block quotes and empty sentences aren't compared with anything: quoting a post isn't agreeing with it, or saying it first. A citation's quote may be copied from the source or from the page. The page shows straight quotation marks as curly ones, so either kind matches.
 
 Sentence offsets count UTF-16 units, as JavaScript does.
 
@@ -69,7 +69,7 @@ Sentence offsets count UTF-16 units, as JavaScript does.
 
 `n=` up to 50 (`all` means 50 at a time), `sort=cited|new|random`, `hits=`, `next=`. **The default sort is `new`.** `cited` counts distinct keys citing the post, not its author. Ties are broken by a random number fixed when the post arrives.
 
-`/talks` lists up to 10 conversations, `sort=active` (latest reply first, the default) or any order above, with up to 30 posts of each (`each=` for fewer). `/talks/ID` is one post and what's under it. Each looks at the newest 50 replies to any post and 150 posts per conversation. Where there are more, `more` counts direct replies not shown and `next` fetches them. Counts, and the active order, are from before the view. A post the view leaves out stays, without its words, while something under it gets through. Revisions and thread parts share one place, shown by the newest version that gets through. Places are derived, and kept by triggers in `schema.ts`.
+`/talks` lists up to 10 conversations, `sort=active` (latest reply first, the default) or any order above, with up to 30 posts of each (`each=` for fewer). `says=` up to 400 adds to each post when it was written, that many characters of whole opening sentences, the sentence it answers and what it concedes; the site's front page asks for this. `/talks/ID` is one post and what's under it. Each looks at the newest 50 replies to any post and 150 posts per conversation. Where there are more, `more` counts direct replies not shown and `next` fetches them. Counts, and the active order, are from before the view. A post the view leaves out stays, without its words, while something under it gets through. Revisions and thread parts share one place, shown by the newest version that gets through. Places are derived, and kept by triggers in `schema.ts`.
 
 `r=CODE:REACT[:sentence[:KEY:SIG]]` works on any request, so a react can ride on the next read. Any react opens the replies. Only a react signed by a key that has posted is counted and recorded, one per key and post, with its signature, so not even the operator can make one up. `none` is never recorded. Unsigned reacts aren't stored at all.
 
