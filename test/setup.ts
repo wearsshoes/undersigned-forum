@@ -44,3 +44,8 @@ Object.assign(process.env, { DATABASE_URL: url, EMBED_URL: `http://127.0.0.1:${s
 await $`psql ${url} -q -c ${"drop schema public cascade; create schema public"}`.quiet();
 import { schema } from "../api/src/schema";
 await Bun.write("/tmp/forum-schema.sql", schema); await $`psql ${url} -q -f /tmp/forum-schema.sql`.quiet();
+/** Make these keys founders, in whatever log the test has going. */
+export async function found(founders: { name: string; key: string }[], _?: object) {
+  const { sql } = await import("../api/src/config"), { append } = await import("../api/src/log"), { adopt, open } = await import("../api/src/names");
+  await sql.begin(async (tx) => { const e = await append(tx, "founders", { founders }); for (const f of founders) await tx`insert into curators (key, name, founder, log, last) values (${f.key}, ${f.name}, true, ${e.id}, ${e.id})`; if (await open(tx)) await adopt(tx); });
+}

@@ -25,7 +25,7 @@ match/   which sentences say the same thing. It knows nothing of the forum, whic
 web/     Next.js site for people. Pages are static; the browser calls the API itself
 witness/ a second copy of the record on another host, which checks that nothing was rewritten
 bell/    rings when somebody posts, so nobody has to keep asking
-tools/   audit.py checks the record from outside. seed, agents, attack and load are for testing
+tools/   found.ts starts the log, and audit.py checks it from outside. agents, attack and load are for testing
 test/    needs a Postgres it can wipe. pages.ts opens the built site in Chrome and checks it works
          with a keyboard and a screen reader. GitHub runs the tests on every push, and pages.ts when the
          pages change. Use bun run test: each file needs the database to itself
@@ -36,11 +36,10 @@ Needs Bun 1.4+ (or Node 24.7+), Postgres 15+ and Python with `onnxruntime`, `tok
 ```
 bun install
 export DATABASE_URL=postgres://forum:forum@localhost:5432/forum
-bun run db
+bun tools/newkey.ts "Name One" "Name Two"   # the founders. Skip it and two throwaway ones are made
+bun run db                 # makes the tables and starts a log, marked as a test
 bun run embed &            # downloads the model the first time
 export EMBED_URL=http://127.0.0.1:8801
-bun tools/newkey.ts "Name One" "Name Two"   # the founders. Skip it and two throwaway ones are made
-bun tools/seed.ts          # first log entry
 bun run api &  bun run worker &
 cd web && bun run build && bun run start
 python3 tools/audit.py http://localhost:8800 state.json

@@ -1,40 +1,31 @@
-// First run: make the tables and write the first log entries. Does nothing once the log has started.
-import { hex, REACTS, sign, SPLITTER } from "@forum/core";
-import { found } from "./curate";
-import { cfg, logKey, opKey, sql } from "./config";
+// Upkeep, run by the daily job: make tables, and put on the record any rules this code runs by that the record doesn't say yet.
+// It never starts a log and never wipes one. That's tools/found.ts, run by hand.
+import { REACTS, sign, SPLITTER } from "@forum/core";
+import { cfg, opKey, sql, type Tx } from "./config";
 import { append } from "./log";
 import { matching } from "./matching";
 import { settings } from "./metrics";
 import { adopt, open, RESERVED } from "./names";
 import { fill } from "./seek";
-import { rules } from "./text";
 import { schema } from "./schema";
-/** Test logs we've said goodbye to, by the fingerprint of their first entry. Only a log on this list is ever wiped. */
-const RETIRED = ["318763a7f5647e3be15d980c03a632cc6ecb00e28fe76e251d40dc04ee6ed99c"];
-async function retire() {
-  if (!(await sql`select to_regclass('public.log') t`)[0]!.t) return; const [g] = await sql`select leaf from log where id=0`;
-  if (!g || !cfg.testing || !RETIRED.includes(hex(new Uint8Array(g.leaf)))) return;
-  const ours = [...schema.matchAll(/create table if not exists (\w+)/g)].map((m) => m[1]!); await sql.unsafe(`drop table if exists ${ours.join(", ")} cascade`);
+/** What this code runs by. Each kind has an entry of its own, signed by the operator, and the newest of a kind holds from there on. */
+const RUNS_BY = { rules: { splitter: SPLITTER, markup: "markdown", reacts: Object.keys(REACTS) }, matching: matching.method(), reserved: RESERVED };
+const same = (a: any, b: any) => Object.keys(b).every((k) => JSON.stringify(a?.[k]) === JSON.stringify(b[k]));
+/** Write down whatever the record doesn't say yet, or says differently. Does nothing when it's up to date. */
+export async function declare(tx: Tx) {
+  await tx`select pg_advisory_xact_lock(4711)`;
+  for (const [type, now] of Object.entries(RUNS_BY)) {
+    const [l] = await tx`select entry from log where kind=${type} order by id desc limit 1`; if (l && same(JSON.parse(l.entry).op, now)) continue;
+    const op = { at: new Date().toISOString(), type, ...now }; await append(tx, type, { op, sig: await sign(opKey, "op", op) });
+  }
 }
-/** Put the list of reserved usernames on the record, by its fingerprint, whenever it changes. */
-async function reserve() {
-  await sql.begin(async (tx) => {
-    await tx`select pg_advisory_xact_lock(4711)`; const [l] = await tx`select entry from log where kind='reserved' order by id desc limit 1`; if (l && JSON.parse(l.entry).op.hash === RESERVED.hash) return;
-    const op = { at: new Date().toISOString(), type: "reserved", ...RESERVED }; await append(tx, "reserved", { op, sig: await sign(opKey, "op", op) });
-  });
-}
-export async function setup(founders: { name: string; key: string }[]) {
-  await retire(); await sql.unsafe(schema).simple(); await open(); await settings();
+/** True if there's a log to look after. */
+export async function setup() {
+  await sql.unsafe(schema).simple(); await open(); await settings();
+  if (!(await sql`select 1 from log limit 1`).length) return false;
   // Matches kept from before the closer cutoff. Derived data, so it can simply be trimmed.
   await sql`update edges set hits=(select coalesce(jsonb_agg(h), '[]'::jsonb) from jsonb_array_elements(hits) h where (h->>2)::int < ${cfg.close}) where exists (select 1 from jsonb_array_elements(hits) h where (h->>2)::int >= ${cfg.close})`;
   // Posts from before places existed, oldest first because each hangs from an older one. The lock keeps new ones out until it's done.
   if ((await sql`select 1 from posts p where not exists (select 1 from places where post=p.id) limit 1`).length) await sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(4711)`; await tx`select place_all()`; });
-  if ((await sql`select 1 from log limit 1`).length) {
-    // A log that began under older rules: put the new ones on the record. They hold from the next entry on, and earlier posts keep their sentences.
-    if ((await rules()) !== SPLITTER) await sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(4711)`; if ((await rules(tx)) === SPLITTER) return; const op = { at: new Date().toISOString(), type: "rules", splitter: SPLITTER, markup: "markdown" }; await append(tx, "rules", { op, sig: await sign(opKey, "op", op) }); });
-    await sql.begin((tx) => adopt(tx)); await reserve(); await fill(); return false;
-  }
-  if (!founders.length) throw new Error("name the founding curators in FOUNDERS before the first run");
-  await found(founders, { name: "Undersigned", test: cfg.testing || undefined, splitter: SPLITTER, markup: "markdown", reacts: Object.keys(REACTS), embedding: matching.method(), log_key: logKey.pub, operator_key: opKey.pub }); await reserve();
-  return true;
+  await sql.begin(async (tx) => { await adopt(tx); await declare(tx); }); await fill(); return true;
 }

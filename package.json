@@ -10,7 +10,7 @@
     "web"
   ],
   "scripts": {
-    "db": "bun tools/seed.ts",
+    "db": "bun tools/found.ts --test --yes",
     "api": "bun api/src/server.ts",
     "worker": "bun api/src/worker.ts",
     "embed": "python3 match/server.py",

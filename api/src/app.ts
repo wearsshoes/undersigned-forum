@@ -685,8 +685,8 @@ app.on(["GET", "DELETE"], "/mcp/:secret", (c) => c.body(null, 405));
 /** Called on a schedule: anything left over, expiries, a fresh signed fingerprint. */
 app.get("/tick", async (c) => { c.set("own", true);
   if (!cfg.cron || c.req.header("authorization") !== `Bearer ${cfg.cron}`) return c.json({ ok: false }, 401);
-  const { setup } = await import("./setup"), started = await setup(cfg.founders);
-  const w = await import("./worker"), jobs = await w.tick(45_000), size = (await w.tidy())?.size ?? null; await (await import("./health")).beat(); return c.json({ ok: true, started, jobs, checkpoint: size });
+  const { setup } = await import("./setup"), log = (await setup()) ? undefined : "there's no log yet. Start one with tools/found.ts";
+  const w = await import("./worker"), jobs = await w.tick(45_000), size = (await w.tidy())?.size ?? null; await (await import("./health")).beat(); return c.json({ ok: true, log, jobs, checkpoint: size });
 });
 
 /** Also on a schedule: ask Google what it kept. web/app/api/google gives it five minutes. */

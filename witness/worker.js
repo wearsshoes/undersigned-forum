@@ -1,7 +1,7 @@
 // The witness: a second copy of the record, kept by somebody other than the forum's own server, and a check that the forum never rewrites it.
 // A Cloudflare Worker with one Durable Object. Every 15 minutes it reads what's new, checks it against the signed fingerprint and against everything it saw before, and only then keeps it.
 // It serves the same addresses as the forum (/log, /log/entries, /log/views, /text, /names), so tools/audit.py and tools/restore.ts work on either.
-// It forgets the text of removed posts, and names that were taken away, like any mirror should. Anyone can run one: set FORUM and LOG_KEY. The more there are, run by different people, the more it's worth.
+// It forgets the text of removed posts, and names that were taken away, like any mirror should. Anyone can run one: set FORUM and LOG_KEY. RETIRE makes it let go of a test log. The more there are, run by different people, the more it's worth.
 const JSON_ = { "content-type": "application/json", "access-control-allow-origin": "*", "cache-control": "no-store" }, json = (x, status = 200) => new Response(JSON.stringify(x), { status, headers: JSON_ });
 const canon = (x) => x === null || typeof x !== "object" ? JSON.stringify(x) : Array.isArray(x) ? `[${x.map(canon).join(",")}]` : `{${Object.keys(x).sort().filter((k) => x[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canon(x[k])}`).join(",")}}`;
 const utf8 = (s) => new TextEncoder().encode(s), unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)), b64 = (b) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -12,6 +12,8 @@ const leaf = (d) => sha(Uint8Array.of(0), d), node = (a, b) => sha(Uint8Array.of
 const grow = async (tree, h) => { let l = 0; for (h = hex(h); tree.length && tree.at(-1)[0] === l; l++) h = await node(tree.pop()[1], h); tree.push([l, h]); };
 const rootOf = async (tree) => { if (!tree.length) return ""; let r = tree.at(-1)[1]; for (let i = tree.length - 2; i >= 0; i--) r = await node(tree[i][1], r); return r; };
 const EMPTY = { size: 0, rsize: 0, log: [], views: [], cp: null }, PAGES = 12;
+
+const TABLES = ["entries", "views", "texts", "wanted", "names", "wanted_names", "alarms"];
 
 export class Witness {
   constructor(ctx, env) {
@@ -26,7 +28,13 @@ export class Witness {
   async read(p) { const r = await fetch(this.env.FORUM + p, { headers: { accept: "application/json" } }); if (!r.ok) throw new Error(`${p.split("?")[0]} answered ${r.status}`); return r.json(); }
   /** Never keep what doesn't check out: go back to the last state that did, and say so for good. */
   alarm(why, claimed) { const s = this.get("good", EMPTY); this.q("delete from entries where id >= ?", s.size); this.q("delete from views where idx >= ?", s.rsize); this.put("now", s); this.put("target", null); if (this.q("select why from alarms order by t desc limit 1")[0]?.why !== why) this.q("insert or ignore into alarms values (?, ?, ?)", new Date().toISOString(), why, JSON.stringify(claimed ?? null)); this.put("ok", false); return { ok: false, why }; }
+  /** For a test log that has been wiped. RETIRE is set by hand, by whoever runs this witness, to the fingerprint of that log's first entry. Only a copy of that very log is let go, and the forum has no say in it. */
+  async retire() {
+    const old = this.env.RETIRE && this.q("select entry from entries where id=0")[0]; if (!old || hex(await leaf(utf8(old.entry))) !== this.env.RETIRE) return;
+    for (const t of TABLES) this.q(`delete from ${t}`); this.q("delete from kv where k <> 'key'");
+  }
   async look() {
+    await this.retire();
     const good = this.get("good", EMPTY); let s = this.get("now", EMPTY), cp = this.get("target", null), pages = 0;
     if (!cp) {
       const L = await this.read("/log"); cp = L.checkpoint; if (!cp) return { ok: true, why: "nothing there yet" };

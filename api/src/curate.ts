@@ -1,7 +1,7 @@
 import { badRule, badUsername, canonical, fold, hex, LIST, NAME, verify, type Rule } from "@forum/core";
 import { sql, type Tx } from "./config";
 import { append } from "./log";
-import { adopt, badSaid, heldBack, NOTYET, open, plain, refusal, saltOf, say, settle, unsay } from "./names";
+import { badSaid, heldBack, NOTYET, open, plain, refusal, saltOf, say, settle, unsay } from "./names";
 
 export interface View { name: string; rules: Rule[]; labels: string[]; key?: string; pinned?: { list: string; from?: string; read: string; about?: number }[] }
 const NONE: View = { name: "none", rules: [], labels: [] };
@@ -28,9 +28,6 @@ export const flags = (v: View) => v.rules.reduce((acc: any, r, i) => sql`${acc},
   : r.rule === "reacts" ? sql`(select case when count(*) >= ${r.min} then 'ok' else 'no' end from reacts r2 where r2.post=p.id and r2.log is not null ${r.by_author ? sql`` : sql`and r2.key <> p.key`})`
   : sql`(select case when ${(r as { rule: string }).rule === "on_list"} <> exists (select 1 from list_items l where l.owner=${r.of ?? v.key!} and l.list=${r.list} and l.post=p.id) then 'no' else 'ok' end)`} as ${sql(`f${i}`)}`, sql``);
 
-export async function found(founders: { name: string; key: string }[], rest: object) {
-  await sql.begin(async (tx) => { const e = await append(tx, "genesis", { ...rest, founders }); for (const f of founders) await tx`insert into curators (key, name, founder, log, last) values (${f.key}, ${f.name}, true, ${e.id}, ${e.id})`; if (await open(tx)) await adopt(tx); });
-}
 const leafOf = async (tx: Tx, id: number) => { const [r] = await tx`select leaf from log where id=${id}`; return r ? hex(new Uint8Array(r.leaf)) : null; };
 
 export async function applyAct(q: any): Promise<string | { entry: number }> {

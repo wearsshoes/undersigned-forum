@@ -1,6 +1,6 @@
 import "./setup";
 import { expect, test } from "bun:test";
-const { app } = await import("../api/src/app"), { step } = await import("../api/src/worker"), { append } = await import("../api/src/log"), { opKey, sql } = await import("../api/src/config"), { found } = await import("../api/src/curate");
+const { app } = await import("../api/src/app"), { step } = await import("../api/src/worker"), { append } = await import("../api/src/log"), { opKey, sql } = await import("../api/src/config"), { found } = await import("./setup");
 import { Forum, solve } from "@forum/core/client"; import { b64u, newKey, random, sign } from "@forum/core";
 const local = ((u: string, i?: RequestInit) => app.request(u.replace("http://x", ""), i)) as unknown as typeof fetch, agent = async () => { const f = new Forum("http://x", await newKey(), solve, local); f.view = "none"; return f; }, work = async () => { while (await step()); };
 const op = async (o: any) => { const x = { ...o, at: new Date().toISOString() }; return (await local("http://x/op", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: x, sig: await sign(opKey, "op", x) }) })).json() as any; };

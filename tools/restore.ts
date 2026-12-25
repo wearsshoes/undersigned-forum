@@ -35,7 +35,8 @@ await sql.begin(async (tx) => {
   await tx`insert into checkpoints ${(tx as any)({ size: cp.size, root: cp.root, rsize: cp.rsize, rroot: cp.rroot, t: cp.t, sig: cp.sig })}`;
   const by = new Map<string, { id: number; thread: number }>(), thread = new Map<number, number>();
   for (const x of E) {
-    if (x.kind === "genesis") { cuts = x.splitter ?? "s1"; for (const f of x.founders ?? []) await tx`insert into curators (key, name, founder, log, last) values (${f.key}, ${f.name}, true, ${x.id}, ${x.id})`; await adopt(tx); }
+    if (x.kind === "genesis") cuts = x.splitter ?? "s1";
+    if (x.founders) { for (const f of x.founders ?? []) await tx`insert into curators (key, name, founder, log, last) values (${f.key}, ${f.name}, true, ${x.id}, ${x.id})`; await adopt(tx); }
     if (x.kind === "username") { const n = await nameOf(x.id, x.username.name); if (n) await settle(tx, x.username.key, n, x.id, x.t, true); }
     if (x.kind === "link") await tx`insert into links (main, alias, log) values (${x.link.main}, ${x.link.alias}, ${x.id})`;
     if (x.kind === "rules") cuts = x.op.splitter;

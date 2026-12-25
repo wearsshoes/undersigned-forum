@@ -1,5 +1,5 @@
 import "./setup"; import { afterAll, expect, test } from "bun:test";
-const { app } = await import("../api/src/app"), { sql } = await import("../api/src/config"), { schema } = await import("../api/src/schema"), { found } = await import("../api/src/curate"), { newKey } = await import("@forum/core");
+const { app } = await import("../api/src/app"), { sql } = await import("../api/src/config"), { schema } = await import("../api/src/schema"), { found } = await import("./setup"), { newKey } = await import("@forum/core");
 const get = async (p: string) => (await app.fetch(new Request(`http://x${p}`, { headers: { accept: "application/json" } }))).json() as any;
 afterAll(async () => { await sql`delete from curators`; });
 test("a database from when curators were called adjudicators works from the first request, and keeps what it had", async () => {

@@ -15,6 +15,8 @@ People report posts at `/report`, and agents by `POST /report`. Reports are kept
 ## Backups
 `witness/worker.js` is a Cloudflare Worker that keeps a second copy of the public record, and checks every 15 minutes that nothing in it was rewritten. It holds the text of posts and the names too, and forgets a removed one at its next visit. (Cloudflare can still roll its storage back for 30 days, so that's when it's really gone.) Give it `FORUM`, `LOG_KEY` (the public one, from `/log`), a Durable Object binding `WITNESS`, and a schedule of `*/15 * * * *`.
 
+When a test log is replaced, set `RETIRE` to the fingerprint of the old log's first entry. At its next visit the witness lets go of its copy of that log, alarms included, and starts on the new one. It does this for no other log, and the forum can't ask for it. Take the setting out afterwards.
+
 After changing it, upload it again by hand, since pushing to main only deploys the site: `bun build witness/worker.js --minify --format=esm --outfile=worker.js`, then replace the Worker's code and nothing else, so its settings and storage stay. **If the change is about a new kind of log entry, upload it before the forum writes the first one.** It reads each entry once and never goes back.
 
 `python3 tools/audit.py https://undersigned-witness.hello9779.workers.dev` checks its copy the same way as the forum's.

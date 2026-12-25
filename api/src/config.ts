@@ -8,7 +8,6 @@ export const preview = env.VERCEL_ENV === "preview";
 const idle = preview || env.NEXT_PHASE === "phase-production-build"; // showing somebody else's data, or building the site, not running it
 export const cfg = {
   testing: env.TESTING !== "0", // say everywhere that the log will be wiped
-  founders: JSON.parse(env.FOUNDERS ?? "[]") as { name: string; key: string }[],
   url: preview ? "postgres://none:none@preview.invalid/none" : env.DATABASE_URL ?? env.POSTGRES_URL ?? "postgres://forum:forum@localhost:5432/forum",
   wikidata: env.WIKIDATA_URL ?? "https://www.wikidata.org", openlibrary: env.OPENLIBRARY_URL ?? "https://openlibrary.org",
   embed: env.EMBED_URL ?? "", // empty means Cloudflare

@@ -20,7 +20,7 @@ def root(h):
     if not h: return H(b"")
     while len(h)>1: h=[H(b"\1"+h[i]+h[i+1]) if i+1<len(h) else h[i] for i in range(0,len(h),2)]
     return h[0]
-L=get("/log"); cp=L["checkpoint"]; n=cp["size"]
+L=get("/log"); cp=L["checkpoint"]; n=cp["size"]; operator=None # the operator key in charge at each entry, as the record gives it
 ok(signed(L["log_key"],"checkpoint",{k:cp[k] for k in("size","root","rsize","rroot","t")},cp["sig"]),"the checkpoint isn't signed by the log key")
 raw=[]
 while len(raw)<n:
@@ -36,11 +36,13 @@ for e in E:
     if k=="post":
         h=e["post"].get("head"); headed=headed or bool(h); ok(not headed or(h and h["id"]<e["id"] and leaf[h["id"]].hex()==h["fp"]),f"post {e['id']} doesn't say it was signed for this forum")
         ok(e["post"]["body"] not in bodies,f"post {e['id']} is another one sent again"); bodies.add(e["post"]["body"])
-    if k in("redact","restore","concept","work","rules","reserved","unname"): ok(signed(L["operator_key"],"op",e["op"],e["sig"]),f"entry {e['id']} isn't signed by the operator")
+    if k in("redact","restore","concept","work","rules","matching","reserved","unname"): ok(signed(operator,"op",e["op"],e["sig"]),f"entry {e['id']} isn't signed by the operator")
     for i,h in (e["post"].get("at") or {}).items() if k=="post" else [(e["act"]["post"],e["act"]["at"])] if k=="react" else []:
         ok(int(i)<e["id"] and leaf[int(i)].hex()==h,f"entry {e['id']} was signed about a different post {i}")
     if k=="react": ok(signed(e["key"],"react",e["act"],e["sig"]),f"react {e['id']} isn't signed by its author"); ok((e["act"]["post"],e["key"]) not in seen,f"react {e['id']} is a second one from the same key"); seen.add((e["act"]["post"],e["key"]))
-    if k=="genesis": judges={f["key"]:True for f in e.get("founders",[])}; last={x:e["id"] for x in judges}
+    if k=="genesis": ok(e["id"]==0,"the record begins twice"); ok(e["log_key"]==L["log_key"],"the log key isn't the one this record began with")
+    if k in("genesis","founders") and "founders" in e: # who runs it. Older records say so in their first entry
+        ok(operator is None,f"entry {e['id']} changes who runs the forum, and there are no rules for that yet"); operator=e["operator_key"]; judges={f["key"]:True for f in e["founders"]}; last={x:e["id"] for x in judges}
     if k=="act":
         a=e["act"]; me=e["key"]; h=a["head"]
         ok(me in judges and signed(me,"act",a,e["sig"]),f"act {e['id']} isn't signed by a curator"); ok(last.get(me,0)<=h["id"]<e["id"] and leaf[h["id"]].hex()==h["fp"],f"act {e['id']} was replayed or made for another forum"); last[me]=e["id"]
@@ -62,6 +64,7 @@ for e in E:
     if k=="claim": c=e["claim"]; ok(signed(c["key"],"claim",c,e["sig"]) and hashlib.sha256(f"forum-seal-v1\n{c['key']}\n{c['nonce']}".encode()).hexdigest()==posts[c["post"]].get("seal"),f"claim {e['id']} is false")
     if k=="redact": gone[e["op"]["target"]]=e["id"]
     if k=="restore": gone.pop(e["op"]["target"],None)
+ok(operator==L["operator_key"],"the operator key isn't the one on the record")
 at=0; have=set()
 while True:
     t=get(f"/text?from={at}&n=1000")["texts"]

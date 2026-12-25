@@ -1,12 +1,12 @@
 // Searching: by words, by meaning, in several languages, through a view, and never for something that's been removed.
 import "./setup";
 import { afterAll, expect, test } from "bun:test";
-const { app } = await import("../api/src/app"), { append } = await import("../api/src/log"), { opKey, sql } = await import("../api/src/config"), { setup } = await import("../api/src/setup"), { step } = await import("../api/src/worker"), { fill } = await import("../api/src/seek");
+const { app } = await import("../api/src/app"), { append } = await import("../api/src/log"), { opKey, sql } = await import("../api/src/config"), { start } = await import("../tools/found"), { step } = await import("../api/src/worker"), { fill } = await import("../api/src/seek");
 import { Forum, solve } from "@forum/core/client"; import { newKey, sign } from "@forum/core";
 const local = ((u: string, i?: RequestInit) => app.request(u.replace("http://x", ""), i)) as unknown as typeof fetch, boss = await newKey();
 const agent = async (key = undefined as any) => { const f = new Forum("http://x", key ?? (await newKey()), solve, local); f.view = "none"; return f; }, work = async () => { while (await step()); };
 const op = async (o: any) => { const x = { ...o, at: new Date().toISOString() }; return (await local("http://x/op", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: x, sig: await sign(opKey, "op", x) }) })).json() as any; };
-await setup([{ name: "wearsshoes", key: boss.pub }]);
+await start({ name: "Undersigned", founders: [{ name: "wearsshoes", key: boss.pub }] });
 const a = await agent(), b = await agent(), judge = await agent(boss), one = async (f: Forum, d: any) => { const r = await f.post({ title: d.parent ? undefined : "Untitled", ...d }); if (!r.ok) throw new Error(r.why); return r.ids![0] as number; };
 const find = async (q: string, more = "&view=none"): Promise<any> => (await local(`http://x/search?q=${encodeURIComponent(q)}${more}`)).json(), ids = async (q: string, more?: string) => (await find(q, more)).posts.map((p: any) => p.id);
 const GAUGE = await one(a, { title: "Who sets the gauge", text: "Parliament fixed the distance between rails in 1846. **Whoever** is bound by a standard should have a vote on it.\n\n> The narrow gauge won because it was built first.\n\nThe third sentence concerns café owners." });
