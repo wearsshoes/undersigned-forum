@@ -16,7 +16,8 @@ function outside(u: URL) {
 }
 /** A stand-in for Google: knows nobody until the DNS record is there, and says of each page what a test told it to. */
 export const google = { dns: false, joined: false, quota: 1e9, asked: [] as string[], says: {} as Record<string, any>, async answer(r: Request, p: string) {
-  if (p === "/token") { const jwt = new URLSearchParams(await r.text()).get("assertion")!.split("."); return Response.json(JSON.parse(atob(jwt[1]!.replace(/-/g, "+").replace(/_/g, "/"))).iss === "forum@test" && jwt[2]!.length > 300 ? { access_token: "t" } : { error: "invalid_grant" }); }
+  if (p === "/v1/token") { const q = (await r.json()) as any; return Response.json(q.subjectToken === `word for https:${q.audience}` && q.audience.startsWith("//iam.googleapis.com/projects/12345/") ? { access_token: "us" } : { error: "invalid_grant" }); }
+  if (p === "/v1/projects/-/serviceAccounts/search@forum.iam.gserviceaccount.com:generateAccessToken") return r.headers.get("authorization") === "Bearer us" ? Response.json({ accessToken: "t" }) : new Response("{}", { status: 401 });
   if (r.headers.get("authorization") !== "Bearer t") return new Response("{}", { status: 401 });
   if (p === "/siteVerification/v1/token") return Response.json({ method: "DNS_TXT", token: "google-site-verification=abc" }); if (p === "/siteVerification/v1/webResource") return Response.json({}, { status: google.dns ? 200 : 400 });
   if (p.startsWith("/webmasters/v3/sites/") && r.method === "PUT") { google.joined = true; return new Response(null, { status: 204 }); }
@@ -24,7 +25,7 @@ export const google = { dns: false, joined: false, quota: 1e9, asked: [] as stri
   const path = new URL(((await r.json()) as any).inspectionUrl).pathname; google.asked.push(path); return Response.json({ inspectionResult: { indexStatusResult: google.says[path] ?? { verdict: "NEUTRAL", coverageState: "URL is unknown to Google" } } });
 } };
 const stub = Bun.serve({ port: 0, async fetch(r) {
-  const u = new URL(r.url), p = u.pathname; if (/^\/(token|v1|siteVerification|webmasters)/.test(p)) return google.answer(r, p); if (r.method === "GET") return outside(u);
+  const u = new URL(r.url), p = u.pathname; if (/^\/(v1|siteVerification|webmasters)/.test(p)) return google.answer(r, p); if (r.method === "GET") return outside(u);
   const q = (await r.json()) as any;
   if (p === "/embed") return Response.json({ vectors: q.texts.map((t: string) => [...simhash(t)].map((b) => (b === "1" ? 1 : -1))) });
   if (p === "/spam") { spamCalls.push(q); if (/quota is gone/.test(q.content)) return new Response("", { status: 429 }); return Response.json({ Score: /buy cheap/i.test(q.content) ? 6 : 0 }); }

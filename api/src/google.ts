@@ -1,20 +1,23 @@
 // Once a day, ask Google what became of each page we let it list: kept, read and refused, or not looked at yet. A growing share of refusals is the only early sign that Google thinks less of the site.
 // It's for the people running the forum. It never decides what's shown or listed, or Google would be the adjudicator.
-import { b64u, utf8 } from "@forum/core";
+import { getVercelOidcToken } from "@vercel/functions/oidc";
 import { cfg, sql } from "./config";
 import { listed } from "./search";
 
 const host = () => new URL(cfg.site).hostname, property = () => `sc-domain:${host()}`;
-const READ = "https://www.googleapis.com/auth/webmasters.readonly", JOIN = "https://www.googleapis.com/auth/siteverification https://www.googleapis.com/auth/webmasters";
+const READ = ["https://www.googleapis.com/auth/webmasters.readonly"], JOIN = ["https://www.googleapis.com/auth/siteverification", "https://www.googleapis.com/auth/webmasters"];
 class Trouble extends Error {}
-/** A pass for an hour, from the key file Google gives a service account. */
-async function pass(scope: string): Promise<string> {
-  let k: any; try { k = JSON.parse(cfg.google.key); if (!k.client_email || !k.private_key) throw 0; } catch { throw new Trouble("GOOGLE_KEY isn't the key file Google gave"); }
-  const uri = k.token_uri ?? "https://oauth2.googleapis.com/token", now = Math.floor(Date.now() / 1000), part = (o: object) => b64u(utf8(JSON.stringify(o)));
-  const der = Buffer.from(k.private_key.replace(/-----[^-]+-----|\s/g, ""), "base64"), key = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]).catch(() => { throw new Trouble("GOOGLE_KEY isn't the key file Google gave"); });
-  const claim = `${part({ alg: "RS256", typ: "JWT" })}.${part({ iss: k.client_email, scope, aud: uri, iat: now, exp: now + 3600 })}`, sig = b64u(new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, utf8(claim))));
-  const r = await fetch(uri, { method: "POST", body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${claim}.${sig}` }), signal: AbortSignal.timeout(20_000) }), x = (await r.json().catch(() => ({}))) as any;
-  if (!x.access_token) throw new Trouble(`Google didn't accept GOOGLE_KEY: ${x.error ?? r.status}`); return x.access_token;
+/** Vercel's word for which project is asking, signed and good for minutes. Tests put their own here. */
+export const vercel = { word: (audience: string) => getVercelOidcToken({ audience }) };
+/** A pass for an hour. There's no key to keep: Google trusts Vercel's word that this is the forum's live site, and lets it act as one account with no other powers. tools/google-setup.sh arranges that. */
+async function pass(scopes: string[]): Promise<string> {
+  const m = /^(\d+)[ :](\S+@\S+\.iam\.gserviceaccount\.com)$/.exec(cfg.google.account.trim()); if (!m) throw new Trouble("GOOGLE_ACCOUNT isn't the line tools/google-setup.sh printed");
+  const pool = `//iam.googleapis.com/projects/${m[1]}/locations/global/workloadIdentityPools/vercel/providers/vercel`, post = async (what: string, url: string, body: object, token?: string) => {
+    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...(token && { authorization: `Bearer ${token}` }) }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) }), x = (await r.json().catch(() => ({}))) as any, got = x.access_token ?? x.accessToken;
+    if (!got) throw new Trouble(`${what}: ${x.error?.status ?? (typeof x.error === "string" ? x.error : r.status)}`); return got as string; };
+  const word = await vercel.word(`https:${pool}`).catch(() => { throw new Trouble("Vercel didn't say who we are"); });
+  const us = await post("Google doesn't trust Vercel's word for who we are", `${cfg.google.sts}/v1/token`, { grantType: "urn:ietf:params:oauth:grant-type:token-exchange", audience: pool, scope: "https://www.googleapis.com/auth/cloud-platform", requestedTokenType: "urn:ietf:params:oauth:token-type:access_token", subjectToken: word, subjectTokenType: "urn:ietf:params:oauth:token-type:jwt" });
+  return post("Google won't let us act as the forum's account", `${cfg.google.iam}/v1/projects/-/serviceAccounts/${m[2]}:generateAccessToken`, { scope: scopes, lifetime: "3600s" }, us);
 }
 const call = (token: string, method: string, url: string, body?: object) => fetch(url, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(30_000) });
 /** Search Console has refused to add new service accounts as users since April 2026. So ours shows that it controls the domain, the way a person does: with a record in its DNS. */
@@ -33,7 +36,7 @@ export const fate = (r: any): Fate => r?.verdict === "PASS" ? "kept" : /^crawled
 const PAGES = ["", "/about", "/privacy", "/accessibility", "/log"], DAILY = 1900; // Google answers 2,000 a day
 /** Ask about as many pages as there's time for, those asked longest ago first. */
 export async function look(ms: number): Promise<{ ok: boolean; why?: string; asked?: number; left?: number }> {
-  if (!cfg.google.key) return { ok: true, why: "no GOOGLE_KEY, so Google isn't asked" };
+  if (!cfg.google.account) return { ok: true, why: "no GOOGLE_ACCOUNT, so Google isn't asked" };
   const end = Date.now() + ms, say = (why: string | null) => sql`insert into meta (k, v) values ('google', ${sql.json({ why, t: new Date().toISOString() })}) on conflict (k) do update set v = excluded.v`;
   try {
     const posts = cfg.testing ? [] : (await listed(undefined, 1e6)).map((p) => p.id), all = [...PAGES.map((path) => ({ path, post: null as number | null })), ...posts.map((id) => ({ path: `/p/${id}`, post: id as number | null }))];
@@ -54,7 +57,7 @@ export async function look(ms: number): Promise<{ ok: boolean; why?: string; ask
 }
 /** For the alarm. Quiet about a new site, where refusals are normal, and loud about a jump. */
 export async function worries(): Promise<string[]> {
-  if (!cfg.google.key || !(await sql`select to_regclass('public.google_days') t`)[0]!.t) return [];
+  if (!cfg.google.account || !(await sql`select to_regclass('public.google_days') t`)[0]!.t) return [];
   const out: string[] = [], [m] = await sql`select v from meta where k='google'`; if (m?.v.why) out.push(`the daily look at Google didn't work: ${m.v.why}`); else if (m && Date.now() - Date.parse(m.v.t) > 50 * 36e5) out.push("Google hasn't been asked about our pages for two days");
   const days = await sql`select kept, refused, refused::float8 / (kept + refused) share from google_days where day > (now() at time zone 'utc')::date - 15 and kept + refused >= 20 order by day`, a = days[0], b = days.at(-1);
   if (a && b && b.share >= 0.3 && b.share - a.share >= 0.2) out.push(`Google now refuses ${Math.round(b.share * 100)}% of the posts it has read, up from ${Math.round(a.share * 100)}% two weeks ago. Spam may be getting through: see tools/google.ts`);

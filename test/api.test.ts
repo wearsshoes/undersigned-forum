@@ -403,12 +403,11 @@ test("search engines may list a post once one adjudicator lets it through and th
   await sql`update edges set matched=null where src=${off}`; await sql`update posts set t = now() - interval '4 days' where id=${off}`; expect(await mayList(off)).toBe(false); // not compared yet isn't through
 });
 test("Google is asked each day what it kept, and the alarm hears about trouble and jumps, not about a new site", async () => {
-  const { google } = await import("./setup"), { cfg } = await import("../api/src/config"), { fate, worries } = await import("../api/src/google"), site = cfg.site, get = async (p: string, s = "cron") => (await local(`http://x${p}`, { headers: { authorization: `Bearer ${s}` } })).json() as any; cfg.site = "https://forum.test";
+  const { google } = await import("./setup"), { cfg } = await import("../api/src/config"), { fate, vercel, worries } = await import("../api/src/google"), site = cfg.site, get = async (p: string, s = "cron") => (await local(`http://x${p}`, { headers: { authorization: `Bearer ${s}` } })).json() as any; cfg.site = "https://forum.test";
   try {
-    for (const p of ["/google", "/google/report"]) expect(await get(p, "wrong")).toEqual({ ok: false }); expect((await get("/google")).why).toContain("no GOOGLE_KEY"); expect(await worries()).toEqual([]);
-    cfg.google.key = "oops"; expect((await get("/google")).why).toContain("isn't the key file"); expect((await who.get("/health")).problems.join()).toContain("isn't the key file");
-    const k = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]), pem = `-----BEGIN PRIVATE KEY-----\n${Buffer.from(await crypto.subtle.exportKey("pkcs8", k.privateKey)).toString("base64").replace(/.{64}/g, "$&\n")}\n-----END PRIVATE KEY-----\n`;
-    cfg.google.key = JSON.stringify({ client_email: "forum@test", private_key: pem, token_uri: `${process.env.GOOGLE_URL}/token` });
+    for (const p of ["/google", "/google/report"]) expect(await get(p, "wrong")).toEqual({ ok: false }); expect((await get("/google")).why).toContain("no GOOGLE_ACCOUNT"); expect(await worries()).toEqual([]);
+    cfg.google.account = "oops"; expect((await get("/google")).why).toContain("isn't the line"); expect((await who.get("/health")).problems.join()).toContain("isn't the line"); cfg.google.account = "12345 search@forum.iam.gserviceaccount.com";
+    vercel.word = async () => { throw new Error("not on Vercel"); }; expect((await get("/google")).why).toBe("Vercel didn't say who we are"); vercel.word = async () => "somebody else"; expect((await get("/google")).why).toBe("Google doesn't trust Vercel's word for who we are: invalid_grant"); vercel.word = async (x) => `word for ${x}`;
     expect((await get("/google")).why).toBe("Google needs a TXT record on forum.test: google-site-verification=abc"); google.dns = true; google.says["/"] = { verdict: "PASS", coverageState: "Submitted and indexed", lastCrawlTime: "2026-12-24T00:00:00Z" };
     expect(await get("/google")).toEqual({ ok: true, asked: 5, left: 0 }); expect(google.asked.some((p) => p.startsWith("/p/"))).toBe(false); expect(await worries()).toEqual([]); // a test's posts are held back, so there's nothing to ask
     cfg.testing = false; const ids = (await (await import("../api/src/search")).listed()).map((p) => p.id); expect(ids.length).toBe(1); google.says[`/p/${ids[0]}`] = { verdict: "NEUTRAL", coverageState: "Crawled - currently not indexed", lastCrawlTime: "2026-12-24T00:00:00Z" };
@@ -418,7 +417,7 @@ test("Google is asked each day what it kept, and the alarm hears about trouble a
     await sql`delete from google_days`; await sql`insert into google_days values (current_date - 10, 10, 30, 0, 0), (current_date, 12, 30, 0, 0)`; expect(await worries()).toEqual([]); // mostly refused from the start is a new site
     await sql`update google_days set kept=35, refused=5 where day=current_date - 10`; expect((await worries()).join()).toContain("refuses 71% of the posts it has read, up from 13%");
     expect([{ verdict: "NEUTRAL", coverageState: "Excluded by ‘noindex’ tag", lastCrawlTime: "x" }, { verdict: "NEUTRAL", coverageState: "Discovered - currently not indexed" }, { pageFetchState: "SOFT_404" }, { coverageState: "Crawled – currently not indexed" }, undefined].map(fate)).toEqual(["other", "waiting", "refused", "refused", "waiting"]);
-  } finally { cfg.site = site; cfg.google.key = ""; cfg.testing = true; google.asked.length = 0; await sql`delete from google_days`; await back(); }
+  } finally { cfg.site = site; cfg.google.account = ""; cfg.testing = true; google.asked.length = 0; await sql`delete from google_days`; await back(); }
 });
 test("wide and deep conversations come in capped pieces, and following `next` reaches every post once", async () => {
   const wide = await plant(141, "FROM"), t = await talk(wide); expect(t.posts.length).toBe(30); expect(t).toMatchObject({ total: 141, latest: wide + 140 }); expect(t.posts[0].more).toBe(111); expect(t.posts[1].id).toBe(wide + 140);

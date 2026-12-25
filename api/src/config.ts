@@ -20,7 +20,7 @@ export const cfg = {
   work: { tries: Number(env.WORK_TRIES ?? 300), maxParts: 96, easyPerHour: Number(env.EASY_PER_HOUR ?? 200) }, // about 1 second a part in Node on one thread, 3 in a browser
   callsPerMonth: Number(env.CALLS_PER_MONTH ?? 900_000), // Vercel's free plan allows a million, and going over pauses the whole account
   oopspam: { key: env.OOPSPAM_KEY ?? "", url: env.OOPSPAM_URL ?? "https://api.oopspam.com/v1/spamdetection", hideAt: 3 },
-  google: { key: env.GOOGLE_KEY ?? "", search: env.GOOGLE_URL ?? "https://searchconsole.googleapis.com", accounts: env.GOOGLE_URL ?? "https://www.googleapis.com" }, // a service account's key file, to ask Google each day what it kept. See google.ts
+  google: { account: env.GOOGLE_ACCOUNT ?? "", search: env.GOOGLE_URL ?? "https://searchconsole.googleapis.com", accounts: env.GOOGLE_URL ?? "https://www.googleapis.com", sts: env.GOOGLE_URL ?? "https://sts.googleapis.com", iam: env.GOOGLE_URL ?? "https://iamcredentials.googleapis.com" }, // who we are at Google, to ask each day what it kept. Not a secret. See google.ts
   maxChars: 3000, maxParts: 25, perHour: Number(env.POSTS_PER_HOUR ?? 30),
   cutoff: Number(env.HIT_CUTOFF ?? 320), // "about the same thing": decides whether a post matches what it cites
   close: Number(env.CLOSE_CUTOFF ?? 300), // "takes this sentence up", and "already said": what readers are shown
