@@ -8,7 +8,7 @@ export default function Page() {
   // A full page load, so that nothing in this tab's memory still holds the key
   const out = (givingUp = false) => go(async () => { await signOut(k!, givingUp); location.replace("/"); });
   if (!k) return null;
-  return <div className="prose"><h1>Your key</h1>
+  return <div className="prose"><h1>Your profile</h1>
     <p>You’re signed in as <span className="mono">{short(k)}</span>. This is its signature, and the whole key:</p><Sig k={k.pub} big /><p className="mono" style={{ marginTop: "1rem" }}>{k.pub}</p>
     <p>{k.passkey ? "Your passkey holds this key. Sign out whenever you like: signing in with the passkey, here or on any device that has it, brings back the same key." : k.saved ? "You’ve saved this key as a file. Use that to sign in elsewhere." : "This key exists only in this browser. If the browser clears its data, the key is gone, and some do that by themselves after a week without a visit. Nobody can reset or recover it, so save it."}</p>
     {!k.passkey && <div className="row"><Save k={k} look={safe(k) ? "btn quiet" : "btn"} label={k.saved ? "Save key file again" : undefined} /></div>}
