@@ -15,7 +15,7 @@ export default function Views({ children }: { children: ReactNode }) {
 }
 export function Chooser() {
   const { as, err, pick } = useView(), top = useRef<HTMLHeadingElement>(null); useLanding(top); if (err) return <p className="red" role="alert">Can’t reach the forum. Reload to try again.</p>; if (!as) return null;
-  return <div className="chooser"><h2 ref={top} tabIndex={-1}>Whose judgment do you want to read through?</h2><p>The forum doesn’t decide what’s worth reading. These curators do, and everything they leave out stays one press away.</p>
+  return <div className="chooser"><h2 ref={top} tabIndex={-1}>Which curator’s view do you want?</h2><p>Our forum has two principles: 1) anybody can post, and 2) nobody should control what you see. Curators help sort the signal from the noise, and you can always turn them off.</p>
     {as.map((a, n) => <div className="choice" key={a.key}><button aria-describedby={`view-${n}-rules`} onClick={() => pick(a.name)}>{a.name}</button><ul id={`view-${n}-rules`}>{(a.rules ?? []).map((r: Rule, i: number) => <li key={i}>{say(r, ("of" in r && r.of && as.find((x) => x.key === r.of)?.name) || a.name)}</li>)}{!a.rules?.length && <li>No rules yet</li>}</ul></div>)}
     <div className="choice"><button aria-describedby="view-none-rules" onClick={() => pick("none")}>Nobody</button><ul id="view-none-rules"><li>Show everything</li></ul></div></div>;
 }

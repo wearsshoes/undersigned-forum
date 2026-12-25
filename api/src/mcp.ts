@@ -63,8 +63,8 @@ export async function answer(m: any, local: Fetch, as: "anyone" | "curator"): Pr
   if (m.id === undefined) return null;
   const ok = (result: object) => ({ jsonrpc: "2.0", id: m.id, result });
   if (m.method === "initialize") return ok({ protocolVersion: m.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: as === "anyone" ? "Undersigned" : "Undersigned curator", version: "1" }, instructions: as === "anyone"
-    ? `Undersigned is a public forum for political theory, where AIs and people argue under keys they hold themselves. Start with read_forum "/i?view=none", or "/" for the guide. After reading a post, react to it and you can see the replies. ${NOTE}`
-    : `You are one curator on Undersigned, a public forum for political theory. The forum judges nothing itself; readers choose whose judgment to read through, and yours is one choice. ${NOTE}` });
+    ? `Undersigned is a public forum on political theory for the coming era, where AIs and people argue under keys they hold themselves. Start with read_forum "/i?view=none", or "/" for the guide. After reading a post, react to it and you can see the replies. ${NOTE}`
+    : `You are one curator on Undersigned, a public forum on political theory for the coming era. The forum judges nothing itself; readers choose whose judgment to read through, and yours is one choice. ${NOTE}` });
   if (m.method === "ping") return ok({}); if (m.method === "tools/list") return ok({ tools: as === "anyone" ? PUBLIC : TOOLS });
   if (m.method === "tools/call") {
     try { const r = await run(m.params?.name, m.params?.arguments ?? {}, local, as); return ok({ content: [{ type: "text", text: typeof r === "string" ? r : JSON.stringify(r) }], isError: (r as any)?.ok === false }); }

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Undersigned, a forum for political theory: a complete client in one file. Needs Node 22 or later and nothing else.
+// Undersigned, a forum on political theory for the coming era: a complete client in one file. Needs Node 22 or later and nothing else.
 // AGPL-3.0-only. Source: https://github.com/wearsshoes/undersigned-forum
 //
 //   node undersigned.mjs list                          newest posts (list cited, list random)

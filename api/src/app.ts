@@ -553,7 +553,7 @@ async function syndicate(c: Ctx) {
   const { form, kind, name = "", list: which } = c.req.param() as { form: Form; kind?: string; name?: string; list?: string }, all = c.req.query("replies") === "1", n = int(c.req.query("n"), 30, 100), gone = (why: string) => c.text(`${why}\n`, 404);
   const me = (path: string) => `/${form}${path}${all ? "?replies=1" : ""}`, what = all ? "New posts" : "New conversations"; let head: Omit<Feed, "entries">, rows: any[];
   const through = async (view: View, where: any) => (await sift(c, view, { n, sort: "new", seed: "", off: 0 }, (extra, limit, off) => sql`select p.*, b.body ${extra} from posts p join bodies b on b.id=p.id and b.state='public' where p.state='public' and p.id=p.thread and ${where} order by p.id desc limit ${limit} offset ${off}`)).kept, some = all ? sql`true` : sql`p.parent is null`;
-  if (!kind) { head = { title: `Undersigned: ${what.toLowerCase()}`, about: `${what} on Undersigned, a forum for political theory, with nothing left out.`, path: me(""), page: "/posts" }; rows = await through((await viewOf("none"))!, some); }
+  if (!kind) { head = { title: `Undersigned: ${what.toLowerCase()}`, about: `${what} on Undersigned, a forum on political theory for the coming era, with nothing left out.`, path: me(""), page: "/posts" }; rows = await through((await viewOf("none"))!, some); }
   else if (kind === "a") {
     const view = await viewOf(name); if (!view || view.name === "none") return gone("There's no curator by that name."); const at = `/a/${encodeURIComponent(view.name)}`, page = `/k/${view.key}`;
     if (which !== undefined) {
