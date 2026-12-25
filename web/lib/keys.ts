@@ -3,8 +3,10 @@ import { useEffect, useSyncExternalStore } from "react"; import { ALIAS_GAP, ali
 /** Your key is 32 secret bytes. They live in this browser, and leave it only when you save them. */
 export interface Mine extends KeyPair { seed: Uint8Array; saved?: boolean; passkey?: boolean }
 const db = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open("undersigned", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+/** Is there anything to open? Only looking mustn't make the store: if somebody leaves while it's being made, Chrome won't open it again until it's restarted, and they couldn't sign in. */
+const kept = async () => { try { return (await indexedDB.databases()).some((d) => d.name === "undersigned"); } catch { return true; } }; // a browser that can't say is asked by opening it
 export const kv = {
-  get: async <T,>(k: string) => { const d = await db(); return new Promise<T | undefined>((ok, no) => { const r = d.transaction("kv").objectStore("kv").get(k); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); },
+  get: async <T,>(k: string) => { if (!(await kept())) return undefined; const d = await db(); return new Promise<T | undefined>((ok, no) => { const r = d.transaction("kv").objectStore("kv").get(k); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); },
   /** Reads and writes in one step, so two tabs can't overwrite each other. Returning undefined deletes, throwing changes nothing. */
   change: async <T,>(k: string, f: (old: T | undefined) => T | undefined) => { const d = await db(); return new Promise<T | undefined>((ok, no) => { const t = d.transaction("kv", "readwrite"), s = t.objectStore("kv"), r = s.get(k); let v: T | undefined, bad: unknown; r.onsuccess = () => { try { v = f(r.result); } catch (e) { bad = e; return t.abort(); } if (v === undefined) s.delete(k); else s.put(v, k); }; t.oncomplete = () => ok(v); t.onabort = () => no(bad ?? t.error); }); },
 };
