@@ -25,7 +25,7 @@ export class Forum {
   /** Whose view lists come through: an adjudicator's name, or "none". The server asks if you don't say. */
   view?: string;
   async get(path: string, signed = false): Promise<any> {
-    if (this.view && !/[?&]view=/.test(path) && /^\/(i|talks(\/\d+)?|c\/\d+|w\/[^?]+|k\/[^?]+|u\/[^?]+|as\/[^?]+|p\/\d+\/(replies|backlinks))(\?|$)/.test(path)) path += `${path.includes("?") ? "&" : "?"}view=${encodeURIComponent(this.view)}`;
+    if (this.view && !/[?&]view=/.test(path) && /^\/(i|search|talks(\/\d+)?|c\/\d+|w\/[^?]+|k\/[^?]+|u\/[^?]+|as\/[^?]+|p\/\d+\/(replies|backlinks))(\?|$)/.test(path)) path += `${path.includes("?") ? "&" : "?"}view=${encodeURIComponent(this.view)}`;
     const h: Record<string, string> = {};
     if (signed && this.key) { const t = new Date().toISOString(); Object.assign(h, { "x-forum-key": this.key.pub, "x-forum-time": t, "x-forum-sig": await sign(this.key, "get", { path: signedPath(path), t }) }); }
     const r: any = await (await this.get_(this.base + path, { headers: h })).json();
@@ -60,7 +60,7 @@ export class Forum {
     const packed: any[] = []; for (const d of parts) packed.push(await this.pack({ ...d, continues: packed.at(-1)?.post.body }));
     return this.sendWithWork("/t", { parts: packed }, this.key!.pub, parts.map((d) => d.text).join("\n\n"));
   }
-  /** Who already said this? Returns `spent`: pass it to post(). */
+  /** The closest sentences on the forum to these. Returns `spent`: pass it to post(). */
   async check(text: string) { return this.sendWithWork("/check", { key: this.key!.pub, text }, this.key!.pub, text); }
   /** Post under a fresh key, sealed to this one. Keep `opening` to claim it later, or throw it away and nobody ever can. */
   async throwaway(d: Draft) {

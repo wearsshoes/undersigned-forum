@@ -4,7 +4,7 @@
 import Link from "next/link"; import { createElement as h, Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { deal, parse, reread, safeUrl, sentenceAt, units, type Nodes } from "@forum/core/markdown"; import { curl } from "./curl"; import { tongue } from "./langs";
 interface Seg { n: number; el: ReactNode }
-export interface Pick { on?: number[]; up?: Record<number, number>; onPick?: (n: number) => void; after?: ReactNode; keys?: boolean }
+export interface Pick { on?: number[]; up?: Record<number, number>; onPick?: (n: number) => void; after?: ReactNode; keys?: boolean; at?: number }
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } }, FEW = 5;
 /** Notes go by letter, since numbers belong to sentences: a to z, then aa, ab. */
 const letter = (i: number): string => (i < 26 ? "" : letter(Math.floor(i / 26) - 1)) + String.fromCharCode(97 + (i % 26));
@@ -26,9 +26,9 @@ function Picture({ url, alt }: { url: string; alt: string }) {
 /** How a keyboard or a screen reader picks a sentence. Unseen until it has focus. `after` comes straight after the last one picked: the way on to what can be done with it. `out` is for one that stands before its paragraph or heading, so as not to be part of it. `keys` false leaves them all out, so that a post can be read straight through. */
 const Key = ({ n, on, up, onPick, after, keys = true, out }: Pick & { n: number; out?: boolean }) => { const c = up?.[n], x = out ? "key out" : "key"; return !onPick || !keys ? null : <><button type="button" className={x} data-key={n} aria-pressed={!!on?.includes(n)} onClick={() => onPick(n)}>Sentence {n}{c ? `, taken up by ${c}` : ""}</button>{n === on?.at(-1) && after}</>; };
 /** `lead` is where the sentence begins, and carries its number. The rest of it, in another cell or after a break, doesn't repeat it. `keyed` means its button has been drawn already. */
-function Sentence({ n, lead, keyed, on, up, onPick, after, keys, children }: Pick & { n: number; lead: boolean; keyed?: boolean; children: ReactNode }) {
+function Sentence({ n, lead, keyed, on, up, onPick, after, keys, at, children }: Pick & { n: number; lead: boolean; keyed?: boolean; children: ReactNode }) {
   const picked = !!on?.includes(n), c = up?.[n], no = lead && <sup className={c ? "v up" : "v"} aria-hidden="true" title={c ? `${c} ${c === 1 ? "reply takes" : "replies take"} this up` : undefined}>{n}</sup>; if (!onPick) return picked ? <span className="s on">{no}{children}</span> : <>{no}{children}</>;
-  return <span className={picked ? "s on" : "s"} data-n={n} onClick={(e) => { if ((e.target as Element).closest("a, button") || String(getSelection())) return; onPick(n); }}>
+  return <span className={`s${picked ? " on" : ""}${n === at ? " at" : ""}`} data-n={n} onClick={(e) => { if ((e.target as Element).closest("a, button") || String(getSelection())) return; onPick(n); }}>
     {lead && !keyed && <Key {...{ n, on, up, onPick, after, keys }} />}{no}{children}</span>;
 }
 function Marked({ src, ends, pick, id, cap, sign }: { src: string; ends: number[]; pick: Pick; id: string; cap: boolean; sign?: ReactNode }) {

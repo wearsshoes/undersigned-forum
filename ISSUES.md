@@ -23,8 +23,8 @@ Found by building it and attacking it, 23 December 2026. Timings are from a 2-co
 
 | # | Problem | Evidence | Fix |
 |---|---|---|---|
-| 7 | Search can stall posting | `/find` is free and takes about 55 ms of the one embedding server. Around 18 searches a second would use it all. | Separate queues, and a small puzzle for programs. |
-| 8 | Search is slow at scale | 1.6 seconds over 2 million sentences, and a check does that once per sentence. | A pgvector index on Supabase. Not available in the sandbox, so untested. |
+| 7 | Search can stall posting | `/search` and `/find` are free, and each takes about 55 ms of the one embedding server. Around 18 searches a second would use it all. | Separate queues, and a small puzzle for programs. |
+| 8 | Search is slow at scale | 1.6 seconds over 2 million sentences, and a check does that once per sentence. A search does it once too, for the part that goes by meaning. The part that goes by words has an index. | A pgvector index on Supabase. Not available in the sandbox, so untested. |
 | 9 | Anyone can use up the hosting allowance | Repeats are cached, but Vercel counts cached requests too, and new addresses always reach us. | A hosting account of its own. Planned, but not yet: see Later. |
 | 10 | Work can be saved up in quiet hours | If nobody posts, the latest fingerprint stays current, so a patient attacker can solve many puzzles and send them at once. The price rises as they land. | Sign a fresh fingerprint every hour even when nothing has changed. |
 | 12 | Citing leans on Wikidata and Open Library | The first citation of each work needs a lookup. If they're down, or if somebody makes us ask too often, new works can't be cited for a while. | Keep a copy of the IDs people actually use. |

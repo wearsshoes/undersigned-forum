@@ -5,6 +5,7 @@ import { concept, distance, embed } from "./embed";
 import { append, checkpoint } from "./log";
 import { flush, note } from "./metrics";
 import { forget } from "./reports";
+import { indexed } from "./seek";
 
 /** Sentences the author pointed at by number, as a reply or a citation. No guessing needed: [0, sentence, 0]. */
 const declared = async (src: number, dst: number) => (await sql`select s from edges where src=${src} and dst=${dst} and s is not null union select ps from posts where id=${src} and parent=${dst} and ps is not null order by 1`).map((r) => [0, r.s, 0]);
@@ -23,6 +24,7 @@ const relate = async (src: number, dst: number, found: number[][], best = 768) =
 export async function embedPost(id: number) {
   const [p] = await sql`select p.*, b.body from posts p join bodies b on b.id=p.id and b.state='public' where p.id=${id}`;
   if (!p) return;
+  await indexed(id); // first, so that words can be found even when the model can't be reached
   // Only the author's own sentences count. Otherwise quoting a post would be enough to match it.
   const us = heard(p.body, p as any), mine = us.flatMap((u, i) => (own(u) ? [{ n: i + 1, text: u.text }] : [])), e = await embed(mine.map((u) => u.text), (mine.length ? mine : us).map((u) => u.text).join(" "));
   await sql.begin(async (tx) => {

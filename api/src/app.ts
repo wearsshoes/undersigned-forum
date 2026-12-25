@@ -15,6 +15,7 @@ import { applyAct, choices, flags, judge, viewOf, type View } from "./adjudicate
 import { abouts, badSigned, faces, holder, keepPen, link, NOTYET as NAMELESS, open as named, profile, refusal, signature, take, unname } from "./names";
 import { passages } from "./passages";
 import { listed, newest, within } from "./search";
+import { books, drop, people, ready as indexReady, seek } from "./seek";
 import { screen } from "./spam";
 import { details, grow, ready, roots, type Branch } from "./talks";
 import { find as findWork, Unreachable, work, WORK_ID } from "./works";
@@ -44,7 +45,7 @@ app.use("*", async (c, next) => {
   if (++since >= 25) { const n = since; since = 0; const [u] = await sql`insert into usage values (${now}, ${n}) on conflict (month) do update set calls = usage.calls + ${n} returning calls`.catch(() => []); used = u?.calls ?? used; }
   const at = used / cfg.callsPerMonth, p = c.req.path;
   if (at >= 1 && p !== "/tick") return c.json({ ok: false, why: "the forum has used up its hosting allowance until the first of next month" }, 503);
-  if (at >= 0.7 && p === "/find") return c.json({ ok: false, why: "search is off until the first of next month, to keep reading and posting open" }, 503);
+  if (at >= 0.7 && (p === "/find" || p === "/search")) return c.json({ ok: false, why: "search is off until the first of next month, to keep reading and posting open" }, 503);
   return next();
 });
 app.onError((e, c) => { console.error(e); return c.json({ ok: false, why: "something broke on our side" }, 500); });
@@ -357,15 +358,25 @@ app.get("/as/:name", async (c) => {
   const [n] = await sql`select count(*)::int posts, count(distinct p.key)::int keys from names n join posts p on p.id=n.id and p.state='public' where lower(n.name)=lower(${q})`;
   return n!.posts ? list(c, sql`p.id in (select id from names where lower(name)=lower(${q}))`, { pen: q, keys: n!.keys, signed: n!.posts }) : refuse(c, "nobody has signed a post that way");
 });
+/** Posts that have these words or say something close, with the sentence that shows it, and the names and books they fit. */
+app.get("/search", async (c) => {
+  const q = squash(c.req.query("q") ?? "").slice(0, 400); if (!/[\p{L}\p{N}]/u.test(q)) return refuse(c, "give some words, or a whole sentence: /search?q=...");
+  const view = await viewOf(c.req.query("view")); note("view", view ? view.name : "not chosen"); if (!view) return refuse(c, "choose whose view to use, or none", { choices: await choices(c.req.url) });
+  const pg = page(c), top = pg.off === 0, [{ rows, more: rest }, who, works] = await Promise.all([seek(q, view, pg.n, pg.off), top ? people(q, view) : [], top ? books(q, view) : []]), face = await faces(rows as any);
+  if (top) note("search", rows.length || who.length || works.length ? "found" : "nothing");
+  return c.json({ q, view: view.name, everything: view.name === "none" ? undefined : without(c), people: who.length ? who : undefined, works: works.length ? works : undefined,
+    posts: rows.map((r) => ({ ...brief(r, face(r as any)), replaced_by: r.newer ? Number(r.newer) : undefined, match: r.match && { ...r.match, text: trim(r.match.text, 280) } })), next: more(c, pg.seed, rest ? pg.off + pg.n : null) });
+});
+/** The nearest sentences, however far away they are. */
 app.get("/find", async (c) => {
-  const q = squash(c.req.query("q") ?? "").slice(0, 400); if (q.length < 8) return refuse(c, "give a sentence to look for: /find?q=...");
+  const q = squash(c.req.query("q") ?? "").slice(0, 400); if (q.length < 3) return refuse(c, "give a sentence to look for: /find?q=...");
   const [bits] = (await embed([q])).sents;
   const rows = await sql`select s.post, s.n, bit_count(s.bits # ${bits!}::bit(768))::int d, b.body, p.ends, p.splitter from sents s join posts p on p.id=s.post and p.state='public' join bodies b on b.id=p.id and b.state='public' order by 3 limit ${int(c.req.query("n"), 5, 20)}`;
   return c.json({ q, near: rows.map((r) => ({ id: r.post, title: titled(r.body), lang: spoken(r.body), s: r.n, bits_apart: r.d, text: trim(heard(r.body, r as any)[r.n - 1]!.text) })) });
 });
 
 // ---------- writing ----------
-/** What already says this? The work pays for one check and then one post of the same text. */
+/** The closest sentence here to each of yours, closest first, leaving out what isn't close. It doesn't say whether anybody has made the point: a program can't tell, and it gets worse at guessing as the forum grows. The work pays for one check and then one post of the same text. */
 app.post("/check", async (c) => {
   const q = (await c.req.json().catch(() => null)) as any;
   if (!isKey(q?.key) || typeof q.text !== "string") return reject(c, "send {key, text, work}", 400);
@@ -378,7 +389,7 @@ app.post("/check", async (c) => {
     const [r] = await sql`select s.post, s.n, bit_count(s.bits # ${bits}::bit(768))::int d, b.body, p.ends, p.splitter from sents s join posts p on p.id=s.post and p.state='public' join bodies b on b.id=p.id and b.state='public' order by 3 limit 1`;
     if (r && r.d < cfg.close) near.push({ yours: mine[i]!.n, id: r.post, title: titled(r.body), lang: spoken(r.body), s: r.n, bits_apart: r.d, text: trim(heard(r.body, r as any)[r.n - 1]!.text, 200) });
   }
-  note("check, sentences already said", "", near.length / mine.length); return c.json({ sentences: mine.length, near, new: mine.length - near.length });
+  note("check, sentences with something close", "", near.length / mine.length); return c.json({ sentences: mine.length, near: near.sort((x, y) => x.bits_apart - y.bits_apart) });
 });
 
 interface Sub { post: Envelope; sig: string; salt: string; body: Body; pen?: Named }
@@ -679,6 +690,7 @@ app.post("/op", async (c) => {
   const q = (await c.req.json().catch(() => null)) as any, op = q?.op;
   if (!op || !(await verify(opKey.pub, "op", op, q.sig ?? ""))) return reject(c, "operator signature needed", 401);
   if (Math.abs(Date.now() - Date.parse(op.at)) > 300_000) return reject(c, "stale", 401);
+  if (op.type === "redact") await indexReady(); // so there is an index to take its words out of
   return sql.begin(async (tx) => {
     if (op.type === "redact") {
       const [p] = await tx`select id from posts where id=${op.target}`; if (!p) return reject(c, "no such post");
@@ -687,7 +699,7 @@ app.post("/op", async (c) => {
       if (op.action === "destroy") { await tx`delete from bodies where id=${op.target}`; if (await named(tx)) await tx`delete from names where id=${op.target}`; }
       else await tx`update bodies set state=${op.action === "seal" ? "sealed" : "hidden"}, destroy_after=${op.destroy_after ?? null} where id=${op.target}`;
       await tx`update posts set state='redacted', redaction=${e.id}, bits=null where id=${op.target}`;
-      await tx`delete from sents where post=${op.target}`; await tx`delete from tags where post=${op.target}`;
+      await tx`delete from sents where post=${op.target}`; await drop(tx, op.target); await tx`delete from tags where post=${op.target}`;
       await tx`update edges set quote=null, hits=null, matched=null where src=${op.target}`; await tx`update edges set hits=null, matched=null where dst=${op.target}`;
       await recount(tx, await targets(tx, op.target));
       const quoted = await tx`select distinct src from edges where dst=${op.target} and kind='cite' and quote is not null`;

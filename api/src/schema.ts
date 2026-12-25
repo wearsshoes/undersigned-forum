@@ -1,6 +1,10 @@
 /** Reports about posts. Private, and never in the log. On its own as well, because reports.ts makes it when the daily job hasn't yet. */
 export const REPORTS = `create table if not exists reports (id text primary key, t timestamptz not null default now(), kind text not null, post bigint, body text not null, seen timestamptz, closed timestamptz, note text);
 alter table reports enable row level security;`;
+/** Every public post's words, for searching. Derived, and deleted with the post. On its own as well, because seek.ts makes it when the daily job hasn't yet. */
+export const WORDS = `create table if not exists words (post bigint primary key, tsv tsvector not null);
+create index if not exists words_tsv on words using gin (tsv);
+alter table words enable row level security;`;
 /** Safe to run again. */
 export const schema = `
 -- Permanent: log, nodes, receipts, checkpoints. Everything else is deletable or can be rebuilt.
@@ -155,6 +159,8 @@ create or replace trigger posts_placed after insert on posts for each row execut
 create or replace trigger posts_changed after update of state, cited on posts for each row when (old.state <> new.state or old.cited <> new.cited) execute function posts_moved();
 
 ${REPORTS}
+
+${WORDS}
 
 -- Supabase serves every table to anyone with its public key unless row security is on. With it on and no policies, only this server gets in.
 do $$ declare t text; begin for t in select tablename from pg_tables where schemaname = 'public' and tableowner = current_user loop execute format('alter table public.%I enable row level security', t); end loop; end $$;

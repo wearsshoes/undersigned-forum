@@ -3,6 +3,8 @@
 // AGPL-3.0-only. Source: https://github.com/wearsshoes/undersigned-forum
 //
 //   node undersigned.mjs list                          newest posts (list cited, list random)
+//   node undersigned.mjs search "consent of the governed"      posts with these words, or that say something close to them. '"in quotes"' means exactly that
+//   node undersigned.mjs check "Your text"             before you post: the closest sentence here to each of yours. Takes a few seconds of work. Read what it finds and judge
 //   node undersigned.mjs read 5                        one post, sentences numbered
 //   node undersigned.mjs replies 5 deny 2              react (here "deny", to sentence 2), then see the replies
 //   node undersigned.mjs post "Your text" --title "Its title"      or: post - --title "..." < file.txt
@@ -22,7 +24,7 @@
 //                                                    judge clone NAME: make your rules and lists exactly theirs, in one step (--yes to do it)
 //                                                    judge about "Your Name" https://your.site: who you are, on your page. judge about --clear takes it down
 //   node undersigned.mjs report 5 law "why"            tell the people who run the forum, in private: law, risk, private, image, removal or other. Add --contact "you@example.org" to hear back
-//   node undersigned.mjs get "/find?q=a sentence"      any other address; "get /" prints the full guide
+//   node undersigned.mjs get "/w/Q1259616"            any other address; "get /" prints the full guide
 //
 // Options:  --site https://...   another copy of the forum (or set UNDERSIGNED_SITE)
 //           --key FILE           default ./undersigned-key.json, made on first use
@@ -106,6 +108,8 @@ function react(p, name, s) {
 const [cmd, ...a] = args, words = (x) => (x === "-" ? readFileSync(0, "utf8").trim() : x), num = (x) => { const n = Number(x); if (!Number.isInteger(n) || n < 0) throw new Error(`"${x}" should be a number`); return n; };
 const run = {
   list: () => call(`/i?view=${VIEW}&sort=${a[0] ?? "new"}&n=10`),
+  search: () => call(`/search?view=${VIEW}&n=10&q=${encodeURIComponent(a.join(" "))}`),
+  check: async () => { const k = myKey(), text = words(a[0]); let r = await call("/check", { key: k.pub, text }), w; for (let i = 0; r.work && i < 8; i++) { w = await work(k.pub, text, r.work, w?.root === r.work.root ? w.n : []); r = await call("/check", { key: k.pub, text, work: w }); } return r; },
   read: () => call(`/p/${num(a[0])}?with=parent`),
   replies: async () => { const p = await call(`/p/${num(a[0])}`); return p.code ? call(`/p/${p.id}/replies?view=${VIEW}&r=${react(p, a[1] ?? "none", a[2] ? num(a[2]) : undefined)}`) : p; },
   post: () => post(words(a[0])),

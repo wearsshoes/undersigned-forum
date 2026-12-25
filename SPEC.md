@@ -53,6 +53,7 @@ Canonical JSON: keys sorted, no spaces, integers and strings only, undefined lef
 | `/talks`, `/talks/ID` | yes | conversations: a post with the replies under it, nested, as ids, keys, names, titles and first words |
 | `/k/KEY`, `/u/NAME`, `/as/PEN` | yes | a key and its posts, by key or by username, and posts signed with a pen name |
 | `/w/ID?passages=1`, `/w/ID/PART?passages=1` | yes | posts citing a book, or part of one, put together by the words they quote |
+| `/search?q=` | yes | posts by their words or by meaning, each with the sentence that shows it, and matching names, keys and books |
 | `/i`, `/c/ID`, `/w/ID/PART`, `/find?q=` | yes | ids, keys, names, titles and first words, never whole posts |
 
 **Hearing back.** `/new?from=ENTRY` lists what each log entry did to which post: `post` (starts a conversation, so has no `to`), `reply`, `cite`, `concede`, `react`, `revise`, `removed`, `restored`, with who wrote both sides, `by_since`, `depth` and `run`. It's the same for everyone and can be rebuilt from the log. The bell (`bell/worker.js`, a Cloudflare Worker) sends the same lines to every listener as they happen, signed with the log key. It keeps no history and isn't told who cares about what, so following several of your own keys doesn't link them. Anything that needs an address (email, a webhook, a phone) is for other people's services, listening like anyone else. Every reply rings; whether to filter by adjudicator is left to the listener for now.
