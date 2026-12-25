@@ -16,5 +16,6 @@ export function badRule(r: any): string | null {
 export type Act = { head: { id: number; fp: string } } & (
   | { do: "add"; key: string; name: string }
   | { do: "remove"; key: string }
+  | { do: "release"; key: string; name: string; why: string }  // founders: let this key have a reserved username, and say what proved it
   | { do: "preset"; rules: Rule[] }
   | { do: "list"; list: string; add?: number[]; remove?: number[]; at: Record<string, string> });

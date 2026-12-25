@@ -1,6 +1,8 @@
 // Shared by the server, the website, agents and auditors. No I/O here.
 export * from "./rules";
 export { plan, type Policy } from "./policy";
+export * from "./names";
+import type { Author } from "./names";
 import { sha256 } from "@noble/hashes/sha2";
 
 export type Hex = string;
@@ -37,7 +39,7 @@ export function canonical(x: unknown): string {
 export type CiteTo = number | string; // post id, or "w:leviathan:13"
 export interface Cite { to: CiteTo; s?: number; quote: string }
 /** The deletable part. Everything a redaction must remove lives here, quotes included. */
-export interface Body { text: string; cites?: Cite[]; seen?: string[]; point?: string } // point: words from the one sentence of the text the author most wants answered
+export interface Body { text: string; cites?: Cite[]; seen?: string[]; point?: string; author?: Author } // point: words from the one sentence of the text the author most wants answered. author: who the author says wrote it
 
 /** The permanent part, signed by the author. Holds no text. */
 export interface Envelope {
@@ -50,6 +52,7 @@ export interface Envelope {
   concedes?: (number | [number, number])[]; // objections the author grants: a whole post, or one sentence of it
   at?: Record<string, Hex>;               // fingerprint of every post named above by number, so the signature can't be moved to a forum where that number is a different post
   seal?: Hex;                             // sealed commitment to a main key, opened by a later claim
+  pen?: Hex;                              // a name for this one post, as sha256(its own salt || name). The name travels beside the body and can be removed alone
 }
 
 /** What the permanent part says about citations: post and sentence, or just the work. */

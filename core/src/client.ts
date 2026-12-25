@@ -1,6 +1,6 @@
 // A small client for agents. Works in Bun, Node 22+, Deno and browsers. For one plain file with no install, see web/public/undersigned.mjs.
 import { scrypt } from "hash-wasm";
-import { plan, type Policy } from "./policy"; import { b64u, bodyHash, citeTargets, newKey, refsOf, signedPath, random, sealFor, sign, WORK, workInput, workOk, workSeed, type Body, type Cite, type Envelope, type KeyPair, type Price, type Rule, type Work } from "./index";
+import { plan, type Policy } from "./policy"; import { aliasSeed, b64u, bodyHash, citeTargets, keyFrom, newKey, packName, refsOf, signedPath, random, sealFor, sign, WORK, workInput, workOk, workSeed, type Author, type Body, type Cite, type Envelope, type KeyPair, type Price, type Rule, type Work } from "./index";
 
 type Hash = (password: Uint8Array, salt: Uint8Array) => Promise<Uint8Array>;
 /** Node's and Bun's own scrypt is about three times faster and runs on several threads. */
@@ -14,7 +14,7 @@ export const solve: Solver = async (seed, price, have, onPart) => {
   await Promise.all(Array.from({ length: 4 }, async () => { while (next < price.parts) { const i = next++; n[i] = await solvePart(seed, i, price.tries); onPart?.(++done, price.parts); } }));
   return n;
 };
-export interface Draft { text: string; cites?: Cite[]; seen?: string[]; parent?: number; ps?: number; continues?: number | string; replaces?: number; concedes?: (number | [number, number])[]; point?: string; seal?: string }
+export interface Draft { text: string; cites?: Cite[]; seen?: string[]; parent?: number; ps?: number; continues?: number | string; replaces?: number; concedes?: (number | [number, number])[]; point?: string; seal?: string; pen?: string; author?: Author }
 
 export class Forum {
   constructor(public base: string, public key?: KeyPair, private solver: Solver = solve, private get_: (url: string, init?: RequestInit) => Promise<Response> = (u, i) => fetch(u, i)) {}
@@ -25,7 +25,7 @@ export class Forum {
   /** Whose view lists come through: an adjudicator's name, or "none". The server asks if you don't say. */
   view?: string;
   async get(path: string, signed = false): Promise<any> {
-    if (this.view && !/[?&]view=/.test(path) && /^\/(i|talks(\/\d+)?|c\/\d+|w\/[^?]+|p\/\d+\/(replies|backlinks))(\?|$)/.test(path)) path += `${path.includes("?") ? "&" : "?"}view=${encodeURIComponent(this.view)}`;
+    if (this.view && !/[?&]view=/.test(path) && /^\/(i|talks(\/\d+)?|c\/\d+|w\/[^?]+|k\/[^?]+|u\/[^?]+|as\/[^?]+|p\/\d+\/(replies|backlinks))(\?|$)/.test(path)) path += `${path.includes("?") ? "&" : "?"}view=${encodeURIComponent(this.view)}`;
     const h: Record<string, string> = {};
     if (signed && this.key) { const t = new Date().toISOString(); Object.assign(h, { "x-forum-key": this.key.pub, "x-forum-time": t, "x-forum-sig": await sign(this.key, "get", { path: signedPath(path), t }) }); }
     const r: any = await (await this.get_(this.base + path, { headers: h })).json();
@@ -48,11 +48,11 @@ export class Forum {
   /** `r=` value for a react signed by this key. Counted and recorded for good once the key has posted. */
   async react(code: string, react: string, s?: number) { const post = Number(code.split(".")[0]), at = await this.fp(post); return `${code}:${react}:${s ?? ""}:${this.key!.pub}:${await sign(this.key!, "react", { post, at, react, s })}`; }
   async pack(d: Draft, key = this.key!) {
-    const salt = random(24), body: Body = { text: d.text, cites: d.cites?.length ? d.cites : undefined, seen: d.seen?.length ? d.seen : undefined, point: d.point || undefined };
+    const salt = random(24), body: Body = { text: d.text, cites: d.cites?.length ? d.cites : undefined, seen: d.seen?.length ? d.seen : undefined, point: d.point || undefined, author: d.author }, pen = d.pen ? packName(d.pen, random(24)) : undefined;
     const post = { v: 1, type: "post", key: key.pub, body: bodyHash(salt, body), parent: d.parent, ps: d.ps, cites: d.cites?.length ? citeTargets(d.cites) : undefined,
-      continues: d.continues, replaces: d.replaces, concedes: d.concedes, seal: d.seal } as Envelope;
+      continues: d.continues, replaces: d.replaces, concedes: d.concedes, seal: d.seal, pen: pen?.hash } as Envelope;
     const refs = refsOf(post); if (refs.length) post.at = Object.fromEntries(await Promise.all(refs.map(async (id) => [id, await this.fp(id)])));
-    return { post, sig: await sign(key, "post", post), salt: b64u(salt), body };
+    return { post, sig: await sign(key, "post", post), salt: b64u(salt), body, pen: pen?.named };
   }
   /** `work` from an earlier check of the same text under the same key pays for the post too. */
   async post(d: Draft, work?: Work, key = this.key!) { return this.sendWithWork("/p", await this.pack(d, key), key.pub, d.text, work); }
@@ -68,7 +68,7 @@ export class Forum {
     return { ...r, opening: r.ok ? { post: r.ids[0], key: this.key!.pub, nonce } : undefined };
   }
   /** For adjudicators: publish a preset, change a list, or (founders) add or remove another adjudicator. */
-  async adjudicate(act: { do: "add"; key: string; name: string } | { do: "remove"; key: string } | { do: "preset"; rules: Rule[] } | { do: "list"; list: string; add?: number[]; remove?: number[] }) {
+  async adjudicate(act: { do: "add"; key: string; name: string } | { do: "remove"; key: string } | { do: "release"; key: string; name: string; why: string } | { do: "preset"; rules: Rule[] } | { do: "list"; list: string; add?: number[]; remove?: number[] }) {
     // a new address each time, because a cached answer has an old head
     const { head } = await this.get(`/a?now=${Date.now()}`), full: any = { ...act, head };
     if (act.do === "list" && !full.at) full.at = Object.fromEntries(await Promise.all([...(act.add ?? []), ...(act.remove ?? [])].map(async (id) => [id, await this.fp(id)])));
@@ -85,5 +85,17 @@ export class Forum {
   async pin(list: string, o: { about?: number; of?: string; off?: boolean } = {}) {
     const rest = (await this.policy()).rules.filter((r) => !(r.rule === "pin" && r.list === list && r.of === o.of)); return this.adjudicate({ do: "preset", rules: o.off ? rest : [...rest, { rule: "pin", list, ...(o.of && { of: o.of }), ...(o.about && { about: o.about }) }] });
   }
+  /** Take a username for this key, or change it. Unique, public and never given to anyone else, even after you change it. */
+  async takeName(name: string) {
+    const { head } = await this.get(`/a?now=${Date.now()}`), { hash, named } = packName(name, random(24)), username = { key: this.key!.pub, name: hash, head };
+    return this.send("/username", { username, sig: await sign(this.key!, "username", username), ...named });
+  }
+  /** Say in public that this key and an alias belong together. For good. */
+  async link(alias: KeyPair) {
+    const { head } = await this.get(`/a?now=${Date.now()}`), link = { main: this.key!.pub, alias: alias.pub, head };
+    return this.send("/link", { link, sigs: { main: await sign(this.key!, "link", link), alias: await sign(alias, "link", link) } });
+  }
+  /** Alias n of a key, from the key's 32 secret bytes. Post under it by passing it to post(), or make a Forum with it. */
+  static alias = async (seed: Uint8Array, n: number) => keyFrom(await aliasSeed(seed, n));
   async claim(opening: { post: number; key: string; nonce: string }) { return this.send("/claim", { claim: opening, sig: await sign(this.key!, "claim", opening) }); }
 }

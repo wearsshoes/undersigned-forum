@@ -1,14 +1,17 @@
-import { badRule, canonical, hex, LIST, NAME, verify, type Rule } from "@forum/core";
+import { badRule, badUsername, canonical, fold, hex, LIST, NAME, verify, type Rule } from "@forum/core";
 import { sql, type Tx } from "./config";
 import { append } from "./log";
+import { adopt, heldBack, NOTYET, open, plain, refusal, settle } from "./names";
 
 export interface View { name: string; rules: Rule[]; labels: string[]; key?: string; pinned?: { list: string; from?: string; read: string; about?: number }[] }
 const NONE: View = { name: "none", rules: [], labels: [] };
+/** By key, by name, or by a name they used to have, so old links and saved choices keep working. */
+export const judge = async (q: string) => { const [a] = await sql`select name, key, preset, last from adjudicators where key=${q} or lower(name)=lower(${q})`; return a ?? ((await open()) ? (await sql`select a.name, a.key, a.preset, a.last from usernames u join adjudicators a on a.key=u.key where u.fold=${fold(q)} and u.name is not null`)[0] : undefined); };
 /** null means the reader has to choose. A forum with no adjudicators yet has nothing to choose from. */
 export async function viewOf(q?: string): Promise<View | null> {
   if (q === "none") return NONE;
   if (!q) return (await sql`select 1 from adjudicators limit 1`).length ? null : NONE;
-  const [a] = await sql`select name, key, preset from adjudicators where key=${q} or lower(name)=lower(${q})`; if (!a) return null;
+  const a = await judge(q); if (!a) return null;
   const all = (a.preset ?? []) as Rule[], rules = all.filter((r) => r.rule !== "pin"), pins = all.flatMap((r) => (r.rule === "pin" ? [r] : [])); // only the rules that decide what shows
   const names = pins.some((r) => r.of) ? new Map((await sql`select key, name from adjudicators`).map((x) => [x.key as string, x.name as string])) : undefined;
   const pinned = pins.flatMap((r) => { const from = r.of && r.of !== a.key ? names!.get(r.of) : a.name; return from ? [{ list: r.list, from: from === a.name ? undefined : from, read: `/a/${encodeURIComponent(from)}/${r.list}?view=${encodeURIComponent(a.name)}`, about: r.about }] : []; });
@@ -26,7 +29,7 @@ export const flags = (v: View) => v.rules.reduce((acc: any, r, i) => sql`${acc},
   : sql`(select case when ${(r as { rule: string }).rule === "on_list"} <> exists (select 1 from list_items l where l.owner=${r.of ?? v.key!} and l.list=${r.list} and l.post=p.id) then 'no' else 'ok' end)`} as ${sql(`f${i}`)}`, sql``);
 
 export async function found(founders: { name: string; key: string }[], rest: object) {
-  await sql.begin(async (tx) => { const e = await append(tx, "genesis", { ...rest, founders }); for (const f of founders) await tx`insert into adjudicators (key, name, founder, log, last) values (${f.key}, ${f.name}, true, ${e.id}, ${e.id})`; });
+  await sql.begin(async (tx) => { const e = await append(tx, "genesis", { ...rest, founders }); for (const f of founders) await tx`insert into adjudicators (key, name, founder, log, last) values (${f.key}, ${f.name}, true, ${e.id}, ${e.id})`; if (await open(tx)) await adopt(tx); });
 }
 const leafOf = async (tx: Tx, id: number) => { const [r] = await tx`select leaf from log where id=${id}`; return r ? hex(new Uint8Array(r.leaf)) : null; };
 
@@ -36,20 +39,28 @@ export async function applyAct(q: any): Promise<string | { entry: number }> {
   return sql.begin(async (tx): Promise<string | { entry: number }> => {
     const [me] = await tx`select * from adjudicators where key=${q.key} for update`; if (!me) return "that key isn't an adjudicator";
     if (!Number.isSafeInteger(a.head?.id) || a.head.id < me.last || (await leafOf(tx, a.head.id)) !== a.head.fp || Object.keys(a.head).length !== 2) return "act.head must be a log entry no older than your last act. GET /a";
-    const known: Record<string, string[]> = { add: ["key", "name"], remove: ["key"], preset: ["rules"], list: ["list", "add", "remove", "at"] };
-    if (!known[a.do]) return "act.do must be add, remove, preset or list";
+    const known: Record<string, string[]> = { release: ["key", "name", "why"], add: ["key", "name"], remove: ["key"], preset: ["rules"], list: ["list", "add", "remove", "at"] };
+    if (!known[a.do]) return "act.do must be add, remove, release, preset or list";
     for (const k of Object.keys(a)) if (!["do", "head", ...known[a.do]!].includes(k)) return `unknown field act.${k}`;
     const log = async () => { const e = await append(tx, "act", { act: a, key: q.key, sig: q.sig }); await tx`update adjudicators set last=${e.id} where key=${q.key}`; return e.id; };
     if (a.do === "add") {
       if (!me.founder) return "only founders can add adjudicators";
       if (!/^[A-Za-z0-9_-]{43}$/.test(a.key) || !NAME.test(a.name) || a.name.toLowerCase() === "none") return "add needs a key and a plain name of up to 40 characters";
       if ((await tx`select 1 from adjudicators where key=${a.key} or lower(name)=lower(${a.name})`).length) return "that key or name is taken";
-      const id = await log(); await tx`insert into adjudicators (key, name, log, last) values (${a.key}, ${a.name}, ${id}, ${id})`; return { entry: id };
+      const f = fold(a.name), named = f && (await open(tx)), t = new Date().toISOString();
+      if (named) { const [u] = await tx`select fold, name from usernames where key=${a.key} and current and own`; if (u && u.fold !== f) return `that key already has a username, ${u.name}. Add it under that`; const no = await refusal(tx, a.key, f); if (no) return no; }
+      const id = await log(); if (named && !(await tx`select 1 from usernames where key=${a.key} and current and fold=${f}`).length) await settle(tx, a.key, plain(a.name), id, t, false); await tx`insert into adjudicators (key, name, log, last) values (${a.key}, ${a.name}, ${id}, ${id})`; return { entry: id };
     }
     if (a.do === "remove") { // what they did stays in the log. Their view and lists stop being offered
       if (!me.founder) return "only founders can remove adjudicators";
       const [x] = await tx`select founder from adjudicators where key=${String(a.key)}`; if (!x) return "that key isn't an adjudicator"; if (x.founder) return "founders can't be removed";
       const id = await log(); await tx`delete from list_items where owner=${a.key}`; await tx`delete from adjudicators where key=${a.key}`; return { entry: id };
+    }
+    if (a.do === "release") { // for now, founders decide when somebody has shown that a reserved name is theirs. The reason stays on the record
+      if (!me.founder) return "only founders can release a reserved name"; const bad = badUsername(a.name); if (bad) return bad; const f = fold(a.name);
+      if (!/^[A-Za-z0-9_-]{43}$/.test(a.key) || typeof a.why !== "string" || a.why.trim().length < 8 || a.why.length > 300) return "release needs a key, a name, and why: what showed that it's theirs, in 8 to 300 characters. It stays on the record";
+      if (!(await open(tx))) return NOTYET; if (!heldBack(f)) return "that name isn't reserved, so anyone can take it"; if ((await tx`select 1 from usernames where fold=${f}`).length) return "somebody has that name";
+      const id = await log(); await tx`insert into releases (fold, key, log) values (${f}, ${a.key}, ${id}) on conflict (fold) do update set key=excluded.key, log=excluded.log`; return { entry: id };
     }
     if (a.do === "preset") {
       if (!Array.isArray(a.rules) || a.rules.length > 8) return "rules is a list of up to 8";

@@ -31,6 +31,8 @@ create table if not exists posts (
   redaction bigint,                    -- log entry that removed it
   r real not null default random());   -- breaks ties, and gives a random order an index can serve
 alter table posts add column if not exists splitter text not null default 's1'; -- which rules cut its sentences: s1 plain text, s2 Markdown
+alter table posts add column if not exists pen text;                       -- hash of the pen name it was signed with, if any. The name itself is in names
+create index if not exists posts_key on posts (key, id desc);
 create index if not exists posts_cited on posts (cited desc, r, id);
 create index if not exists posts_r on posts (r, id);
 create index if not exists posts_parent on posts (parent);
@@ -60,6 +62,16 @@ create table if not exists seen (post bigint not null, viewed bigint not null, l
 create table if not exists works (id text primary key, title text not null, author text, year int); -- looked up, for display only
 create table if not exists claims (post bigint primary key, key text not null, log bigint);
 
+-- Deletable: names, by the log entry they came in, which is a post (its pen name) or a username
+create table if not exists names (id bigint primary key references log, name text not null, salt bytea not null);
+create index if not exists names_name on names (lower(name), id desc);
+-- Derived from the log and the names: whose username is whose. A row is never deleted, so a name is never given out twice. One that was taken away keeps only a mark that nobody else can read
+create table if not exists usernames (fold text primary key, name text, key text not null, log bigint not null, t timestamptz not null, current boolean not null, own boolean not null); -- own: the key took it itself, so it wasn't given by a founder
+create unique index if not exists usernames_key on usernames (key) where current;
+create table if not exists links (main text not null, alias text not null, log bigint not null, primary key (main, alias));
+create index if not exists links_alias on links (alias);
+create table if not exists releases (fold text primary key, key text not null, log bigint not null); -- reserved names a founder has let somebody have
+
 create table if not exists spent (id text primary key, expires timestamptz not null);
 create table if not exists usage (month text primary key, calls int not null);
 create index if not exists posts_t on posts (t);
@@ -80,6 +92,7 @@ create table if not exists adjudicators (key text primary key, name text unique 
 create table if not exists list_items (owner text not null, list text not null, post bigint not null, log bigint not null, primary key (owner, list, post));
 create index if not exists list_items_post on list_items (post);
 create index if not exists log_removals on log (id) where kind in ('redact','restore');
+create index if not exists log_names on log (id) where kind in ('unname','reserved');
 create index if not exists reacts_counted on reacts (post) where log is not null;
 
 -- Where each post sits in its conversation. Derived, and kept by triggers, so code from before or after this table can write posts alike. setup.ts places what's missing.

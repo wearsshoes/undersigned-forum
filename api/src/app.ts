@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
-import { b64u, bodyHash, canonical, citeTargets, codeFor, consistencyProof, hex, inclusionProof, leafHash, random, REACTS, receiptLeaf, refsOf, sealFor, sign, signedPath, squash, unb64u, unhex, utf8, verify, type Body, type Envelope } from "@forum/core";
+import { b64u, badAuthor, badPen, badUsername, bodyHash, canonical, citeTargets, codeFor, consistencyProof, hex, inclusionProof, leafHash, random, REACTS, receiptLeaf, refsOf, sealFor, sign, signedPath, squash, unb64u, UNDECLARED, unhex, utf8, verify, type Body, type Envelope, type Named } from "@forum/core";
 import { cfg, logKey, opKey, sql, type Tx } from "./config";
 import { later } from "./after";
 import { append, checkpoint, LOG, range, VIEWS } from "./log";
@@ -10,7 +10,8 @@ import { fault } from "@forum/core/markdown";
 import { feed, ring } from "./feed";
 import { asker, due, flush, note, note as count, shape, stats } from "./metrics";
 import { cut, first, heard, markdown, opening, own, pointAt, read } from "./text";
-import { applyAct, choices, flags, viewOf, type View } from "./adjudicate";
+import { applyAct, choices, flags, judge, viewOf, type View } from "./adjudicate";
+import { badSigned, faces, holder, keepPen, link, NOTYET as NAMELESS, open as named, profile, refusal, signature, take, unname } from "./names";
 import { screen } from "./spam";
 import { details, grow, ready, roots, type Branch } from "./talks";
 import { find as findWork, Unreachable, work, WORK_ID } from "./works";
@@ -99,9 +100,9 @@ async function serve(p: Post) {
   // Every version by the same author, oldest first. A reply always answers one exact version, so each keeps its own count.
   const versions = p.replaces || x.newer ? await sql`with recursive v(id) as (select ${p.id}::bigint union select q.id from posts q, v where q.replaces=v.id or q.id=(select replaces from posts where id=v.id)) select id, t, replies, state from posts where id in (select id from v) order by id` : [];
   const code = codeFor(p.id, b.salt, p.hash);
-  const parts = Number(x.parts);
+  const parts = Number(x.parts), { claimed_username, ...signed } = await signature(p as any, x.claimed);
   return {
-    id: p.id, fp: await fpOf(p.id), t: p.t, by: p.key, claimed_by: x.claimed ?? undefined, s: numbered(cut(b.body.text, p.ends)),
+    id: p.id, fp: await fpOf(p.id), t: p.t, by: p.key, ...signed, author: b.body.author ?? UNDECLARED, claimed_by: x.claimed ?? undefined, claimed_username, s: numbered(cut(b.body.text, p.ends)),
     markup: p.splitter === "s2" ? "markdown" : undefined, parent: p.parent ?? undefined, parent_s: p.ps ?? undefined,
     cites: cites.length ? cites.map((c) => ({ to: /^\d+$/.test(c.to) ? Number(c.to) : c.to, s: c.s ?? undefined, title: c.title ?? undefined, author: c.author ?? undefined, quote: c.quote })) : undefined,
     thread: parts > 1 ? { root: p.thread, part: Number(x.part), of: parts, next: x.next ? Number(x.next) : undefined } : undefined,
@@ -253,20 +254,20 @@ app.get("/t/:id", async (c) => {
 /** Ways in. Lists give ids and something to choose by, never whole posts. */
 async function list(c: Ctx, where: any, head: object = {}) {
   const pg = page(c);
-  const view = await viewOf(c.req.query("view")); note("view", view ? view.name : "not chosen"); if (!view) return refuse(c, "choose whose view to use, or none", { choices: await choices(c.req.url) });
+  const view = await viewOf(c.req.query("view")); note("view", view ? view.name : "not chosen"); if (!view) return refuse(c, "choose whose view to use, or none", { ...head, choices: await choices(c.req.url) });
   const { kept, next, info } = await sift(c, view, pg, (extra, limit, off) => sql`select p.*, b.body, (select json_agg(c.name order by t.d) from tags t join concepts c on c.id=t.concept where t.post=p.id and t.n=0) about ${extra}
     from posts p join bodies b on b.id=p.id and b.state='public' where p.state='public' and ${where} ${after(pg)} order by ${order(pg.sort)} limit ${limit} offset ${off}`);
-  return c.json({ ...head, ...info, everything: view.name === "none" ? undefined : without(c), sort: pg.sort, posts: kept.map((r) => ({ id: r.id, start: trim(heard(r.body, r as any).map((u) => u.text).join(" "), 80), about: r.about?.slice(0, 3) ?? undefined, reply_to: r.parent ?? undefined, replies: r.replies, cited_by: r.cited })), next: more(c, pg.seed, next) });
+  const face = await faces(kept as any); return c.json({ ...head, ...info, everything: view.name === "none" ? undefined : without(c), sort: pg.sort, posts: kept.map((r) => ({ id: r.id, by: r.key, ...face(r), start: trim(heard(r.body, r as any).map((u) => u.text).join(" "), 80), about: r.about?.slice(0, 3) ?? undefined, reply_to: r.parent ?? undefined, replies: r.replies, cited_by: r.cited })), next: more(c, pg.seed, next) });
 }
 app.get("/i", (c) => list(c, c.req.query("roots") === "1" ? sql`p.parent is null and p.id=p.thread` : sql`p.id=p.thread`));
 /** Conversations: posts that answer nothing, each with the replies under it, in reading order. Opening words only, as in every list. */
 async function tell(bs: Branch[], view: View, url: (id: number, before: number | true) => string) {
-  const at = new Map((await details(bs)).map((r) => [r.node as number, r]));
+  const rows = await details(bs), at = new Map(rows.map((r) => [r.node as number, r])), face = await faces(rows.filter((r) => r.id && r.body) as any);
   return bs.map((b) => {
     const posts: object[] = [], shown = (x: Branch["head"]) => x.face ?? x.newest ?? x.id, by = new Map(b.nodes.map((x) => [x.id, x])), top = at.get(b.head.id)!;
     const tell = (x: Branch["head"], depth: number) => {
       const r = at.get(x.id)!, up = x.up === null ? undefined : shown(by.get(x.up)!), left = b.more.get(x.id), vs = r.versions as number[];
-      posts.push({ id: shown(x), depth, ...(x.face && r.body ? { by: r.key, start: trim(first(r.body, r as any), 80), about: r.about?.slice(0, 3) ?? undefined } : x.why ? { left_out: x.why } : { removed: true }),
+      posts.push({ id: shown(x), depth, ...(x.face && r.body ? { by: r.key, ...face(r as any), start: trim(first(r.body, r as any), 80), about: r.about?.slice(0, 3) ?? undefined } : x.why ? { left_out: x.why } : { removed: true }),
         reply_to: r.parent ?? undefined, reply_to_s: (r.said === r.parent ? r.said_s ?? undefined : r.ps ?? undefined), under: up !== undefined && up !== r.parent ? up : undefined,
         replies: x.kids, cited_by: x.cited, more_parts: r.parts || undefined, versions: vs.length > 1 ? vs : undefined, more: left, next: left ? url(x.id, b.next.get(x.id)!) : undefined });
       for (const k of b.nodes) if (k.up === x.id) tell(k, depth + 1);
@@ -312,6 +313,22 @@ app.get("/w/:id/:part?", async (c) => {
   if (!w) return refuse(c, "nobody has cited that work. GET /w for those that are, or /w/find?q=TITLE");
   return list(c, part ? sql`p.id in (select src from edges where work=${`w:${id}:${part.toLowerCase()}`})` : sql`p.id in (select src from edges where work=${`w:${id}`} or work like ${`w:${id}:%`})`, { work: w, part });
 });
+/** What's public about a key: its username if it has one, the keys it says are its own, and its posts. Claimed posts count as its own. */
+async function person(c: Ctx, key: string, head: object = {}) {
+  const who = await profile(key); if (!who) return refuse(c, "that key hasn't posted anything");
+  return list(c, sql`p.id=p.thread and (p.key=${key} or p.id in (select post from claims where key=${key}))`, { ...head, ...who });
+}
+app.get("/k/:key", async (c) => { const k = c.req.param("key"); return isKey(k) ? person(c, k) : refuse(c, "a key is 43 characters: /k/KEY"); });
+app.get("/u/:name", async (c) => {
+  const q = c.req.param("name").replace(/^@/, "").toLowerCase(), h = await holder(q); if (h) return person(c, h.key, h.current ? {} : { asked_for: h.name });
+  const bad = badUsername(q); if (bad) return refuse(c, bad, { free: false }); if (!(await named())) return refuse(c, NAMELESS); const no = await refusal(sql, undefined, q.replace(/[^a-z0-9]/g, "")); return refuse(c, no ?? "nobody has that username yet", { free: !no });
+});
+/** Posts signed with a pen name, whoever wrote them. Counts keys and never people: one person can hold them all. */
+app.get("/as/:name", async (c) => {
+  const q = squash(c.req.param("name").normalize("NFC")), bad = badPen(q); if (bad) return refuse(c, bad); if (!(await named())) return refuse(c, NAMELESS);
+  const [n] = await sql`select count(*)::int posts, count(distinct p.key)::int keys from names n join posts p on p.id=n.id and p.state='public' where lower(n.name)=lower(${q})`;
+  return n!.posts ? list(c, sql`p.id in (select id from names where lower(name)=lower(${q}))`, { pen: q, keys: n!.keys, signed: n!.posts }) : refuse(c, "nobody has signed a post that way");
+});
 app.get("/find", async (c) => {
   const q = squash(c.req.query("q") ?? "").slice(0, 400); if (q.length < 8) return refuse(c, "give a sentence to look for: /find?q=...");
   const [bits] = (await embed([q])).sents;
@@ -336,7 +353,7 @@ app.post("/check", async (c) => {
   note("check, sentences already said", "", near.length / mine.length); return c.json({ sentences: mine.length, near, new: mine.length - near.length });
 });
 
-interface Sub { post: Envelope; sig: string; salt: string; body: Body }
+interface Sub { post: Envelope; sig: string; salt: string; body: Body; pen?: Named }
 class Bad extends Error { constructor(m: string, public code: 409 | 422 | 429 = 422) { super(m); } }
 function need(ok: unknown, why: string, code?: 409 | 422 | 429): asserts ok { if (!ok) throw new Bad(why, code); }
 
@@ -352,13 +369,14 @@ async function examine(tx: Tx, s: Sub, before?: { id: number; key: string; hash:
   const e = s?.post, b = s?.body;
   need(e && b && typeof b.text === "string" && typeof s.salt === "string", "send {post, sig, salt, body}");
   need(e.v === 1 && e.type === "post" && isKey(e.key), "post.v must be 1, post.type \"post\", post.key a base64url Ed25519 key");
-  const known = new Set(["v", "type", "key", "body", "parent", "ps", "cites", "continues", "replaces", "concedes", "at", "seal"]);
+  const known = new Set(["v", "type", "key", "body", "parent", "ps", "cites", "continues", "replaces", "concedes", "at", "seal", "pen"]);
   for (const k of Object.keys(e)) need(known.has(k), `unknown field post.${k}`);
-  for (const k of Object.keys(b)) need(["text", "cites", "seen", "point"].includes(k), `unknown field body.${k}`);
+  for (const k of Object.keys(b)) need(["text", "cites", "seen", "point", "author"].includes(k), `unknown field body.${k}`);
   need(squash(b.text).length >= 2, "the post is empty"); need(b.text.length <= cfg.maxChars, `that's ${b.text.length} characters; the limit is ${cfg.maxChars}. Split it into a thread with POST /t`);
   need(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u202a-\u202e\u2066-\u2069]/.test(b.text), "control and text-direction characters aren't allowed");
   const md = await markdown(tx), bad = md && fault(b.text), us = read(b.text, md ? "s2" : "s1"); need(!bad, bad || ""); need(us.some((u) => /[\p{L}\p{N}]/u.test(u.text)), "the post is empty");
   need(b.point === undefined || (typeof b.point === "string" && squash(b.point).length >= 2 && b.point.length <= 600 && pointAt(us, b.text, b.point)), "point must be words from one sentence of your own text, not a quotation");
+  const who = b.author === undefined ? null : badAuthor(b.author), pen = badSigned(e.pen, s.pen); need(!who, who || ""); need(!pen, pen || ""); need(e.pen === undefined || (await named(tx)), NAMELESS);
   let salt: Uint8Array; try { salt = unb64u(s.salt); } catch { throw new Bad("salt must be base64url"); }
   need(salt.length >= 16 && salt.length <= 64 && new Set(salt).size > 4, "salt must be 16 to 64 random bytes");
   need(bodyHash(salt, b) === e.body, "post.body doesn't match sha256(salt || canonical body)");
@@ -409,7 +427,7 @@ async function accept(tx: Tx, s: Sub, before?: { id: number; key: string; hash: 
   const { e, b, salt, parent, prev, edges, add, ends, splitter } = await examine(tx, s, before);
   const { id, t, leaf } = await append(tx, "post", { post: e, sig: s.sig });
   await tx`insert into bodies (id, salt, body) values (${id}, ${Buffer.from(salt)}, ${canonical(b)})`;
-  await tx`insert into posts (id, key, t, hash, parent, ps, continues, thread, replaces, seal, ends, splitter) values (${id}, ${e.key}, ${t}, ${e.body}, ${e.parent ?? null}, ${e.ps ?? null}, ${prev?.id ?? null}, ${prev?.thread ?? id}, ${e.replaces ?? null}, ${e.seal ?? null}, ${ends}, ${splitter})`;
+  await tx`insert into posts (id, key, t, hash, parent, ps, continues, thread, replaces, seal, ends, splitter) values (${id}, ${e.key}, ${t}, ${e.body}, ${e.parent ?? null}, ${e.ps ?? null}, ${prev?.id ?? null}, ${prev?.thread ?? id}, ${e.replaces ?? null}, ${e.seal ?? null}, ${ends}, ${splitter})`; if (e.pen !== undefined) await keepPen(tx, id, e.pen, s.pen!);
   if (parent) add({ dst: parent.id, kind: "reply", s: e.ps ?? null });
   if (e.replaces !== undefined) add({ dst: e.replaces, kind: "replaces" });
   for (const x of e.concedes ?? []) add(Array.isArray(x) ? { dst: x[0], s: x[1], kind: "concedes" } : { dst: x, kind: "concedes" });
@@ -436,7 +454,7 @@ async function publish(c: Ctx, subs: Sub[], q: any) {
   const text = subs.map((s) => s.body.text).join("\n\n"), paid = await puzzle.pay(q.work, key, text, total, "post"); if ("why" in paid) { note(q.work ? "work sent back" : "work asked for", "", paid.work.parts); return refuse(c, paid.why, { work: paid.work }); }
   // Spam never reaches the log. The work stays spent, so testing wordings against the filter isn't free.
   let scores: Awaited<ReturnType<typeof screen>>[];
-  try { scores = await Promise.all(subs.map((s) => screen(s.body.text))); } catch (e) { // filter down: post nothing unscreened, and give back what was paid
+  try { scores = await Promise.all(subs.map((s) => screen(s.pen ? `${s.body.text}\n\n${s.pen.name}` : s.body.text))); } catch (e) { // filter down: post nothing unscreened, and give back what was paid
     console.error("spam filter", String(e)); await puzzle.refund(paid.paid);
     return c.json({ ok: false, why: "the spam filter isn't answering. Send the same thing again shortly; your work still counts" }, 503);
   }
@@ -478,6 +496,16 @@ app.post("/claim", async (c) => {
   });
 });
 
+/** Take a username, or change yours. */
+app.post("/username", async (c) => { const r = await take(await c.req.json().catch(() => null)); if (typeof r === "string") return reject(c, r); note("username", "taken"); return c.json({ ok: true, entry: r.entry }); });
+/** Two keys say they belong together, for good. */
+app.post("/link", async (c) => { const r = await link(await c.req.json().catch(() => null)); if (typeof r === "string") return reject(c, r); note("link"); return c.json({ ok: true, entry: r.entry }); });
+/** Every key that has posted, with the pen name it last used, so people can find their own aliases without telling us which they are. */
+app.get("/keys", async (c) => {
+  const q = c.req.query("from") ?? "", n = int(c.req.query("n"), 2000, 5000), names = await named(), r = await sql`select k.key ${names ? sql`, (select n.name from posts p join names n on n.id=p.id where p.key=k.key and p.state='public' order by p.id desc limit 1) as pen` : sql``} from keys k where k.posts > 0 and k.key >= ${isKey(q) ? q : ""} order by k.key limit ${n + 1}`;
+  return c.json({ keys: r.slice(0, n).map((x) => ({ key: x.key, pen: x.pen ?? undefined })), next: r.length > n ? `/keys?from=${r[n]!.key}&n=${n}` : undefined });
+});
+
 // ---------- the log ----------
 const LOGCACHE = "public, max-age=0, s-maxage=30", FOREVER = "public, max-age=3600, s-maxage=86400"; // a full page of entries never changes; a part page is never cached, or an auditor could be handed an old one
 app.get("/log", async (c) => { const [k] = await sql`select size, root, rsize, rroot, t, sig from checkpoints order by size desc, rsize desc limit 1`; return c.json({ log_key: logKey.pub, operator_key: opKey.pub, checkpoint: k ?? null, how: "leaf = sha256(0x00 || entry). Tree as in RFC 6962. Checkpoint signed over {size, root, rsize, rroot, t}" }); });
@@ -492,6 +520,7 @@ const stream = (c: Ctx, page: (from: number) => Promise<{ lines: string[]; next:
 };
 app.get("/download/log.jsonl", (c) => stream(c, async (from) => { const r = await sql`select id, entry from log where id >= ${from} order by id limit 5000`; return { lines: r.map((x) => x.entry), next: (r.at(-1)?.id ?? 0) + 1 }; }));
 app.get("/download/text.jsonl", (c) => stream(c, async (from) => { const r = await sql`select id, salt, body from bodies where id >= ${from} and state='public' order by id limit 1000`; return { lines: r.map((x) => JSON.stringify({ id: x.id, salt: b64u(new Uint8Array(x.salt)), body: x.body })), next: (r.at(-1)?.id ?? 0) + 1 }; }));
+app.get("/download/names.jsonl", (c) => stream(c, async (from) => { const r = await namesFrom(from, 2000); return { lines: r.map((x) => JSON.stringify(x)), next: (r.at(-1)?.id ?? 0) + 1 }; }));
 /** What mirrors and forks need to follow: every removal and restoration since an entry, as signed. */
 app.get("/new", async (c) => { const h = await sql`select max(id) id from log`, end = Number(h[0]!.id ?? -1) + 1, q = c.req.query("from"), from = q === undefined ? end : Math.max(0, Number(q) || 0);
   c.header("cache-control", "public, max-age=0, s-maxage=5"); c.header("vary", "accept"); return c.json({ ...(await feed(from, int(c.req.query("n"), 200, 500))), bell: cfg.bell || undefined }); });
@@ -499,7 +528,8 @@ app.get("/health", async (c) => { c.set("own", true); return c.json(await (await
 app.get("/stats", async (c) => { await flush(); return c.json(await stats(int(c.req.query("days"), 14, 400))); });
 app.get("/removals", async (c) => {
   const from = Math.max(0, Number(c.req.query("from")) || 0), n = int(c.req.query("n"), 500, 2000), [h] = await sql`select max(id) id from log`, end = Number(h!.id ?? -1); // the end first, or a removal landing in between would be missed for good
-  const r = await sql`select id, entry from log where kind in ('redact','restore') and id between ${from} and ${end} order by id limit ${n + 1}`; return c.json({ from, entries: r.slice(0, n).map((x) => x.entry), next: r.length > n ? r[n]!.id : Math.max(from, end + 1), more: r.length > n, ask: "If you hold a copy, delete the text and salt of each post named here, and anything worked out from them." });
+  const r = await sql`select id, entry from log where kind in ('redact','restore') and id between ${from} and ${end} order by id limit ${n + 1}`, next = r.length > n ? r[n]!.id : Math.max(from, end + 1), un = await sql`select entry from log where kind='unname' and id >= ${from} and id < ${next} order by id`; // apart, because older mirrors would take an entry here to mean the whole post
+  return c.json({ from, entries: r.slice(0, n).map((x) => x.entry), names: un.map((x) => x.entry), next, more: r.length > n, ask: "If you hold a copy, delete the text, salt and pen name of each post named in entries, and anything worked out from them. For names, delete only the name and salt that came with the entry given as target." });
 });
 app.get("/log/proof", async (c) => {
   const id = Number(c.req.query("id")), size = Number(c.req.query("size")), [m] = await sql`select max(size) n from checkpoints`;
@@ -524,6 +554,9 @@ app.get("/text", async (c) => {
   const from = Math.max(0, Number(c.req.query("from")) || 0), rows = await sql`select id, salt, body from bodies where id >= ${from} and state='public' order by id limit ${int(c.req.query("n"), 200, 1000)}`;
   return c.json({ from, texts: rows.map((r) => ({ id: r.id, salt: b64u(new Uint8Array(r.salt)), body: r.body })) });
 });
+/** Names, by the entry each came in: a post's pen name, or a username. Deletable too, and apart from the texts because one can go without the other. */
+const namesFrom = async (from: number, n: number) => (await named()) ? (await sql`select n.id, n.name, n.salt from names n left join posts p on p.id=n.id where n.id >= ${from} and (p.id is null or p.state='public') order by n.id limit ${n}`).map((r) => ({ id: r.id as number, name: r.name as string, salt: b64u(new Uint8Array(r.salt)) })) : [];
+app.get("/names", async (c) => { const from = Math.max(0, Number(c.req.query("from")) || 0); return c.json({ from, names: await namesFrom(from, int(c.req.query("n"), 500, 2000)) }); });
 
 // ---------- adjudicators ----------
 app.get("/a", async (c) => {
@@ -532,14 +565,14 @@ app.get("/a", async (c) => {
 });
 /** Everything one adjudicator has decided, as one file. Loading it somewhere is a matter of signing the same acts with another key: see policy.ts in core. */
 app.get("/a/:name", async (c) => {
-  const q = c.req.param("name"), [a] = await sql`select name, key, preset, last from adjudicators where key=${q} or lower(name)=lower(${q})`; if (!a) return reject(c, "no adjudicator by that name. GET /a");
+  const q = c.req.param("name"), a = await judge(q); if (!a) return reject(c, "no adjudicator by that name. GET /a");
   const [g] = await sql`select leaf from log where id=0`, items = await sql`select l.list, l.post, g.leaf from list_items l join log g on g.id=l.post where l.owner=${a.key} order by l.list, l.post`, lists: Record<string, { post: number; fp: string }[]> = {};
   for (const x of items) (lists[x.list] ??= []).push({ post: x.post, fp: hex(new Uint8Array(x.leaf)) });
   return c.json({ policy: 1, name: a.name, key: a.key, record: hex(new Uint8Array(g!.leaf)), as_of: a.last, rules: a.preset ?? [], lists });
 });
 /** One list, newest entry first. Each entry is the exact version that was listed, whatever its author wrote since. */
 app.get("/a/:name/:list", async (c) => {
-  const { name: q, list } = c.req.param(), n = int(c.req.query("n"), 50, 200), off = Math.min(Math.max(0, Number(c.req.query("off")) || 0), 1e6), [a] = await sql`select name, key, preset from adjudicators where key=${q} or lower(name)=lower(${q})`; if (!a) return reject(c, "no adjudicator by that name. GET /a");
+  const { name: q, list } = c.req.param(), n = int(c.req.query("n"), 50, 200), off = Math.min(Math.max(0, Number(c.req.query("off")) || 0), 1e6), a = await judge(q); if (!a) return reject(c, "no adjudicator by that name. GET /a");
   const view = (c.req.query("view") && (await viewOf(c.req.query("view")))) || null, [t] = await sql`select count(*)::int n from list_items where owner=${a.key} and list=${list}`;
   const rows = await sql`select l.post, l.log, e.t as added, p.key, p.state, p.replies, p.cited, p.ends, p.splitter, b.body, (with recursive v(id) as (select q.id from posts q where q.replaces=p.id union select q.id from v join posts q on q.replaces=v.id) select max(v.id) from v join posts q on q.id=v.id and q.state='public') as newer ${view ? flags(view) : sql``}
     from list_items l join log e on e.id=l.log join posts p on p.id=l.post left join bodies b on b.id=p.id and b.state='public' where l.owner=${a.key} and l.list=${list} order by l.log desc, l.post desc limit ${n + 1} offset ${off}`;
@@ -579,7 +612,7 @@ app.post("/op", async (c) => {
       const [p] = await tx`select id from posts where id=${op.target}`; if (!p) return reject(c, "no such post");
       if (!["hide", "seal", "destroy"].includes(op.action) || !op.grounds || !op.by) return reject(c, "need action hide|seal|destroy, grounds and by");
       const e = await append(tx, "redact", { op, sig: q.sig }); ring([e.id]);
-      if (op.action === "destroy") await tx`delete from bodies where id=${op.target}`;
+      if (op.action === "destroy") { await tx`delete from bodies where id=${op.target}`; if (await named(tx)) await tx`delete from names where id=${op.target}`; }
       else await tx`update bodies set state=${op.action === "seal" ? "sealed" : "hidden"}, destroy_after=${op.destroy_after ?? null} where id=${op.target}`;
       await tx`update posts set state='redacted', redaction=${e.id}, bits=null where id=${op.target}`;
       await tx`delete from sents where post=${op.target}`; await tx`delete from tags where post=${op.target}`;
@@ -597,6 +630,7 @@ app.post("/op", async (c) => {
       for (const x of (JSON.parse(b.body) as Body).cites ?? []) await tx`update edges set quote=${x.quote} where src=${op.target} and kind='cite' and coalesce(work, dst::text)=${String(x.to)} and s is not distinct from ${x.s ?? null}`;
       await tx`insert into jobs (kind, post) values ('embed', ${op.target})`; return c.json({ ok: true, entry: e.id });
     }
+    if (op.type === "unname") { const r = await unname(tx, op, q.sig); return typeof r === "string" ? reject(c, r) : c.json({ ok: true, ...r }); }
     if (op.type === "concept") {
       const e = await append(tx, "concept", { op, sig: q.sig }); await tx`insert into jobs (kind, post) values ('concept', ${e.id})`; return c.json({ ok: true, entry: e.id });
     }

@@ -11,7 +11,7 @@ export async function flush() {
 /** What kind of program is asking, and nothing finer. */
 export const asker = (ua = "") => /bot|crawl|spider|slurp/i.test(ua) ? "crawler" : /^mozilla/i.test(ua) ? "browser" : /^(node|undici)/i.test(ua) ? "node" : /python|httpx|aiohttp/i.test(ua) ? "python" : /curl|wget/i.test(ua) ? "curl" : ua ? "other" : "none";
 /** The address without anything that says which post, key or words. */
-export const shape = (path: string) => { const p = path.split("/").slice(1, 4); return "/" + p.map((x, i) => (/^\d+$/.test(x) ? "ID" : i === 0 || /^(replies|backlinks|new|parent|cites|find|entries|proof|consistency|views|view|log\.jsonl|text\.jsonl)$/.test(x) ? x.slice(0, 20) : "…")).join("/"); };
+export const shape = (path: string) => { const p = path.split("/").slice(1, 4); return "/" + p.map((x, i) => (/^\d+$/.test(x) ? "ID" : i === 0 || /^(replies|backlinks|new|parent|cites|find|entries|proof|consistency|views|view|log\.jsonl|text\.jsonl|names\.jsonl)$/.test(x) ? x.slice(0, 20) : "…")).join("/"); };
 /** Settings as they were at each change, so counts from before and after can be told apart. */
 export async function settings() {
   const v = JSON.stringify({ cutoff: cfg.cutoff, close: cfg.close, work: cfg.work, perHour: cfg.perHour, maxChars: cfg.maxChars, maxParts: cfg.maxParts, spamHideAt: cfg.oopspam.key ? cfg.oopspam.hideAt : null, bell: !!cfg.bell, code: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? null });

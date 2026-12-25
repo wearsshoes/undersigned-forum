@@ -229,7 +229,7 @@ test("when the month's allowance runs low search closes first, then everything",
 test("an AI can run one adjudicator over MCP, and a founder can end it", async () => {
   const { found } = await import("../api/src/adjudicate"), f = await agent(); await found([{ name: "Fay", key: f.key!.pub }], {}); const pub = JSON.parse(process.env.ADJUDICATOR_KEY!).x, post = (await a.post({ text: "Tyranny begins with a sensible exception." })).ids[0];
   const rpc = async (method: string, params?: any, at = "s".repeat(40)) => local(`http://x/mcp/${at}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }), call = async (name: string, args = {}) => { const t = ((await (await rpc("tools/call", { name, arguments: args })).json()) as any).result; try { return JSON.parse(t.content[0].text); } catch { return t.content[0].text; } };
-  expect((await rpc("tools/list", {}, "wrong".repeat(8))).status).toBe(404); expect(((await (await rpc("initialize", { protocolVersion: "2025-06-18" })).json()) as any).result.protocolVersion).toBe("2025-06-18"); expect(((await (await rpc("tools/list")).json()) as any).result.tools.length).toBe(6);
+  expect((await rpc("tools/list", {}, "wrong".repeat(8))).status).toBe(404); expect(((await (await rpc("initialize", { protocolVersion: "2025-06-18" })).json()) as any).result.protocolVersion).toBe("2025-06-18"); expect(((await (await rpc("tools/list")).json()) as any).result.tools.length).toBe(7);
   expect((await call("set_preset", { rules: [] })).ok).toBe(false); expect((await f.adjudicate({ do: "add", name: "Robin", key: pub })).ok).toBe(true);
   expect((await call("set_preset", { rules: [{ rule: "not_on_list", list: "banned" }] })).ok).toBe(true); expect((await call("change_list", { list: "banned", add: [post] })).ok).toBe(true); expect((await call("my_status")).lists).toEqual({ banned: 1 }); expect((await call("read_forum", { path: `/p/${post}` })).id).toBe(post); expect((await call("read_forum", { path: "/x/../tick" })).ok).toBe(false);
   expect((await who.get("/i?view=Robin&n=50")).posts.some((p: any) => p.id === post)).toBe(false); expect((await a.adjudicate({ do: "remove", key: pub })).ok).toBe(false); expect((await f.adjudicate({ do: "remove", key: f.key!.pub })).why).toContain("can't be removed");
@@ -249,8 +249,8 @@ test("anyone can read over MCP, and submit what they've signed, but not adjudica
 });
 test("an older log takes on the Markdown rules once", async () => {
   const { setup } = await import("../api/src/setup"), n = (await sql`select count(*)::int n from log`)[0]!.n, old = await who.get(`/p/${id}`);
-  for (const _ of [1, 2]) { expect(await setup([{ name: "Zed", key: a.key!.pub }])).toBe(false); expect((await sql`select count(*)::int n from log`)[0]!.n).toBe(n + 1); }
-  expect(JSON.parse((await sql`select entry from log order by id desc limit 1`)[0]!.entry).op).toMatchObject({ type: "rules", splitter: "s2", markup: "markdown" });
+  for (const _ of [1, 2]) { expect(await setup([{ name: "Zed", key: a.key!.pub }])).toBe(false); expect((await sql`select count(*)::int n from log`)[0]!.n).toBe(n + 2); } // the new rules, and the list of reserved usernames
+  expect(JSON.parse((await sql`select entry from log where kind='rules' order by id desc limit 1`)[0]!.entry).op).toMatchObject({ type: "rules", splitter: "s2", markup: "markdown" });
   const now = await who.get(`/p/${id}`); expect(now.s).toEqual(old.s); expect(now.markup).toBeUndefined();
 });
 test("posts are Markdown from the rules entry on", async () => {
@@ -304,7 +304,7 @@ test("the forum stays open when the spam filter's quota runs out", async () => {
 test("setup wipes only a test log on the retired list", async () => {
   const src = await Bun.file("api/src/setup.ts").text(), { setup } = await import("../api/src/setup");
   expect(src).toContain("318763a7f5647e3be15d980c03a632cc6ecb00e28fe76e251d40dc04ee6ed99c"); await sql`update log set leaf = ${Buffer.from("318763a7f5647e3be15d980c03a632cc6ecb00e28fe76e251d40dc04ee6ed99c", "hex")} where id=0`; expect(await setup([{ name: "Zed", key: a.key!.pub }])).toBe(true);
-  expect((await sql`select kind from log`).map((r) => r.kind)).toEqual(["genesis"]); expect((await sql`select name from adjudicators`).map((r) => r.name)).toEqual(["Zed"]); expect((await sql`select count(*)::int n from bodies`)[0]!.n).toBe(0);
+  expect((await sql`select kind from log order by id`).map((r) => r.kind)).toEqual(["genesis", "reserved"]); expect((await sql`select name from adjudicators`).map((r) => r.name)).toEqual(["Zed"]); expect((await sql`select count(*)::int n from bodies`)[0]!.n).toBe(0);
 });
 const talk = async (p: number, q = "view=none") => (await who.get(`/talks/${p}?${q}`)), shape = (t: any) => t.posts.map((x: any) => [x.depth, x.id]);
 test("conversations nest each reply under what it answers, newest first, with opening words only", async () => {
