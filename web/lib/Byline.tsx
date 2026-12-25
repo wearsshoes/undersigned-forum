@@ -18,7 +18,8 @@ export default function Byline({ me, by, set, ask }: { me: Mine | null | undefin
   /** Switching keys forgets the name and the author: anything carried over could tie the two together. */
   const turn = (as: As) => as !== by.as && set({ ...NOBODY, as, ...recall(slot(me, as)) });
   useEffect(() => { if (me && !by.said) { const r = recall(slot(me, by.as)); if (r.said) set({ ...by, ...r }); } }, [me?.pub]);
-  useEffect(() => { setUsername(""); if (me) void reader.get(`/k/${me.pub}?view=none&n=1&now=${Date.now()}`).then((r) => setUsername(r.username ?? "")).catch(() => {}); }, [me?.pub]);
+  useEffect(() => { setUsername(""); }, [me?.pub]);
+  useEffect(() => { if (me && by.as === "me") void reader.get(`/k/${me.pub}?view=none&n=1&now=${Date.now()}`).then((r) => setUsername(r.username ?? "")).catch(() => {}); }, [me?.pub, by.as === "me"]); // only when it's wanted: asking about the main key just before posting as an alias would hint that they go together
   useEffect(() => { if (ask) box.current?.scrollIntoView({ block: "center" }); }, [ask]);
   const look = async () => { if (!me || looking.current) return; looking.current = true; setBad(""); set({ ...NOBODY, as: LOOKING }); try { const l = await findAliases(me, (p) => reader.get(p)); setLooked(me.pub); const as: As = `alias:${l[0]?.n ?? 1}`; set({ ...NOBODY, as, ...recall(slot(me, as)) }); } catch { set({ ...NOBODY, ...recall(slot(me, "me")) }); setBad("Can’t reach the forum to look for your aliases, so this is set to your main key. Try again."); } looking.current = false; };
   useEffect(() => { if (me && waiting(by)) void look(); }, [me?.pub]); // the page was closed halfway through looking
