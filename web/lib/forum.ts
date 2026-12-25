@@ -49,7 +49,7 @@ export function startPosting(draft: Draft) {
 export const clearJob = () => set(null);
 export const useJob = () => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => job, () => null);
 
-/** react is "crux" or "crux:3" */
+/** react is "weak" or "deny:3" */
 export async function signedReact(code: string, react: string) { const [r, n] = react.split(":"); return new Forum(BASE, await mainKey()).react(code, r!, n ? Number(n) : undefined); }
 export async function claim(o: { post: number; key: string; nonce: string }) { return new Forum(BASE, await mainKey()).claim(o); }
 

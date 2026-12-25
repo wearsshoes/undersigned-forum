@@ -123,8 +123,10 @@ async function applyReacts(c: Ctx): Promise<{ ok: Set<number>; note?: string }> 
     if (!p || !b || code !== codeFor(p.id, b.salt, p.hash)) { note = `${code} isn't a post's code. GET /p/ID gives you the code`; continue; }
     if (!react) { note = `add a react: r=${code}:none is fine`; continue; }
     if (!(react in REACTS)) { note = `no react called "${react}". Choose one of: ${Object.keys(REACTS).join(", ")}`; continue; }
+    const n = s && /^\d{1,3}$/.test(s) && +s >= 1 && +s <= p.ends.length ? +s : undefined;
+    if (react === "deny" && !n) { note = `say which sentence is the premise you deny, like r=${code}:deny:1`; continue; }
     if (by !== undefined) {
-      c.set("own", true); const n = s && /^\d{1,3}$/.test(s) && +s >= 1 && +s <= p.ends.length ? +s : undefined;
+      c.set("own", true);
       if (!isKey(by) || !isSig(sig) || !(await verify(by, "react", { post: p.id, at: await fpOf(p.id), react, s: n }, sig))) { note = "that react's signature doesn't check out"; continue; }
       if (!(await sql`select 1 from keys where key=${by} and posts > 0`).length) note = "your react opened the replies but isn't counted, because that key hasn't posted yet";
       else if (react !== "none") { let entry: number | undefined; await sql.begin(async (tx) => { // one per key and post, for good
