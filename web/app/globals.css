@@ -104,13 +104,13 @@ html:has(.status) { scroll-padding-bottom: 7rem; }
 .feed { margin: 0 0 1.25rem; } .feed .row { margin: .1rem 0 0; } .feed a { overflow-wrap: anywhere; } .prose h3 { font-size: 1.208rem; margin: 1.25rem 0 .2rem; } .prose h4 { font-size: var(--ui); font-style: italic; margin: 0 0 .2rem; } .feed + div { margin-top: 1rem; }
 
 /* On paper: the post and nothing of the page around it, in one column down the middle. Its title, sentences, signature, every note and citation, and at the foot its number and how to check it against the record */
-.paper-only, .pic img.paper-only { display: none; }
+.paper-only { display: none; }
 @media print {
   @page { margin: 2cm 2cm 2.2cm; @bottom-center { content: counter(page); font: 9pt "EB Garamond", Garamond, serif; } }
   :root { --ink: #000; --soft: #333; --faint: #555; --rule: #999; --red: #8a1c12; --paper: #fff; --pale: transparent; --hang: 0px; --ui: 10.5pt; color-scheme: light; }
   body { font-size: 12pt; line-height: 1.42; orphans: 3; widows: 3; } main { max-width: none; padding: 0; } .prose { max-width: none; padding-left: 0; }
   .top, .test, footer.foot, .status, .side, .screen, .paper > div > .small.soft, .paper > div > .row, .paper details, .post .key, .paper .key, .paper > .num, .pic .cap button, .pic .cap button + .soft, .open-note, .btn { display: none !important; }
-  .paper-only, .pic img.paper-only { display: block; } span.paper-only { display: inline; } .url { overflow-wrap: anywhere; font-size: .85em; } a, .fn { text-decoration: none; color: inherit; } .ref { color: var(--red); }
+  .paper-only { display: block; } span.paper-only { display: inline; } .url { overflow-wrap: anywhere; font-size: .85em; } a, .fn { text-decoration: none; color: inherit; } .ref { color: var(--red); }
   .read { display: block; } .paper { display: block; max-width: 14.5cm; margin: 0 auto; }
   .post-title { font-size: 21pt; margin-bottom: 12pt; break-after: avoid; } .post p, .post ul, .post ol, .post blockquote, .post .head, .post pre { margin-bottom: 9pt; } .post .head { break-after: avoid; } .post .s { cursor: auto; padding: 0; } .v.up { color: var(--faint); font-weight: 400; }
   .post pre { white-space: pre-wrap; } .post pre, .pic, .signed, .foot-note, .paper section > div { break-inside: avoid; } .pic img { max-height: 7.5cm; margin-inline: auto; }
