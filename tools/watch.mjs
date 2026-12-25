@@ -7,7 +7,7 @@ const get = async (u, accept = "application/json") => { const r = await fetch(u,
 /** Three tries over two minutes, so a hiccup doesn't wake anyone. */
 const check = async (what, f) => { let why; for (let i = 0; i < 3; i++) { if (i) await wait(process.env.QUICK ? 200 : 60_000); try { why = await f(); if (![why].flat().filter(Boolean).length) return; } catch (e) { why = `${what}: ${e.cause?.code ?? e.message}`; } } problems.push(...[why].flat()); };
 await Promise.all([
-  check("The site doesn't load", async () => ((await get(`${site}/`, "text/html")).includes("Undersigned") ? "" : "The site loads but looks wrong")),
+  check("The site doesn't load", async () => { const page = await get(`${site}/`, "text/html"); return !page.includes("Undersigned") ? "The site loads but looks wrong" : !page.includes('http-equiv="Content-Security-Policy"') ? "Pages are going out without rules on which scripts may run, so people's keys are less safe. See web/lock-pages.mjs" : ""; }),
   check("The API doesn't answer", async () => (await get(`${site}/health`)).problems),
   check("Reading posts fails", async () => (Array.isArray((await get(`${site}/i?view=none&n=1&at=${Date.now()}`)).posts) ? "" : "The list of posts doesn't come")),
   witness && check("The backup doesn't answer", async () => {
