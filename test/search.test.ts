@@ -25,6 +25,11 @@ test("the sentence that shows why is named by its number, quotations and all", a
 test("a claim is found when its words are different, and a post that has both comes once", async () => {
   const r = await find("Kings inherit power without inheriting wisdom, regrettably"); expect(r.posts.map((p: any) => p.id)).toEqual([KINGS]); expect(r.posts[0].match).toMatchObject({ s: 2, by: "meaning" }); expect((await find("Kings inherit power without inheriting wisdom")).posts.map((p: any) => [p.id, p.match.by])).toEqual([[KINGS, "both"]]);
 });
+test("while somebody types, the start of the last word is enough, and the quick way goes by words alone", async () => {
+  const as = "&view=none&typing=1"; expect(await ids("monar", as + "&quick=1")).toEqual([KINGS]); expect(await ids("monar")).toEqual([]); expect((await find("infants upon thr", as + "&quick=1")).posts[0].match).toEqual({ s: 1, text: "Hereditary monarchy places infants upon thrones.", by: "words" });
+  expect(await ids("upon the thr", as + "&quick=1")).toEqual([KINGS]); expect(await ids("Kings inherit power without inheriting wisdom, regrettably", as + "&quick=1")).toEqual([]); expect(await ids("Kings inherit power without inheriting wisdom, regrettably", as)).toEqual([KINGS]);
+  expect(await ids('"inherit pow', as + "&quick=1")).toEqual([]); expect(await ids("kings -wis", as + "&quick=1")).toEqual([KINGS]); expect(await ids("衡量", as + "&quick=1")).toEqual([HAN]); for (const odd of ["a:*", "x & y", "!!", "a'b"]) expect((await find(odd, as)).why ?? "").not.toContain("broke");
+});
 test("it says so when there's nothing", async () => { const r = await find("Taxation of inheritance is unjust"); expect(r).toMatchObject({ posts: [] }); expect([r.people, r.works, r.next]).toEqual([undefined, undefined, undefined]); });
 test("quotation marks mean in a row, a minus means without, and neither goes by meaning", async () => {
   expect(await ids('"inherit power"')).toEqual([KINGS]); expect(await ids("“inherit power”")).toEqual([KINGS]); expect(await ids('"power inherit"')).toEqual([]); expect(await ids("kings -wisdom")).toEqual([]); expect(await ids("kings -gauge")).toEqual([KINGS]); expect((await find('"')).ok).toBe(false); expect(await ids('"infants')).toEqual([KINGS]);

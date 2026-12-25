@@ -365,8 +365,8 @@ app.get("/as/:name", async (c) => {
 app.get("/search", async (c) => {
   const q = squash(c.req.query("q") ?? "").slice(0, 400); if (!/[\p{L}\p{N}]/u.test(q)) return refuse(c, "give some words, or a whole sentence: /search?q=...");
   const view = await viewOf(c.req.query("view")); note("view", view ? view.name : "not chosen"); if (!view) return refuse(c, "choose whose view to use, or none", { choices: await choices(c.req.url) });
-  const pg = page(c), top = pg.off === 0, [{ rows, more: rest }, who, works] = await Promise.all([seek(q, view, pg.n, pg.off), top ? people(q, view) : [], top ? books(q, view) : []]), face = await faces(rows as any);
-  if (top) note("search", rows.length || who.length || works.length ? "found" : "nothing");
+  const pg = page(c), top = pg.off === 0, how = { typing: c.req.query("typing") === "1", quick: c.req.query("quick") === "1" }, [{ rows, more: rest }, who, works] = await Promise.all([seek(q, view, pg.n, pg.off, how), top ? people(q, view) : [], top ? books(q, view) : []]), face = await faces(rows as any);
+  if (top && !how.quick) note("search", rows.length || who.length || works.length ? "found" : "nothing");
   return c.json({ q, view: view.name, everything: view.name === "none" ? undefined : without(c), people: who.length ? who : undefined, works: works.length ? works : undefined,
     posts: rows.map((r) => ({ ...brief(r, face(r as any)), replaced_by: r.newer ? Number(r.newer) : undefined, match: r.match && { ...r.match, text: trim(r.match.text, 280) } })), next: more(c, pg.seed, rest ? pg.off + pg.n : null) });
 });

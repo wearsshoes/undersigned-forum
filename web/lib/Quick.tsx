@@ -1,0 +1,32 @@
+"use client";
+import Link from "next/link"; import { useRouter } from "next/navigation"; import { Fragment, useEffect, useId, useRef, useState } from "react"; import { chooseView, reader, savedView } from "./forum"; import { curl } from "./curl"; import { tongue } from "./langs"; import { LENS } from "./SearchBox"; import { placed } from "./works";
+interface Got { q: string; r: any; full: boolean }
+const enough = (q: string) => /[\p{L}\p{N}]/u.test(q) && (q.length > 1 || q > "\u007f"), said = new Map<string, any>(); // answers from this visit, so going back a letter shows at once
+/** What the forum has for these words so far. By words alone at the first pause, which is quick, and by meaning too once somebody stops typing. What was there stays until there's something newer to show. */
+function useFound(q: string, view?: string) {
+  const [x, setX] = useState<Got | null>(null), [err, setErr] = useState(""), turn = useRef(0), t = q.trim();
+  useEffect(() => { const mine = ++turn.current; setErr(""); if (!enough(t)) return setX(null); let done = false;
+    const ask = async (full: boolean) => { const path = `/search?q=${encodeURIComponent(t)}&n=6&typing=1${full ? "" : "&quick=1"}${view ? `&view=${encodeURIComponent(view)}` : ""}`; try { const r = said.get(path) ?? await reader.get(path); if (r.posts) said.set(path, r); if (mine !== turn.current || (done && !full)) return; done ||= full; if (r.posts || r.choices) setX({ q: t, r, full: full || !!r.choices }); else setErr(r.why); } catch { if (mine === turn.current) setErr("can’t reach the forum"); } };
+    const a = setTimeout(() => void ask(false), 80), b = setTimeout(() => void ask(true), 380); return () => { clearTimeout(a); clearTimeout(b); }; }, [t, view]);
+  return { x, err };
+}
+/** Search from any page: an icon that opens into a line to type on, with what's found under it. `row` is the same as a line of the menu on a phone. */
+export default function Quick({ row, onGo }: { row?: boolean; onGo?: () => void }) {
+  const [open, setOpen] = useState(false), [q, setQ] = useState(""), [view, setView] = useState<string>(), box = useRef<HTMLDivElement>(null), icon = useRef<HTMLButtonElement>(null), field = useRef<HTMLInputElement>(null), go = useRouter(), id = useId(), { x, err } = useFound(open ? q : "", view), back = useRef(false);
+  const shut = () => setOpen(false), gone = () => { shut(); setQ(""); onGo?.(); }, all = `/search?q=${encodeURIComponent(q.trim())}`, r = x?.r, n = r?.posts?.length ?? 0;
+  useEffect(() => { const f = () => setView(savedView()); f(); addEventListener("view", f); return () => removeEventListener("view", f); }, []);
+  useEffect(() => { if (!open && back.current) { back.current = false; icon.current?.focus(); } }, [open]);
+  useEffect(() => { if (!open || row) return; const away = (e: Event) => { if (!box.current?.contains(e.target as Node)) shut(); }; addEventListener("pointerdown", away); addEventListener("focusin", away); return () => { removeEventListener("pointerdown", away); removeEventListener("focusin", away); }; }, [open, row]);
+  /** Escape puts it away, and the arrows go between the line and what was found. */
+  const keys = (e: React.KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); back.current = true; return shut(); } if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return; const all = [field.current!, ...box.current!.querySelectorAll<HTMLElement>(".found a, .found button")], i = all.indexOf(document.activeElement as HTMLElement); if (i < 0) return; e.preventDefault(); all[Math.max(0, Math.min(all.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))]!.focus(); };
+  if (!open) return <button ref={icon} type="button" className={row ? "quick row-of" : "quick"} aria-expanded={false} title={row ? undefined : "Search"} onClick={() => setOpen(true)}><span className={row ? undefined : "unseen"}>Search</span>{LENS}</button>;
+  return <div className={row ? "quick opened row-of" : "quick opened"} ref={box} onKeyDown={keys}>
+    <form role="search" aria-label="Search the forum" className="look" action="/search" onSubmit={(e) => { e.preventDefault(); if (q.trim()) { go.push(all); gone(); } }}><label htmlFor={id} className="unseen">Search for words or a claim</label><input ref={field} id={id} name="q" type="search" autoFocus autoComplete="off" value={q} maxLength={400} onChange={(e) => setQ(e.target.value)} placeholder="Search" /><button aria-label="All results">{LENS}</button></form>
+    <p className="unseen" role="status">{x?.full && !r.choices ? (n ? `${n}${r.next ? " or more" : ""} ${n === 1 ? "post" : "posts"} found` : "No posts found") : ""}</p>
+    {(x || err) && <div className="found">{err ? <p className="red">{err[0]!.toUpperCase() + err.slice(1)}.</p> : r.choices ? <><p>Which curator’s view do you want?</p><p className="row">{r.choices.map((c: any) => <button type="button" className="plain" key={c.view} onClick={() => { chooseView(c.view); field.current?.focus(); }}>{c.view === "none" ? "Nobody" : c.view}</button>)}</p></> : <>
+      {r.people?.map((p: any) => <Link className="hit" key={p.username ?? p.pen ?? p.key} prefetch={false} onClick={gone} href={p.pen ? `/as/${encodeURIComponent(p.pen)}` : p.username ? `/u/${p.username}` : `/k/${p.key}`}><span className="n" /><span>{p.pen ? <>Signed <bdi>{p.pen}</bdi></> : p.username ? `@${p.username}` : `Key ${p.key.slice(0, 8)}`}</span></Link>)}
+      {r.works?.map((w: any) => <Link className="hit" key={w.to} prefetch={false} onClick={gone} href={placed(w.to).href}><span className="n" /><span><i>{w.title}</i>{w.author && `, ${w.author}`}</span></Link>)}
+      {r.posts.map((p: any, i: number) => { const m = p.match, near = m?.by === "meaning"; return <Fragment key={p.id}>{near && r.posts[i - 1]?.match?.by !== "meaning" && <p className="kind">Close in meaning</p>}<Link className="hit" prefetch={false} onClick={gone} href={`/p/${p.id}${m?.s ? `#${m.s}` : ""}`}><span className="n">{p.id.toLocaleString("en")}{m?.s && <small>.{m.s}</small>}</span><span {...tongue(p.lang)}>{p.title && <b>{curl(p.title)}</b>}{(m || !p.title) && <span className="bit">{curl(m ? (m.cites ? `“${m.text}”` : m.text) : p.start)}</span>}</span></Link></Fragment>; })}
+      {!n && !r.people && !r.works && <p className="soft">{x!.full ? "Nothing has those words or comes close to them." : "No post has those words. Looking for something close."}</p>}
+      {n > 0 && <Link className="kind" prefetch={false} onClick={gone} href={all}>All results</Link>}</>}</div>}</div>;
+}

@@ -21,7 +21,10 @@ const asked = (q: string) => level(q).split('"').map((x, i) => (i % 2 ? spread(x
 /** By its stem in English, and exactly as written, which is all other languages get. */
 const vec = (x: any) => sql`(to_tsvector('english', ${x}) || to_tsvector('simple', ${x}))`;
 /** All of the words have to be there. "In quotes" means in a row, and -word leaves out posts that have it. */
-const query = (q: string) => sql`(websearch_to_tsquery('english', ${asked(q)}) || websearch_to_tsquery('simple', ${asked(q)}))`;
+const query = (q: string, typing = false): any => { const all = sql`(websearch_to_tsquery('english', ${asked(q)}) || websearch_to_tsquery('simple', ${asked(q)}))`, last = typing ? unfinished(q) : null; return !last ? all : last.rest ? sql`(${all} || (${query(last.rest)} && ${starts(last.word)}))` : sql`(${all} || ${starts(last.word)})`; };
+/** While somebody is still typing, the last word may be only the start of one. Not in quotation marks, after a minus, or in a script that doesn't space its words. */
+const unfinished = (q: string) => { const m = /^(?:(.*)\s)?([\p{L}\p{N}]{2,})$/su.exec(level(q)); return m && (m[1] ?? "").split('"').length % 2 && m[2]!.search(EACH) < 0 && m[2]!.search(JOINED) < 0 ? { rest: (m[1] ?? "").trim(), word: m[2]!.toLowerCase() } : null; };
+const starts = (word: string) => sql`to_tsquery('simple', ${`${word}:*`})`; // letters and digits only, so nothing in it can be taken for an operator
 /** Somebody using these knows which words they want, so meaning stays out of it. */
 const exact = (q: string) => /"[^"]+"|(^|\s)-[\p{L}\p{N}"]/u.test(level(q));
 
@@ -46,11 +49,13 @@ export interface Match { s?: number; text: string; cites?: number | string; by: 
 export interface Found { rows: (Record<string, any> & { match?: Match })[]; more: boolean }
 const DEEP = 200, NEAR = 50, passes = (r: any, v: View) => v.rules.every((_, i) => r[`f${i}`] === "ok");
 
+/** For a box that searches as you type: the last word may be unfinished, and `quick` goes by words alone, without waiting for the model. */
+export interface How { typing?: boolean; quick?: boolean }
 /** Posts that have the words, best first, and then posts that only say something close, through somebody's view. Of an author's versions, the newest that gets through. */
-export async function seek(q: string, view: View, n: number, off: number): Promise<Found> {
-  await ready(); const only = exact(q);
+export async function seek(q: string, view: View, n: number, off: number, how: How = {}): Promise<Found> {
+  await ready(); const only = how.quick || exact(q);
   const [words, near] = await Promise.all([
-    sql`select w.post, ts_rank_cd(w.tsv, q, 1) r from words w, (select ${query(q)} q) x where w.tsv @@ q order by r desc, w.post desc limit ${DEEP}`,
+    sql`select w.post, ts_rank_cd(w.tsv, q, 1) r from words w, (select ${query(q, how.typing)} q) x where w.tsv @@ q order by r desc, w.post desc limit ${DEEP}`,
     only ? [] : embed([q]).then(({ sents: [bits] }) => sql`select post, n, d from (select s.post, s.n, bit_count(s.bits # ${bits!}::bit(768))::int d from sents s order by 3 limit ${NEAR}) x where d < ${cfg.close} order by d`).catch((e) => { console.error("search by meaning", e); return []; }), // words still work without the model
   ]);
   const close = new Map<number, { n: number; d: number }>(); for (const r of near) if (!close.has(r.post)) close.set(r.post, { n: r.n, d: r.d });
@@ -61,7 +66,7 @@ export async function seek(q: string, view: View, n: number, off: number): Promi
   const through = (await sql`select p.id ${flags(view)} from posts p where p.id = any(${ids}) and p.state='public'`).filter((r) => passes(r, view)).map((r) => r.id as number), kept = new Set(await newest(through)), page = ids.filter((id) => kept.has(id)).slice(off, off + n + 1), show = page.slice(0, n);
   if (!show.length) return { rows: [], more: false };
   const at = new Map((await sql`select p.*, b.body, (select max(x.id) from posts x where x.replaces=p.id and x.state='public') newer from posts p join bodies b on b.id=p.id and b.state='public' where p.id = any(${show})`).map((r) => [r.id as number, r])), has = new Set(words.map((r) => r.post as number));
-  const why = await reasons(q, show.filter((id) => has.has(id) && at.has(id)).map((id) => at.get(id)!));
+  const why = await reasons(q, show.filter((id) => has.has(id) && at.has(id)).map((id) => at.get(id)!), how.typing);
   return { more: page.length > n, rows: show.flatMap((id) => {
     const r = at.get(id); if (!r) return []; const w = why.get(id), c = close.get(id), by = has.has(id) ? (c ? "both" : "words") : "meaning";
     const m = w?.all || !c ? w : { s: c.n, text: heard(r.body, r as any)[c.n - 1]?.text ?? "" }; // a sentence with all of the words beats a close one, and a close one beats one with some of them
@@ -69,10 +74,10 @@ export async function seek(q: string, view: View, n: number, off: number): Promi
   }) };
 }
 /** Which sentence, or which quotation, shows why these posts were found by their words? None if only the title does. */
-async function reasons(q: string, rows: any[]) {
+async function reasons(q: string, rows: any[], typing = false) {
   const all: { post: number; s?: number; text: string; cites?: number | string }[] = rows.flatMap((r) => [...heard(r.body, r).map((u, i) => ({ post: r.id, s: i + 1, text: u.text })), ...((JSON.parse(r.body) as Body).cites ?? []).map((c) => ({ post: r.id, text: c.quote, cites: c.to }))]).filter((x) => x.text), out = new Map<number, (typeof all)[number] & { all: boolean }>(); if (!all.length) return out;
-  const some = level(q).replace(/(^|\s)-("[^"]*"|\S+)/g, " "), any = (dict: string) => sql`regexp_replace(plainto_tsquery(${dict}::regconfig, ${spread(some)})::text, '<->|<\\d+>|&', '|', 'g')::tsquery`;
-  for (const r of await sql`select i, v @@ ${query(q)} whole, ts_rank(v, o) r from (select i, to_tsvector('english', t) || to_tsvector('simple', t) v from unnest(${all.map((x) => spread(x.text))}::text[]) with ordinality u(t, i)) x, (select ${any("english")} || ${any("simple")} o) y where v @@ o order by 2 desc, 3 desc, 1`) { const x = all[Number(r.i) - 1]!; if (!out.has(x.post)) out.set(x.post, { ...x, all: r.whole }); }
+  const some = level(q).replace(/(^|\s)-("[^"]*"|\S+)/g, " "), any = (dict: string) => sql`regexp_replace(plainto_tsquery(${dict}::regconfig, ${spread(some)})::text, '<->|<\\d+>|&', '|', 'g')::tsquery`, last = typing ? unfinished(q) : null;
+  for (const r of await sql`select i, v @@ ${query(q, typing)} whole, ts_rank(v, o) r from (select i, to_tsvector('english', t) || to_tsvector('simple', t) v from unnest(${all.map((x) => spread(x.text))}::text[]) with ordinality u(t, i)) x, (select ${any("english")} || ${any("simple")}${last ? sql` || ${starts(last.word)}` : sql``} o) y where v @@ o order by 2 desc, 3 desc, 1`) { const x = all[Number(r.i) - 1]!; if (!out.has(x.post)) out.set(x.post, { ...x, all: r.whole }); }
   return out;
 }
 

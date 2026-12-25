@@ -7,7 +7,7 @@ const BASE = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 export const reader = new Forum(BASE);
 /** Whose view this browser uses: a curator's name, "none", or undefined until the person picks. */
 export const savedView = () => { try { return localStorage.getItem("view") ?? undefined; } catch { return undefined; } };
-export function chooseView(v: string) { reader.view = v; try { localStorage.setItem("view", v); } catch { /* remembered for this visit only */ } }
+export function chooseView(v: string) { reader.view = v; try { localStorage.setItem("view", v); } catch { /* remembered for this visit only */ } dispatchEvent(new CustomEvent("view", { detail: v })); } // the search at the top and the page under it can each be where somebody chooses
 
 /** Whether each sentence has a button for keyboards and screen readers. Off until somebody asks for them, and then on for every post. */
 export const savedKeys = () => { try { return localStorage.getItem("pick") === "on"; } catch { return false; } };

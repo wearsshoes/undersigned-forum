@@ -11,6 +11,7 @@ const say = (r: Rule, who: string) => r.rule === "citations_match" ? "Everything
 export default function Views({ children }: { children: ReactNode }) {
   const [view, setView] = useState<string>(), [as, setAs] = useState<any[] | null>(null), [err, setErr] = useState(false), [every, setEvery] = useState(false), moved = useRef(false); // every: looking past the chosen view for now. Choosing again ends that
   useEffect(() => { reader.get("/a").then((r) => { const s = savedView(), l = r.curators ?? []; if (!l.length) { reader.view = "none"; setView("none"); } else if (s && (s === "none" || l.some((a: any) => a.name === s))) { reader.view = s; setView(s); } setAs(l); }).catch(() => setErr(true)); }, []);
+  useEffect(() => { const f = (e: Event) => setView((e as CustomEvent<string>).detail); addEventListener("view", f); return () => removeEventListener("view", f); }, []);
   return <Ctx.Provider value={{ view, as, err, every, setEvery, moved, pick: (v) => { chooseView(v); moved.current = true; setEvery(false); setView(v); }, change: () => { reader.view = undefined; moved.current = true; setView(undefined); } }}>{children}</Ctx.Provider>;
 }
 export function Chooser() {
