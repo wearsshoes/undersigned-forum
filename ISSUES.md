@@ -51,6 +51,8 @@ Found by building it and attacking it, 23 December 2026. Timings are from a 2-co
 - One writer at a time: about 360 posts a second here.
 
 ## Found and already fixed
+- "At random" could show an empty front page. It started at a random place and stopped at the end of the list, so everything before that place was skipped. Now it goes round. Replies "at random" came in the same order for everybody, and now start at a random place too.
+- `/api/talks?each=1` broke.
 - A stranger could post somebody's signed post a second time, using only the public downloads, or copy an opening post to another forum as its author. Now what's signed names a recent entry of this log, and the same signed post is only ever taken once.
 - Opening the write page on an alias asked the server about your main key first, which hinted that the two go together.
 - The outside auditor couldn't read the backup, because Cloudflare turns away Python's own name for itself.

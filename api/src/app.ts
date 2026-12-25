@@ -17,7 +17,7 @@ import { passages } from "./passages";
 import { listed, newest, within } from "./search";
 import { books, drop, people, ready as indexReady, seek } from "./seek";
 import { screen } from "./spam";
-import { details, grow, ready, roots, type Branch } from "./talks";
+import { around, details, grow, ready, roots, type Branch } from "./talks";
 import { find as findWork, Unreachable, work, WORK_ID } from "./works";
 import * as puzzle from "./puzzle";
 import * as reports from "./reports";
@@ -195,8 +195,8 @@ app.get("/p/:id/cites", async (c) => {
 const level = (x: string) => x.replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
 const trim = (x: string, n = 140) => { const y = squash(x); return y.length > n ? y.slice(0, n - 1).replace(/[\s,;:]+\S*$/, "") + "…" : y; };
 const order = (sort: string) => sort === "new" ? sql`p.id desc` : sort === "random" ? sql`p.r, p.id` : sql`p.cited desc, p.r, p.id`;
-/** Random order starts at the seed's place on the 0..1 line. */
-const after = (pg: { sort: string; seed: string }) => pg.sort === "random" ? sql`and p.r >= ${parseInt(pg.seed, 16) / 0x1000000}` : sql``;
+/** Random order starts at the seed's place on the 0..1 line, and goes round. */
+const spot = (pg: { seed: string }) => parseInt(pg.seed, 16) / 0x1000000;
 const page = (c: Ctx) => {
   if (!c.req.query("next")) note("order", ({ new: "new", cited: "cited", random: "random", active: "active" } as Record<string, string>)[c.req.query("sort") ?? ""] ?? "not given"); if (c.req.query("hits")) note("sentence filter"); const sort = ["cited", "random"].includes(c.req.query("sort") ?? "") ? c.req.query("sort")! : "new", [seed, off] = (c.req.query("next") ?? "").split(".");
   return { sort, n: int(c.req.query("n"), 5, 50), seed: seed && /^[0-9a-f]{6}$/.test(seed) ? seed : hex(random(3)), off: Math.min(Number(off) || 0, 1e6) };
@@ -225,7 +225,7 @@ async function inbound(c: Ctx, kind: "reply" | "cite") {
   const view = await viewOf(c.req.query("view")); note("view", view ? view.name : "not chosen"); if (!view) return refuse(c, "choose whose view to use, or none", { choices: await choices(c.req.url) });
   const { kept, next, info } = await sift(c, view, pg, (extra, limit, off) => sql`select p.*, e.hits, b.body ${extra} from posts p join (select src, (array_agg(hits))[1] hits from edges where dst=${s.p.id} and kind=${kind} group by src) e on e.src=p.id left join bodies b on b.id=p.id and b.state='public'
     where p.state='public' ${hits ? sql`and exists (select 1 from jsonb_array_elements(e.hits) h where (h->>1)::int = any(${hits}))` : sql``}
-    order by ${order(pg.sort)} limit ${limit} offset ${off}`);
+    order by ${pg.sort === "random" ? sql`p.r < ${spot(pg)},` : sql``} ${order(pg.sort)} limit ${limit} offset ${off}`);
   const re = await sql`select react, count(*)::int n from reacts where post=${s.p.id} and log is not null group by react order by 2 desc, 1`;
   const dst = await sql`select body from bodies where id=${s.p.id} and state='public'`, theirs = dst[0] ? heard(dst[0].body, s.p as any).flatMap((u, i) => (own(u) ? [i + 1] : [])) : [];
   const face = await faces(kept.filter((r) => r.body) as any), items = kept.map((r) => {
@@ -270,8 +270,9 @@ const brief = (r: any, face: object) => ({ id: r.id as number, by: r.key, ...fac
 async function list(c: Ctx, where: any, head: object = {}) {
   const pg = page(c);
   const view = await viewOf(c.req.query("view")); note("view", view ? view.name : "not chosen"); if (!view) return refuse(c, "choose whose view to use, or none", { ...head, choices: await choices(c.req.url) });
-  const { kept, next, info } = await sift(c, view, pg, (extra, limit, off) => sql`select p.*, b.body, (select json_agg(c.name order by t.d) from tags t join concepts c on c.id=t.concept where t.post=p.id and t.n=0) about ${extra}
-    from posts p join bodies b on b.id=p.id and b.state='public' where p.state='public' and ${where} ${after(pg)} order by ${order(pg.sort)} limit ${limit} offset ${off}`);
+  const from = sql`from posts p join bodies b on b.id=p.id and b.state='public' where p.state='public' and ${where}`, read = (extra: any, which: any, limit: number, off: number) => sql`select p.*, b.body, (select json_agg(c.name order by t.d) from tags t join concepts c on c.id=t.concept where t.post=p.id and t.n=0) about ${extra}
+    ${from} ${which} order by ${order(pg.sort)} limit ${limit} offset ${off}`;
+  const { kept, next, info } = await sift(c, view, pg, (extra, limit, off) => pg.sort !== "random" ? read(extra, sql``, limit, off) : around((which, n, skip) => read(extra, sql`and ${which}`, n, skip), async (which) => (await sql`select count(*)::int n ${from} and ${which}`)[0]!.n, sql`p.r`, spot(pg), limit, off));
   const face = await faces(kept as any); return c.json({ ...head, ...info, everything: view.name === "none" ? undefined : without(c), sort: pg.sort, posts: kept.map((r) => brief(r, face(r))), next: more(c, pg.seed, next) });
 }
 app.get("/i", (c) => list(c, c.req.query("roots") === "1" ? sql`p.parent is null and p.id=p.thread` : sql`p.id=p.thread`));
@@ -298,7 +299,7 @@ app.get("/talks", async (c) => {
   const view = await viewOf(c.req.query("view")); if (!view) return refuse(c, "choose whose view to use, or none", { choices: await choices(c.req.url) }); if (!(await ready())) return refuse(c, NOTYET, { do: `/i?view=${view.name}` });
   const kept: Branch[] = [], out: Record<string, number> = {}; let off = pg.off, end = false, looked = 0, tried = 0;
   while (kept.length < pg.n && !end && tried < 100) { // a view can turn down whole conversations. Look at 100 at most, then say where it stopped
-    const size = view.rules.length ? pg.n * 2 : pg.n, rows = await roots(sort, parseInt(pg.seed, 16) / 0x1000000, size + 1, off); end = rows.length <= size;
+    const size = view.rules.length ? pg.n * 2 : pg.n, rows = await roots(sort, spot(pg), size + 1, off); end = rows.length <= size;
     for (const b of await grow(rows.slice(0, size).map((r) => r.post), view, each)) {
       if (kept.length === pg.n) { end = false; break; } off++; tried++; looked += b.looked; for (const [k, v] of Object.entries(b.out)) out[k] = (out[k] ?? 0) + v; if (b.head.keep) kept.push(b);
     }

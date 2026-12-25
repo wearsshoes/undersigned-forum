@@ -47,9 +47,18 @@ export async function grow(ids: number[], view: View, each: number, before?: num
     return { head, nodes: nodes.filter((x) => got.has(x.id)), more, next, looked: nodes.length, out };
   });
 }
+/**
+ * Random order: every row has a place on the 0..1 line. Start somewhere on it, go to the end, and carry on from the beginning, so each row comes up once wherever the start is.
+ * Two reads and not one sort, because an index can serve each half. `count` is only asked once a reader has paged past the end of the line.
+ */
+export async function around(half: (which: any, limit: number, off: number) => Promise<any>, count: (which: any) => Promise<number>, r: any, from: number, limit: number, off: number): Promise<any[]> {
+  const on = sql`${r} >= ${from}`, a = await half(on, limit, off); if (a.length >= limit) return a;
+  return [...a, ...await half(sql`${r} < ${from}`, limit - a.length, a.length || !off ? 0 : Math.max(0, off - await count(on)))];
+}
 /** Conversations in order: their first posts, by node. */
-export const roots = (sort: string, from: number, limit: number, off: number) => sql`select post from places where last is not null ${sort === "random" ? sql`and r >= ${from}` : sql``}
-  order by ${sort === "active" ? sql`last desc` : sort === "cited" ? sql`cited desc, r, post` : sort === "random" ? sql`r, post` : sql`post desc`} limit ${limit} offset ${off}`;
+export const roots = (sort: string, from: number, limit: number, off: number): PromiseLike<any[]> => sort === "random"
+  ? around((which, n, skip) => sql`select post from places where last is not null and ${which} order by r, post limit ${n} offset ${skip}`, async (which) => (await sql`select count(*)::int n from places where last is not null and ${which}`)[0]!.n, sql`r`, from, limit, off)
+  : sql`select post from places where last is not null order by ${sort === "active" ? sql`last desc` : sort === "cited" ? sql`cited desc, r, post` : sql`post desc`} limit ${limit} offset ${off}`;
 /** What a list may say about each post: opening words, counts, and what it answers. */
 export const details = (bs: Branch[], more = false) => { const xs = bs.flatMap((b) => b.nodes); return sql`select x.node, h.parent, h.ps, z.root, z.n, z.last, p.id, p.key, p.parent as said, p.ps as said_s, p.ends, p.splitter, b.body,
     (select count(*)::int from places a where a.node=x.node and not a.face) parts, (select array_agg(post order by post) from (select post from places a where a.node=x.node and a.face order by post desc limit 20) v) versions,
