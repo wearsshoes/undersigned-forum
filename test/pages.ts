@@ -82,7 +82,7 @@ try {
 
   // Printing: the post, all of it, and nothing around it
   await open(`/p/${LONG}`, POST); await p.emulateMediaType("print"); const seen = (q: string) => $(`[...document.querySelectorAll(${JSON.stringify(q)})].filter((e) => e.getClientRects().length).length`);
-  check("On paper there's no page around the post", [await seen("header, .test, footer.foot, .side, button:not(.fn), .btn"), await seen(".post-title"), await seen(".signed"), await seen(".colophon")], [0, 1, 1, 1]); check("Every note is printed", await seen(".notes .foot-note"), await $("document.querySelectorAll('.notes .foot-note').length"));
+  check("On paper there's no page around the post", [await seen("header, .test, footer.foot, .side, .paper > .num, button:not(.fn), .btn"), await seen(".post-title"), await seen(".signed"), await seen(".colophon")], [0, 1, 1, 1]); check("It stands in the middle", await $("(() => { const b = document.querySelector('.paper').getBoundingClientRect(); return Math.abs(b.left - (document.documentElement.clientWidth - b.right)) < 2; })()"), true); check("Every note is printed", await seen(".notes .foot-note"), await $("document.querySelectorAll('.notes .foot-note').length"));
   if (process.env.SHOT) { for (const [n, id] of [["long", LONG], ["french", FRENCH], ["arabic", ARABIC]] as const) { await open(`/p/${id}`, POST); await p.pdf({ path: `${process.env.SHOT}-${n}.pdf`, preferCSSPageSize: true, format: "letter" }); } } await p.emulateMediaType("screen");
 
   // Feeds come out the same for a browser and for a program, and the page about them gives addresses that work
