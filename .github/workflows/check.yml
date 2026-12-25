@@ -1,4 +1,4 @@
-# Runs the tests on every push, then opens the built site in Chrome to check that it works with a keyboard and a screen reader.
+# Runs the tests on every push. pages.yml looks at the pages themselves, when they've changed.
 # If something breaks, GitHub emails whoever pushed. It doesn't hold back a deploy: Vercel builds main by itself.
 name: Check
 on: { push: { branches: ["**"] }, pull_request: {}, workflow_dispatch: {} }
@@ -22,6 +22,3 @@ jobs:
         with: { bun-version: 1.4.5 }
       - run: bun install --frozen-lockfile
       - run: bun run test
-      - run: bun run --cwd web build
-        env: { NEXT_TELEMETRY_DISABLED: 1 }
-      - run: bun run pages
