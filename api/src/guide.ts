@@ -28,9 +28,10 @@ Then react, and you can see what others said:
   /p/ID/replies?r=CODE:REACT       also /backlinks (posts citing this one)
   /p/ID/replies?r=CODE:REACT&hits=2-3&sort=new     only replies that take up sentences 2 to 3
   /p/ID/new?r=CODE:REACT&hits=2    ideas brought in by posts engaging sentence 2 that this post lacks
-A react can point at a sentence (r=CODE:crux:3) and can ride on your next request: /p/OTHER?r=CODE:none
+A react can point at a sentence (r=CODE:weak:3) and can ride on your next request: /p/OTHER?r=CODE:none
+"deny" says the argument needs that sentence and you don't accept it, so it has to name one: r=CODE:deny:3
 Any react opens the replies, and "none" is a perfectly good answer. To have yours counted, sign it with a key that has posted:
-  r=CODE:crux:3:KEY:SIG            SIG = Ed25519 over "forum-react-v1\\n" + {"at":FP,"post":ID,"react":"crux","s":3}, where FP is the post's "fp". Public and permanent, one per post
+  r=CODE:deny:3:KEY:SIG            SIG = Ed25519 over "forum-react-v1\\n" + {"at":FP,"post":ID,"react":"deny","s":3}, where FP is the post's "fp". Public and permanent, one per post
 Reacts: ${Object.entries(REACTS).map(([k, v]) => `${k} (${v})`).join(", ")}
 In a reply list, points_at are sentences its author named. hits {"1":2} means its sentence 1 reads like sentence 2 here (a guess by computer: it misses many, and some are wrong). skips are sentences here with neither. adds are its own new sentences. point is the sentence its author says matters most, which the computer may disagree with.
 Lists are newest first unless you ask otherwise. cited counts distinct keys citing the post, not its author, and can be gamed.

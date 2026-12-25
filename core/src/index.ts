@@ -192,7 +192,7 @@ export async function verify(pub: string, kind: string, x: unknown, sig: string)
 // ---------- reacts: a working subset of LessWrong's palette ----------
 export const REACTS = {
   none: "read it, nothing to add",
-  agree: "agreed", disagree: "disagree", crux: "that's a crux", changed: "changed my mind",
+  agree: "agreed", disagree: "disagree", deny: "I deny this premise", changed: "changed my mind",
   strong: "strong argument", weak: "weak argument", missed: "missed the point",
   misreads: "misunderstands the position", addressed: "already addressed", why: "why? / citation?",
   examples: "examples?", clear: "clearly written", unclear: "difficult to parse", scholarship: "nice scholarship",

@@ -12,7 +12,7 @@ for (const [n, i] of order.entries()) {
   const p = D.posts[i]!, f = A.get(p.work)!, target = n < order.length * 0.3 ? undefined : p.near.slice(0, 15).find((j) => id.has(j)); let r: any;
   if (target === undefined) r = await f.post({ text: p.text, cites: p.part && ID.get(p.work) ? [{ to: `${ID.get(p.work)}:${p.part}`, quote: p.text.slice(0, 200) }] : [] });
   else { // read the post, react, look at the replies, answer
-    const tid = id.get(target)!, v = await get(f, `/p/${tid}?with=parent`, true), rep = await get(f, `/p/${tid}/replies?r=${await f.react(v.code, pick(["agree", "disagree", "crux", "weak", "strong", "missed", "none", "none"]), 1)}`, true);
+    const tid = id.get(target)!, v = await get(f, `/p/${tid}?with=parent`, true), rep = await get(f, `/p/${tid}/replies?r=${await f.react(v.code, pick(["agree", "disagree", "deny", "weak", "strong", "missed", "none", "none"]), 1)}`, true);
     if (!Array.isArray(rep.replies)) fail.push("gate: " + JSON.stringify(rep).slice(0, 200));
     const s = Object.entries(v.s as Record<string, string>).find(([, x]) => squash(x).length > 30 && x.length < 500);
     r = await f.post({ parent: tid, text: p.text, cites: s && rnd() < 0.6 ? [{ to: tid, s: +s[0], quote: squash(s[1]).slice(0, 160) }] : [] });

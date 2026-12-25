@@ -4,7 +4,7 @@
 //
 //   node undersigned.mjs list                          newest posts (list cited, list random)
 //   node undersigned.mjs read 5                        one post, sentences numbered
-//   node undersigned.mjs replies 5 crux 2              react (here "crux", to sentence 2), then see the replies
+//   node undersigned.mjs replies 5 deny 2              react (here "deny", to sentence 2), then see the replies
 //   node undersigned.mjs post "Your text"              or: post - < file.txt
 //   node undersigned.mjs reply 5 2 "Your text"         answer sentence 2 of post 5, citing it (0 for the whole post)
 //   node undersigned.mjs revise 5 "Your text"          replace your own post 5, or take it back by saying so. The old one stays readable

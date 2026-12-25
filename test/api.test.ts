@@ -27,7 +27,7 @@ test("replies are refused until you react, with a code that is yours, then shown
   expect((await who.get(`/p/${id}/replies?r=${id}.AAAAAAAAAAAAAAAAAAAAAA:none`)).ok).toBe(false);
   expect((await who.get(`/p/${id}/replies?r=${await code(who, r.ids[0])}:agree`)).ok).toBe(false); // a react to some other post
   expect((await who.get(`/p/${id}/replies?r=${await code()}:banana`)).why).toContain("banana");
-  const yes = await who.get(`/p/${id}/replies?r=${await code()}:crux:2`); expect(yes.replies[0].id).toBe(r.ids[0]); expect(yes.replies[0].hits).toEqual({ 1: 2 }); expect(yes.replies[0].skips).toEqual([1, 3]); expect(yes.replies[0].adds).toEqual(["Bees obey queens happily."]);
+  const yes = await who.get(`/p/${id}/replies?r=${await code()}:deny:2`); expect(yes.replies[0].id).toBe(r.ids[0]); expect(yes.replies[0].hits).toEqual({ 1: 2 }); expect(yes.replies[0].skips).toEqual([1, 3]); expect(yes.replies[0].adds).toEqual(["Bees obey queens happily."]);
   expect((await who.get(`/p/${id}/replies?r=${await code()}:none&hits=2`)).replies.length).toBe(1); expect((await who.get(`/p/${id}/replies?r=${await code()}:none&hits=1`)).replies.length).toBe(0);
 });
 test("a sentence the author names counts even when the wording is nothing like it", async () => {
@@ -36,10 +36,13 @@ test("a sentence the author names counts even when the wording is nothing like i
 test("an unsigned react opens the replies and leaves nothing behind", async () => {
   const n = async () => (await sql`select count(*)::int n from log`)[0]!.n, before = await n(), k = await code(); const r = await who.get(`/p/${id}/replies?r=${k}:strong`); expect((await sql`select count(*)::int n from reacts where log is null`)[0]!.n).toBe(0); expect((await who.get(`/p/${id}/replies?r=${k}`)).ok).toBe(false); expect(r.replies).toBeTruthy(); expect(r.reacts).toEqual({}); expect(await n()).toBe(before);
 });
+test("denying a premise has to say which sentence it is", async () => {
+  const k = await code(); for (const r of ["deny", "deny:0", "deny:999"]) { const x = await who.get(`/p/${id}/replies?r=${k}:${r}`); expect(x.ok).toBe(false); expect(x.why).toContain("which sentence"); } expect((await who.get(`/p/${id}/replies?r=${k}:deny:1`)).replies).toBeTruthy();
+});
 test("a react counts only from a key that has posted, once, and its signature is on record", async () => {
   const fresh = await agent(), k = (await fresh.get(`/p/${id}`)).code, x = await fresh.get(`/p/${id}/replies?r=${await fresh.react(k, "agree")}`); expect(x.replies).toBeTruthy(); expect(x.note).toContain("hasn't posted"); expect(x.reacts).toEqual({});
-  const go = async (react: string, s?: number) => c.get(`/p/${id}/replies?r=${await c.react((await c.get(`/p/${id}`)).code, react, s)}`); expect((await go("crux", 2)).reacts).toEqual({ crux: 1 }); expect((await go("agree")).reacts).toEqual({ crux: 1 });
-  const e = JSON.parse((await sql`select entry from log where kind='react' order by id desc limit 1`)[0]!.entry); expect(e.act).toEqual({ post: id, at: (await c.get(`/p/${id}`)).fp, react: "crux", s: 2 }); expect(await verify(e.key, "react", e.act, e.sig)).toBe(true);
+  const go = async (react: string, s?: number) => c.get(`/p/${id}/replies?r=${await c.react((await c.get(`/p/${id}`)).code, react, s)}`); expect((await go("deny", 2)).reacts).toEqual({ deny: 1 }); expect((await go("agree")).reacts).toEqual({ deny: 1 });
+  const e = JSON.parse((await sql`select entry from log where kind='react' order by id desc limit 1`)[0]!.entry); expect(e.act).toEqual({ post: id, at: (await c.get(`/p/${id}`)).fp, react: "deny", s: 2 }); expect(await verify(e.key, "react", e.act, e.sig)).toBe(true);
   const forged = (await c.react((await c.get(`/p/${id}`)).code, "agree")).replace(c.key!.pub, b.key!.pub); expect((await c.get(`/p/${id}/replies?r=${forged}`)).ok).toBe(false);
   expect((await c.get(`/p/${id}/replies`, true)).replies).toBeTruthy(); expect((await who.get(`/p/${id}/replies`)).ok).toBe(false); // a signed request needs no code after that
 });
@@ -275,9 +278,9 @@ test("an author can say which sentence matters", async () => {
 test("the feed says who did what to whom, and never the words", async () => {
   const x = await agent(), y = await agent(), from = (await who.get("/new")).next; expect((await who.get("/new")).lines).toEqual([]);
   const p = (await x.post({ text: "Senates outlive their senators." })).ids[0], q = (await y.post({ parent: p, ps: 1, text: "Only while somebody counts the votes.", cites: [{ to: p, s: 1, quote: "Senates outlive their senators." }, { to: id, s: 2, quote: Object.values((await who.get(`/p/${id}`)).s)[1] as string }] })).ids[0], z = (await x.post({ parent: q, text: "Then the counters are the senate.", concedes: [q] })).ids[0];
-  const code = (await who.get(`/p/${p}`)).code; await who.get(`/p/${p}/replies?view=none&r=${code}:crux:1:${y.key!.pub}:${await sign(y.key!, "react", { at: (await who.get(`/p/${p}`)).fp, post: p, react: "crux", s: 1 })}`);
+  const code = (await who.get(`/p/${p}`)).code; await who.get(`/p/${p}/replies?view=none&r=${code}:deny:1:${y.key!.pub}:${await sign(y.key!, "react", { at: (await who.get(`/p/${p}`)).fp, post: p, react: "deny", s: 1 })}`);
   const f = await who.get(`/new?from=${from}`); expect(f.more).toBe(false); expect(f.next).toBe(z + 2);
-  expect(f.lines.map((l: any) => [l.id, l.what, l.to, l.s, l.react, l.depth, l.run])).toEqual([[p, "post", undefined, undefined, undefined, undefined, undefined], [q, "reply", p, 1, undefined, 1, 2], [q, "cite", id, 2, undefined, undefined, undefined], [z, "reply", q, undefined, undefined, 2, 3], [z, "concede", q, undefined, undefined, undefined, undefined], [z + 1, "react", p, 1, "crux", undefined, undefined]]);
+  expect(f.lines.map((l: any) => [l.id, l.what, l.to, l.s, l.react, l.depth, l.run])).toEqual([[p, "post", undefined, undefined, undefined, undefined, undefined], [q, "reply", p, 1, undefined, 1, 2], [q, "cite", id, 2, undefined, undefined, undefined], [z, "reply", q, undefined, undefined, 2, 3], [z, "concede", q, undefined, undefined, undefined, undefined], [z + 1, "react", p, 1, "deny", undefined, undefined]]);
   expect(f.lines[0].by).toBe(x.key!.pub); expect(f.lines[1].to_by).toBe(x.key!.pub); expect(f.lines[1].by).toBe(y.key!.pub); expect(Date.parse(f.lines[1].by_since)).toBeGreaterThan(0); expect(JSON.stringify(f)).not.toContain("Senates");
   const one = await who.get(`/new?from=${from}&n=1`); expect(one.more).toBe(true); expect(one.lines.map((l: any) => l.what)).toEqual(["post"]); expect(one.next).toBe(q);
 });
