@@ -1,7 +1,7 @@
 // The witness: a second copy of the record, kept by somebody other than the forum's own server, and a check that the forum never rewrites it.
 // A Cloudflare Worker with one Durable Object. Every 15 minutes it reads what's new, checks it against the signed fingerprint and against everything it saw before, and only then keeps it.
-// It serves the same addresses as the forum (/log, /log/entries, /log/views, /text), so tools/audit.py and tools/restore.ts work on either.
-// It forgets the text of removed posts, like any mirror should. Anyone can run one: set FORUM and LOG_KEY. The more there are, run by different people, the more it's worth.
+// It serves the same addresses as the forum (/log, /log/entries, /log/views, /text, /names), so tools/audit.py and tools/restore.ts work on either.
+// It forgets the text of removed posts, and names that were taken away, like any mirror should. Anyone can run one: set FORUM and LOG_KEY. The more there are, run by different people, the more it's worth.
 const JSON_ = { "content-type": "application/json", "access-control-allow-origin": "*", "cache-control": "no-store" }, json = (x, status = 200) => new Response(JSON.stringify(x), { status, headers: JSON_ });
 const canon = (x) => x === null || typeof x !== "object" ? JSON.stringify(x) : Array.isArray(x) ? `[${x.map(canon).join(",")}]` : `{${Object.keys(x).sort().filter((k) => x[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canon(x[k])}`).join(",")}}`;
 const utf8 = (s) => new TextEncoder().encode(s), unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)), b64 = (b) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -18,6 +18,7 @@ export class Witness {
     this.ctx = ctx; this.env = env; this.q = (s, ...a) => ctx.storage.sql.exec(s, ...a).toArray();
     this.q("create table if not exists entries (id integer primary key, entry text not null)"); this.q("create table if not exists views (idx integer primary key, leaf text not null)");
     this.q("create table if not exists texts (id integer primary key, salt text not null, body text not null)"); this.q("create table if not exists wanted (id integer primary key)");
+    this.q("create table if not exists names (id integer primary key, name text not null, salt text not null)"); this.q("create table if not exists wanted_names (id integer primary key)");
     this.q("create table if not exists alarms (t text primary key, why text not null, claimed text)"); this.q("create table if not exists kv (k text primary key, v text not null)");
   }
   get(k, d) { const r = this.q("select v from kv where k=?", k)[0]; return r ? JSON.parse(r.v) : d; }
@@ -42,6 +43,7 @@ export class Witness {
         const x = JSON.parse(e); if (x.id !== s.size) return this.alarm(`entry ${s.size} is missing or out of place`, cp);
         await grow(s.log, await leaf(utf8(e))); this.q("insert or replace into entries values (?, ?)", x.id, e); s.size++;
         if (x.kind === "post") this.q("insert or ignore into wanted values (?)", x.id); if (x.kind === "restore") this.q("insert or ignore into wanted values (?)", x.op.target);
+        if ((x.kind === "post" && x.post.pen) || x.kind === "username") this.q("insert or ignore into wanted_names values (?)", x.id); if (x.kind === "restore") this.q("insert or ignore into wanted_names select id from entries where id=? and entry like '%\"pen\":%'", x.op.target);
       }
       this.put("now", s);
     }
@@ -55,8 +57,8 @@ export class Witness {
     if (cp.rsize && (await rootOf(s.views)) !== cp.rroot) return this.alarm("the views were rewritten", cp);
     s.cp = cp; this.put("good", s); this.put("now", s); this.put("target", null); this.put("ok", true); this.put("seen", new Date().toISOString());
     // Removals first, so nothing that was taken down outlives this visit. A removed post that was put back is asked for again.
-    const gone = new Map(); for (const r of this.q("select entry from entries where id >= ? and (entry like '%\"kind\":\"redact\"%' or entry like '%\"kind\":\"restore\"%') order by id", this.get("swept", 0))) { const x = JSON.parse(r.entry); if (x.kind === "redact" || x.kind === "restore") gone.set(x.op.target, x.kind === "redact"); }
-    for (const [id, yes] of gone) if (yes) { this.q("delete from texts where id=?", id); this.q("delete from wanted where id=?", id); } this.put("swept", s.size);
+    const gone = new Map(); for (const r of this.q("select entry from entries where id >= ? and (entry like '%\"kind\":\"redact\"%' or entry like '%\"kind\":\"restore\"%' or entry like '%\"kind\":\"unname\"%') order by id", this.get("swept", 0))) { const x = JSON.parse(r.entry); if (x.kind === "redact" || x.kind === "restore") gone.set(x.op.target, x.kind === "redact"); if (x.kind === "unname") for (const t of ["names", "wanted_names"]) this.q(`delete from ${t} where id=?`, x.op.target); }
+    for (const [id, yes] of gone) if (yes) { this.q("delete from texts where id=?", id); this.q("delete from wanted where id=?", id); for (const t of ["names", "wanted_names"]) this.q(`delete from ${t} where id=?`, id); } this.put("swept", s.size);
     for (; pages < PAGES * 2; pages++) {
       const w = this.q("select id from wanted order by id limit 1")[0]; if (!w) break;
       const { texts } = await this.read(`/text?from=${w.id}&n=200&at=${s.size}`), last = texts.length === 200 ? texts.at(-1).id : s.size - 1;
@@ -66,6 +68,16 @@ export class Witness {
         this.q("insert or replace into texts values (?, ?, ?)", x.id, x.salt, x.body);
       }
       this.q("delete from wanted where id between ? and ?", w.id, last); // what didn't come was removed since, and the next visit will see that on the record
+    }
+    for (; pages < PAGES * 2; pages++) {
+      const w = this.q("select id from wanted_names order by id limit 1")[0]; if (!w) break;
+      const { names } = await this.read(`/names?from=${w.id}&n=500&at=${s.size}`), last = names.length === 500 ? names.at(-1).id : s.size - 1;
+      for (const x of names) {
+        if (!this.q("select 1 from wanted_names where id=?", x.id).length) continue; const e = JSON.parse(this.q("select entry from entries where id=?", x.id)[0].entry);
+        if (hex(await sha(unb64(x.salt), utf8(`forum-name-v1\n${x.name}`))) !== (e.post?.pen ?? e.username?.name)) return this.alarm(`the name on entry ${x.id} was altered`, cp);
+        this.q("insert or replace into names values (?, ?, ?)", x.id, x.name, x.salt);
+      }
+      this.q("delete from wanted_names where id between ? and ?", w.id, last);
     }
     return { ok: true, size: s.size };
   }
@@ -80,9 +92,10 @@ export class Witness {
     if (u.pathname === "/log/entries") return json({ from, entries: this.q("select entry from entries where id >= ? and id < ? order by id limit ?", from, good.size, n("n", 500, 2000)).map((r) => r.entry) });
     if (u.pathname === "/log/views") return json({ from, leaves: this.q("select leaf from views where idx >= ? and idx < ? order by idx limit ?", from, good.rsize, n("n", 5000, 20000)).map((r) => r.leaf) });
     if (u.pathname === "/text") return json({ from, texts: this.q("select id, salt, body from texts where id >= ? order by id limit ?", from, n("n", 200, 1000)) });
-    if (u.pathname !== "/") return json({ ok: false, why: "nothing here. Try / , /log, /log/entries, /log/views or /text" }, 404);
+    if (u.pathname === "/names") return json({ from, names: this.q("select id, name, salt from names where id >= ? order by id limit ?", from, n("n", 500, 2000)) });
+    if (u.pathname !== "/") return json({ ok: false, why: "nothing here. Try / , /log, /log/entries, /log/views, /text or /names" }, 404);
     const k = await this.key(), x = good.cp && { forum: this.env.FORUM, checkpoint: good.cp, seen: this.get("seen") }, count = (t) => this.q(`select count(*) n from ${t}`)[0].n;
-    return json({ about: `A witness for ${this.env.FORUM}. It keeps its own copy of the record and checks that nothing in it is ever changed.`, ok: this.get("ok", null), ...x, sig: x ? b64(new Uint8Array(await crypto.subtle.sign("Ed25519", k.priv, utf8(`forum-witness-v1\n${canon(x)}`)))) : undefined, witness_key: k.pub, texts: count("texts"), alarms: this.q("select t, why, claimed from alarms order by t").map((a) => ({ ...a, claimed: JSON.parse(a.claimed) })), last_failure: this.get("failed", null) ?? undefined, copy: ["/log", "/log/entries", "/log/views", "/text"] });
+    return json({ about: `A witness for ${this.env.FORUM}. It keeps its own copy of the record and checks that nothing in it is ever changed.`, ok: this.get("ok", null), ...x, sig: x ? b64(new Uint8Array(await crypto.subtle.sign("Ed25519", k.priv, utf8(`forum-witness-v1\n${canon(x)}`)))) : undefined, witness_key: k.pub, texts: count("texts"), alarms: this.q("select t, why, claimed from alarms order by t").map((a) => ({ ...a, claimed: JSON.parse(a.claimed) })), last_failure: this.get("failed", null) ?? undefined, copy: ["/log", "/log/entries", "/log/views", "/text", "/names"] });
   }
 }
 const one = (env) => env.WITNESS.get(env.WITNESS.idFromName("witness"));
