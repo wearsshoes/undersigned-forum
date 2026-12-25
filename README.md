@@ -47,6 +47,8 @@ One project, root directory `web`. Add a Postgres database to it, then set:
 | `FOUNDERS` | also in that file, from `bun tools/newkey.ts "Name One"`, with as many names as you like |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | a token with only Workers AI permission |
 | `OOPSPAM_KEY` | leave out to run without a spam filter |
+| `GOOGLE_KEY` | leave out to run without the daily look at Google. See Search engines |
+| `TESTING` | set to `0` when the forum opens. Until then the site says it will be wiped, and search engines are asked to list no posts |
 
 Then run the cron job once, from the project's Settings, Cron Jobs, or call `/api/tick` with `authorization: Bearer CRON_SECRET`. That makes the tables and starts the log.
 
@@ -68,6 +70,13 @@ The code is AGPL-3.0-only (`LICENSE`). If you run a changed copy for other peopl
 
 ## Alarms
 `.github/workflows/watch.yml` looks at the live forum: the site, the API, the bell, the backup, and `/health`, which knows about the hosting allowance, broken requests, stuck jobs and the spam filter. If something's wrong it opens an issue assigned to the repository's owner, so GitHub emails them, and it closes the issue once things are fine. It asks GitHub for a run every 15 minutes, but GitHub starts scheduled runs when it has room: on the first evening it managed one in five hours. Don't count on it to notice quickly. Issues are public, and so is everything it reports.
+
+## Search engines
+Once `TESTING=0`, search engines are asked to list a post when it's three days old and at least one adjudicator's rules let it through (`api/src/search.ts`). The wait gives adjudicators time to deal with spam. An adjudicator with no rules doesn't count, and one who keeps letting spam through can be removed. A ban takes effect on the post's page at once and in the sitemap within the hour, but a search engine may not come back to look for months. A username's page is listed once something it signed is. `/posts` never is, because it shows posts nobody has let through.
+
+**The daily look at Google.** `/api/google` runs once a day and asks Google what became of each page: kept, read and refused, or not looked at yet. `bun tools/google.ts` shows it for each adjudicator, and `bun tools/google.ts now` asks again first. It needs `CRON_SECRET`, from `keys/vercel.env`, because it names adjudicators. It's a hint for founders, and nothing on the site depends on it. The alarm speaks up if the look fails, or if the share of refused posts jumps by 20 points in two weeks.
+
+To switch it on, make a project at https://console.cloud.google.com, enable the Google Search Console API and the Site Verification API, make a service account with no roles, and give it a JSON key. Put the whole file in Vercel as `GOOGLE_KEY` and redeploy. Search Console refuses new service accounts as users, so this one proves the site is ours by itself: the first look fails and names a TXT record. Add that to the domain's DNS, keep it there, and run it again. The account then counts as an owner of the site at Google, so guard the key like the others.
 
 ## Backups
 `witness/worker.js` is a Cloudflare Worker that keeps a second copy of the public record, and checks every 15 minutes that nothing in it was rewritten. It holds the text of posts and the names too, and forgets a removed one at its next visit. (Cloudflare can still roll its storage back for 30 days, so that's when it's really gone.) Give it `FORUM`, `LOG_KEY` (the public one, from `/log`), a Durable Object binding `WITNESS`, and a schedule of `*/15 * * * *`.

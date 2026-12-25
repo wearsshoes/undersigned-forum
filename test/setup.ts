@@ -14,8 +14,17 @@ function outside(u: URL) {
   if (s.get("action") === "query") return Response.json({ query: { search: ({ "haswbstatement:P648=OL1W": ["Q1"], "haswbstatement:P356=10.1/ABC": ["Q9"] } as Record<string, string[]>)[s.get("srsearch")!]?.map((title) => ({ title })) ?? [] } });
   return new Response("", { status: 404 });
 }
+/** A stand-in for Google: knows nobody until the DNS record is there, and says of each page what a test told it to. */
+export const google = { dns: false, joined: false, quota: 1e9, asked: [] as string[], says: {} as Record<string, any>, async answer(r: Request, p: string) {
+  if (p === "/token") { const jwt = new URLSearchParams(await r.text()).get("assertion")!.split("."); return Response.json(JSON.parse(atob(jwt[1]!.replace(/-/g, "+").replace(/_/g, "/"))).iss === "forum@test" && jwt[2]!.length > 300 ? { access_token: "t" } : { error: "invalid_grant" }); }
+  if (r.headers.get("authorization") !== "Bearer t") return new Response("{}", { status: 401 });
+  if (p === "/siteVerification/v1/token") return Response.json({ method: "DNS_TXT", token: "google-site-verification=abc" }); if (p === "/siteVerification/v1/webResource") return Response.json({}, { status: google.dns ? 200 : 400 });
+  if (p.startsWith("/webmasters/v3/sites/") && r.method === "PUT") { google.joined = true; return new Response(null, { status: 204 }); }
+  if (!google.joined) return new Response("{}", { status: 403 }); if (google.asked.length >= google.quota) return new Response("{}", { status: 429 });
+  const path = new URL(((await r.json()) as any).inspectionUrl).pathname; google.asked.push(path); return Response.json({ inspectionResult: { indexStatusResult: google.says[path] ?? { verdict: "NEUTRAL", coverageState: "URL is unknown to Google" } } });
+} };
 const stub = Bun.serve({ port: 0, async fetch(r) {
-  const u = new URL(r.url), p = u.pathname; if (r.method === "GET") return outside(u);
+  const u = new URL(r.url), p = u.pathname; if (/^\/(token|v1|siteVerification|webmasters)/.test(p)) return google.answer(r, p); if (r.method === "GET") return outside(u);
   const q = (await r.json()) as any;
   if (p === "/embed") return Response.json({ vectors: q.texts.map((t: string) => [...simhash(t)].map((b) => (b === "1" ? 1 : -1))) });
   if (p === "/spam") { spamCalls.push(q); if (/quota is gone/.test(q.content)) return new Response("", { status: 429 }); return Response.json({ Score: /buy cheap/i.test(q.content) ? 6 : 0 }); }
@@ -23,7 +32,7 @@ const stub = Bun.serve({ port: 0, async fetch(r) {
 } });
 export const spamCalls: any[] = [];
 const url = process.env.TEST_DATABASE_URL ?? "postgres://forum:forum@localhost:5432/forum_test";
-Object.assign(process.env, { DATABASE_URL: url, EMBED_URL: `http://127.0.0.1:${stub.port}/embed`, OOPSPAM_URL: `http://127.0.0.1:${stub.port}/spam`, OOPSPAM_KEY: "test", WIKIDATA_URL: `http://127.0.0.1:${stub.port}`, OPENLIBRARY_URL: `http://127.0.0.1:${stub.port}`, WORK_TRIES: "2", MCP_SECRET: "s".repeat(40), ADJUDICATOR_KEY: JSON.stringify(await crypto.subtle.exportKey("jwk", (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]) as CryptoKeyPair).privateKey)), HIT_CUTOFF: "300", KEYS_DIR: (await $`mktemp -d`.text()).trim(), POSTS_PER_HOUR: "12" });
+Object.assign(process.env, { DATABASE_URL: url, EMBED_URL: `http://127.0.0.1:${stub.port}/embed`, OOPSPAM_URL: `http://127.0.0.1:${stub.port}/spam`, OOPSPAM_KEY: "test", WIKIDATA_URL: `http://127.0.0.1:${stub.port}`, OPENLIBRARY_URL: `http://127.0.0.1:${stub.port}`, WORK_TRIES: "2", MCP_SECRET: "s".repeat(40), ADJUDICATOR_KEY: JSON.stringify(await crypto.subtle.exportKey("jwk", (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]) as CryptoKeyPair).privateKey)), HIT_CUTOFF: "300", KEYS_DIR: (await $`mktemp -d`.text()).trim(), POSTS_PER_HOUR: "12", CRON_SECRET: "cron", GOOGLE_URL: `http://127.0.0.1:${stub.port}` });
 await $`psql ${url} -q -c ${"drop schema public cascade; create schema public"}`.quiet();
 import { schema } from "../api/src/schema";
 await Bun.write("/tmp/forum-schema.sql", schema); await $`psql ${url} -q -f /tmp/forum-schema.sql`.quiet();

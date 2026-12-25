@@ -1,5 +1,6 @@
 // Is anything wrong that somebody should look at? Public, because it says nothing about anyone. tools/watch.mjs reads it and raises the alarm.
 import { cfg, sql } from "./config";
+import { worries } from "./google";
 import { flush } from "./metrics";
 export const beat = () => sql`insert into meta (k, v) values ('tick', to_jsonb(now())) on conflict (k) do update set v = excluded.v`;
 export async function health() {
@@ -15,5 +16,6 @@ export async function health() {
   if (r!.unscreened) problems.push(`${r!.unscreened} posts went up without the spam filter, because its quota or key ran out`);
   if (r!.since_tick !== null && Number(r!.since_tick) > 26) problems.push(`the daily job last ran ${Math.round(Number(r!.since_tick))} hours ago`);
   if (Number(r!.mb) > 400) problems.push(`the database holds ${Math.round(Number(r!.mb))} MB, and the free plan stops at 500`);
+  problems.push(...(await worries()));
   return { ok: !problems.length, problems, calls, allowed: cfg.callsPerMonth, waiting: r!.waiting, broken: r!.broken, spam_checks_left: cfg.oopspam.key ? (r!.left_ === null ? null : Math.round(Number(r!.left_))) : "no filter", hours_since_daily_job: r!.since_tick === null ? null : Math.round(Number(r!.since_tick)), database_mb: Math.round(Number(r!.mb)) };
 }
