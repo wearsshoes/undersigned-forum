@@ -42,7 +42,7 @@ export async function grow(ids: number[], view: View, each: number, before?: num
     const more = new Map<number, number>(), next = new Map<number, number | true>();
     for (const id of got) {
       const x = by.get(id)!, seen = kids.get(id) ?? [], left = (id === top && before ? older : x.kids) - seen.filter((k) => k.live).length + seen.filter((k) => k.keep && !got.has(k.id)).length; if (left <= 0) continue;
-      more.set(id, left); next.set(id, id !== top || !direct.length ? true : n < tops.length ? tops[n - 1]!.id : direct.at(-1)!.id);
+      more.set(id, left); next.set(id, id !== top || !direct.length ? true : n >= tops.length ? direct.at(-1)!.id : n ? tops[n - 1]!.id : before ?? true); // with no room for a single reply, go on from where this began
     }
     return { head, nodes: nodes.filter((x) => got.has(x.id)), more, next, looked: nodes.length, out };
   });

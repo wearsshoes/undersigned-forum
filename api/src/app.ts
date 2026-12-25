@@ -291,7 +291,7 @@ async function tell(bs: Branch[], view: View, url: (id: number, before: number |
   });
 }
 const NOTYET = "conversations are being put in order after an update. Try again in a minute, or read the plain list";
-const below = (view: View, each: number, says = 0) => (id: number, before: number | true) => `/talks/${id}?view=${encodeURIComponent(view.name)}${each < 30 ? `&each=${each}` : ""}${says ? `&says=${says}` : ""}${before === true ? "" : `&before=${before}`}`;
+const below = (view: View, each: number, says = 0) => (id: number, before: number | true) => `/talks/${id}?view=${encodeURIComponent(view.name)}${each > 1 && each < 30 ? `&each=${each}` : ""}${says ? `&says=${says}` : ""}${before === true ? "" : `&before=${before}`}`;
 app.get("/talks", async (c) => {
   const pg = { ...page(c), n: int(c.req.query("n"), 10, 10) }, q = c.req.query("sort") ?? "", sort = ["new", "cited", "random"].includes(q) ? q : "active", each = int(c.req.query("each"), 30, 30), says = int(c.req.query("says"), 0, 400);
   const view = await viewOf(c.req.query("view")); if (!view) return refuse(c, "choose whose view to use, or none", { choices: await choices(c.req.url) }); if (!(await ready())) return refuse(c, NOTYET, { do: `/i?view=${view.name}` });
