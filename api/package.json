@@ -4,6 +4,7 @@
   "type": "module",
   "dependencies": {
     "@forum/core": "workspace:*",
+    "@forum/match": "workspace:*",
     "@vercel/functions": "^4.0.8",
     "hono": "^4.10.0",
     "postgres": "^3.4.7"

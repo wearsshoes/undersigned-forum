@@ -1,7 +1,8 @@
 // Background work, run after a post and by a scheduled call to /tick: embeds posts, compares them, tags concepts, signs checkpoints.
 import { cfg, sql } from "./config";
 import { heard, own } from "./text";
-import { concept, distance, embed } from "./embed";
+import { BITS, closest, type Hit } from "@forum/match";
+import { matching } from "./matching";
 import { append, checkpoint } from "./log";
 import { flush, note } from "./metrics";
 import { forget } from "./reports";
@@ -9,24 +10,17 @@ import { indexed } from "./seek";
 
 /** Sentences the author pointed at by number, as a reply or a citation. No guessing needed: [0, sentence, 0]. */
 const declared = async (src: number, dst: number) => (await sql`select s from edges where src=${src} and dst=${dst} and s is not null union select ps from posts where id=${src} and parent=${dst} and ps is not null order by 1`).map((r) => [0, r.s, 0]);
-/** Which sentences of a take up which sentences of b? Nearest match first, under the cutoff. */
-export function compare(a: { n: number; bits: string }[], b: { n: number; bits: string }[]) {
-  const out: number[][] = [];
-  for (const x of a) for (const y of b) { const d = distance(x.bits, y.bits); if (d < cfg.cutoff) out.push([x.n, y.n, d]); }
-  return out.sort((p, q) => p[0]! - q[0]! || p[2]! - q[2]!);
-}
-const closest = (a: { bits: string }[], b: { bits: string }[]) => Math.min(768, ...a.flatMap((x) => b.map((y) => distance(x.bits, y.bits))));
 const bitsOf = async (id: number) => (await sql`select n, bits::text from sents where post=${id} order by n`) as unknown as { n: number; bits: string }[];
 
 /** Naming a sentence isn't matching it: `matched` is only about what the text says. */
-const relate = async (src: number, dst: number, found: number[][], best = 768) => (note("closest match to what it cites, in bits", best > 500 ? "nothing to compare" : `${Math.floor(best / 20) * 20}s`), sql`update edges set hits=${sql.json([...(await declared(src, dst)), ...found.filter((h) => h[2]! < cfg.close)])}, matched=${found.length > 0} where src=${src} and dst=${dst}`);
+const relate = async (src: number, dst: number, found: Hit[], best = BITS) => (note("closest match to what it cites, in bits", best > 500 ? "nothing to compare" : `${Math.floor(best / 20) * 20}s`), sql`update edges set hits=${sql.json([...(await declared(src, dst)), ...found.filter((h) => matching.close(h[2]!))])}, matched=${found.length > 0} where src=${src} and dst=${dst}`);
 
 export async function embedPost(id: number) {
   const [p] = await sql`select p.*, b.body from posts p join bodies b on b.id=p.id and b.state='public' where p.id=${id}`;
   if (!p) return;
   await indexed(id); // first, so that words can be found even when the model can't be reached
   // Only the author's own sentences count. Otherwise quoting a post would be enough to match it.
-  const us = heard(p.body, p as any), mine = us.flatMap((u, i) => (own(u) ? [{ n: i + 1, text: u.text }] : [])), e = await embed(mine.map((u) => u.text), (mine.length ? mine : us).map((u) => u.text).join(" "));
+  const us = heard(p.body, p as any), mine = us.flatMap((u, i) => (own(u) ? [{ n: i + 1, text: u.text }] : [])), e = await matching.embed(mine.map((u) => u.text), (mine.length ? mine : us).map((u) => u.text).join(" "));
   await sql.begin(async (tx) => {
     if (!(await tx`select 1 from posts where id=${id} and state <> 'redacted' for update`).length) return; // redacted while we were working
     await tx`delete from sents where post=${id}`; await tx`delete from tags where post=${id}`;
@@ -37,13 +31,13 @@ export async function embedPost(id: number) {
   });
   // compare with everything it points at, and anything already embedded that points at it
   const ours = await bitsOf(id), ready = async (x: number) => (await sql`select 1 from posts where id=${x} and embedded`).length > 0;
-  for (const x of await sql`select distinct dst from edges where src=${id} and dst is not null`) { if (await ready(x.dst)) { const b = await bitsOf(x.dst); await relate(id, x.dst, compare(ours, b), closest(ours, b)); } }
-  for (const x of await sql`select distinct src from edges where dst=${id} and hits is null`) { if (await ready(x.src)) { const a = await bitsOf(x.src); await relate(x.src, id, compare(a, ours), closest(a, ours)); } }
+  for (const x of await sql`select distinct dst from edges where src=${id} and dst is not null`) { if (await ready(x.dst)) { const b = await bitsOf(x.dst); await relate(id, x.dst, matching.compare(ours, b), closest(ours, b)); } }
+  for (const x of await sql`select distinct src from edges where dst=${id} and hits is null`) { if (await ready(x.src)) { const a = await bitsOf(x.src); await relate(x.src, id, matching.compare(a, ours), closest(a, ours)); } }
 }
 /** Add a concept: old sentences never change, they only gain tags, marked late. */
 export async function addConcept(entry: number) {
   const op = JSON.parse((await sql`select entry from log where id=${entry}`)[0]!.entry).op;
-  const k = await concept(op.name, op.def, op.examples_text);
+  const k = await matching.concept(op.name, op.def, op.examples_text);
   await sql.begin(async (tx) => {
     await tx`insert into concepts (id, name, def, bits, cut_s, cut_p, link) values (${entry}, ${op.name}, ${op.def}, ${k.bits}::bit(768), ${k.cut_s}, ${k.cut_p}, ${op.link ? sql.json(op.link) : null}) on conflict (id) do nothing`;
     await tx`insert into tags (concept, post, n, d, late) select ${entry}, post, n, bit_count(bits # ${k.bits}::bit(768)), true from sents where bit_count(bits # ${k.bits}::bit(768)) <= ${k.cut_s} on conflict do nothing`;

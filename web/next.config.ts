@@ -7,7 +7,7 @@ const CRAWLERS = "Googlebot|GoogleOther|Google-InspectionTool|bingbot|DuckDuckBo
 const ours = [{ type: "header" as const, key: "rsc" }, { type: "header" as const, key: "user-agent", value: `(.*)(${CRAWLERS})(.*)` }], html = { type: "header" as const, key: "accept", value: "(.*)text/html(.*)" }, markdown = { type: "header" as const, key: "accept", value: "(.*)text/markdown(.*)" };
 const programs = (r: { source: string; destination: string }) => [{ ...r, missing: [html, ...ours] }, { ...r, has: [markdown], missing: ours }];
 export default {
-  transpilePackages: ["@forum/core"], outputFileTracingRoot: new URL("..", import.meta.url).pathname, turbopack: { root: new URL("..", import.meta.url).pathname },
+  transpilePackages: ["@forum/core", "@forum/match"], outputFileTracingRoot: new URL("..", import.meta.url).pathname, turbopack: { root: new URL("..", import.meta.url).pathname },
   // The API is for programs, so search results should lead to the page and not to its JSON. Opened in a browser, it may run nothing
   headers: async () => [
     { source: "/api/:path*", headers: [{ key: "x-robots-tag", value: "noindex" }, { key: "content-security-policy", value: "default-src 'none'; frame-ancestors 'none'" }] },

@@ -3,7 +3,7 @@
 import { fold, squash, type Body } from "@forum/core";
 import { flags, type View } from "./curate";
 import { cfg, sql, type Tx } from "./config";
-import { embed } from "./embed";
+import { matching } from "./matching";
 import { open as named } from "./names";
 import { newest } from "./search";
 import { WORDS } from "./schema";
@@ -56,7 +56,7 @@ export async function seek(q: string, view: View, n: number, off: number, how: H
   await ready(); const only = how.quick || exact(q);
   const [words, near] = await Promise.all([
     sql`select w.post, ts_rank_cd(w.tsv, q, 1) r from words w, (select ${query(q, how.typing)} q) x where w.tsv @@ q order by r desc, w.post desc limit ${DEEP}`,
-    only ? [] : embed([q]).then(({ sents: [bits] }) => sql`select post, n, d from (select s.post, s.n, bit_count(s.bits # ${bits!}::bit(768))::int d from sents s order by 3 limit ${NEAR}) x where d < ${cfg.close} order by d`).catch((e) => { console.error("search by meaning", e); return []; }), // words still work without the model
+    only ? [] : matching.embed([q]).then(({ sents: [bits] }) => sql`select post, n, d from (select s.post, s.n, bit_count(s.bits # ${bits!}::bit(768))::int d from sents s order by 3 limit ${NEAR}) x where d < ${cfg.close} order by d`).catch((e) => { console.error("search by meaning", e); return []; }), // words still work without the model
   ]);
   const close = new Map<number, { n: number; d: number }>(); for (const r of near) if (!close.has(r.post)) close.set(r.post, { n: r.n, d: r.d });
   // Whoever has the words comes first. On a big forum something is always close to anything, so the other way round a search for one word would fill up with strangers.

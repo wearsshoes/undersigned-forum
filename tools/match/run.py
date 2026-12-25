@@ -1,6 +1,6 @@
-import sys,re,json,numpy as np; sys.path.insert(0,str(__import__("pathlib").Path(__file__).parents[2]/"embed")); 
+import sys,re,json,numpy as np; sys.path.insert(0,str(__import__("pathlib").Path(__file__).parents[2]/"match")); 
 from model import raw; from pairs import T
-c=json.load(open(__import__("pathlib").Path(__file__).parents[2]/"embed/calibration.json")); ms,mp=np.array(c["sentence"]),np.array(c["post"])
+c=json.load(open(__import__("pathlib").Path(__file__).parents[2]/"api/src/data/calibration.json")); ms,mp=np.array(c["sentence"]),np.array(c["post"])
 cut=lambda t:[x for x in re.split(r"(?<=[.?!])\s+",t) if x]
 P=[cut(a) for a,_,_ in T];R=[cut(b) for _,b,_ in T];X=[x for *_,x in T]
 def bits(l,m): return raw(l)>m

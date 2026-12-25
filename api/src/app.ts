@@ -6,7 +6,7 @@ import { b64u, badAuthor, badLang, badPen, badUsername, bodyHash, canonical, cit
 import { cfg, logKey, opKey, sql, type Tx } from "./config";
 import { later } from "./after";
 import { append, checkpoint, LOG, range, VIEWS } from "./log";
-import { RENAMED } from "./schema"; import { embed } from "./embed";
+import { RENAMED } from "./schema"; import { matching, nearest } from "./matching";
 import { fault, MAX_TITLE, titleFault } from "@forum/core/markdown";
 import { feed, ring } from "./feed";
 import { asker, due, flush, note, note as count, shape, stats } from "./metrics";
@@ -373,8 +373,7 @@ app.get("/search", async (c) => {
 /** The nearest sentences, however far away they are. */
 app.get("/find", async (c) => {
   const q = squash(c.req.query("q") ?? "").slice(0, 400); if (q.length < 3) return refuse(c, "give a sentence to look for: /find?q=...");
-  const [bits] = (await embed([q])).sents;
-  const rows = await sql`select s.post, s.n, bit_count(s.bits # ${bits!}::bit(768))::int d, b.body, p.ends, p.splitter from sents s join posts p on p.id=s.post and p.state='public' join bodies b on b.id=p.id and b.state='public' order by 3 limit ${int(c.req.query("n"), 5, 20)}`;
+  const [bits] = (await matching.embed([q])).sents, rows = await nearest(bits!, int(c.req.query("n"), 5, 20));
   return c.json({ q, near: rows.map((r) => ({ id: r.post, title: titled(r.body), lang: spoken(r.body), s: r.n, bits_apart: r.d, text: trim(heard(r.body, r as any)[r.n - 1]!.text) })) });
 });
 
@@ -386,11 +385,11 @@ app.post("/check", async (c) => {
   if (q.text.length > cfg.maxChars) return reject(c, `that's ${q.text.length} characters; the limit is ${cfg.maxChars}`);
   const by = await rules(), md = by !== "s1", sents = read(q.text, by), mine = sents.flatMap((u, i) => (own(u) ? [{ n: i + 1, text: u.text }] : [])); if (!mine.length) return reject(c, "there's nothing of your own in it"); const bad = md && fault(q.text); if (bad) return reject(c, bad);
   const paid = await puzzle.pay(q.work, q.key, q.text, sents.length, "check"); if ("why" in paid) return refuse(c, paid.why, { work: paid.work });
-  const e = await embed(mine.map((u) => u.text));
+  const e = await matching.embed(mine.map((u) => u.text));
   const near = [];
   for (const [i, bits] of e.sents.entries()) {
-    const [r] = await sql`select s.post, s.n, bit_count(s.bits # ${bits}::bit(768))::int d, b.body, p.ends, p.splitter from sents s join posts p on p.id=s.post and p.state='public' join bodies b on b.id=p.id and b.state='public' order by 3 limit 1`;
-    if (r && r.d < cfg.close) near.push({ yours: mine[i]!.n, id: r.post, title: titled(r.body), lang: spoken(r.body), s: r.n, bits_apart: r.d, text: trim(heard(r.body, r as any)[r.n - 1]!.text, 200) });
+    const [r] = await nearest(bits, 1);
+    if (r && matching.close(r.d)) near.push({ yours: mine[i]!.n, id: r.post, title: titled(r.body), lang: spoken(r.body), s: r.n, bits_apart: r.d, text: trim(heard(r.body, r as any)[r.n - 1]!.text, 200) });
   }
   note("check, sentences with something close", "", near.length / mine.length); return c.json({ sentences: mine.length, near: near.sort((x, y) => x.bits_apart - y.bits_apart) });
 });

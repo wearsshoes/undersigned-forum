@@ -1,10 +1,9 @@
 // First run: make the tables and write the first log entries. Does nothing once the log has started.
-import { createHash } from "node:crypto";
 import { hex, REACTS, sign, SPLITTER } from "@forum/core";
-import calibration from "../../embed/calibration.json" with { type: "json" };
 import { found } from "./curate";
 import { cfg, logKey, opKey, sql } from "./config";
 import { append } from "./log";
+import { matching } from "./matching";
 import { settings } from "./metrics";
 import { adopt, open, RESERVED } from "./names";
 import { fill } from "./seek";
@@ -36,6 +35,6 @@ export async function setup(founders: { name: string; key: string }[]) {
     await sql.begin((tx) => adopt(tx)); await reserve(); await fill(); return false;
   }
   if (!founders.length) throw new Error("name the founding curators in FOUNDERS before the first run");
-  await found(founders, { name: "Undersigned", test: cfg.testing || undefined, splitter: SPLITTER, markup: "markdown", reacts: Object.keys(REACTS), embedding: { model: calibration.model, version: calibration.version, prefix: "task: sentence similarity | query: ", calibration: createHash("sha256").update(JSON.stringify(calibration)).digest("hex"), cutoff: cfg.cutoff }, log_key: logKey.pub, operator_key: opKey.pub }); await reserve();
+  await found(founders, { name: "Undersigned", test: cfg.testing || undefined, splitter: SPLITTER, markup: "markdown", reacts: Object.keys(REACTS), embedding: matching.method(), log_key: logKey.pub, operator_key: opKey.pub }); await reserve();
   return true;
 }

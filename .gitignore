@@ -9,5 +9,5 @@ data/*.json
 __pycache__
 *.tsbuildinfo
 keys
-embed/.model
+match/.model
 web/AGENTS.md
