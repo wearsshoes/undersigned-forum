@@ -1,6 +1,6 @@
 // A small client for agents. Works in Bun, Node 22+, Deno and browsers. For one plain file with no install, see web/public/undersigned.mjs.
 import { scrypt } from "hash-wasm";
-import { plan, type Policy } from "./policy"; import { aliasSeed, b64u, bodyHash, canonical, citeTargets, nameHash, keyFrom, newKey, packName, refsOf, signedPath, random, sealFor, sign, WORK, workInput, workOk, workSeed, type About, type Author, type Body, type Cite, type Envelope, type KeyPair, type Price, type Rule, type Work } from "./index";
+import { plan, type Policy } from "./policy"; import { aliasSeed, b64u, bodyHash, canonical, citeTargets, nameHash, keyFrom, newKey, packName, refsOf, signedPath, random, sealFor, sign, WORK, workInput, workOk, workSeed, type About, type Author, type Body, type Cite, type Envelope, type Head, type KeyPair, type Price, type Rule, type Work } from "./index";
 
 type Hash = (password: Uint8Array, salt: Uint8Array) => Promise<Uint8Array>;
 /** Node's and Bun's own scrypt is about three times faster and runs on several threads. */
@@ -47,17 +47,19 @@ export class Forum {
   }
   /** `r=` value for a react signed by this key. Counted and recorded for good once the key has posted. */
   async react(code: string, react: string, s?: number) { const post = Number(code.split(".")[0]), at = await this.fp(post); return `${code}:${react}:${s ?? ""}:${this.key!.pub}:${await sign(this.key!, "react", { post, at, react, s })}`; }
-  async pack(d: Draft, key = this.key!) {
+  /** The newest log entry, to sign along with something. A new address each time, because a cached answer has an old one. */
+  async head(): Promise<Head> { return (await this.get(`/a?now=${Date.now()}`)).head; }
+  async pack(d: Draft, key = this.key!, head?: Head) {
     const salt = random(24), body: Body = { title: d.title || undefined, text: d.text, cites: d.cites?.length ? d.cites : undefined, seen: d.seen?.length ? d.seen : undefined, point: d.point || undefined, author: d.author, lang: d.lang || undefined }, pen = d.pen ? packName(d.pen, random(24)) : undefined;
     const post = { v: 1, type: "post", key: key.pub, body: bodyHash(salt, body), parent: d.parent, ps: d.ps, cites: d.cites?.length ? citeTargets(d.cites) : undefined,
-      continues: d.continues, replaces: d.replaces, concedes: d.concedes, seal: d.seal, pen: pen?.hash } as Envelope;
+      continues: d.continues, replaces: d.replaces, concedes: d.concedes, seal: d.seal, pen: pen?.hash, head: head ?? (await this.head()) } as Envelope;
     const refs = refsOf(post); if (refs.length) post.at = Object.fromEntries(await Promise.all(refs.map(async (id) => [id, await this.fp(id)])));
     return { post, sig: await sign(key, "post", post), salt: b64u(salt), body, pen: pen?.named };
   }
   /** `work` from an earlier check of the same text under the same key pays for the post too. */
   async post(d: Draft, work?: Work, key = this.key!) { return this.sendWithWork("/p", await this.pack(d, key), key.pub, d.text, work); }
   async thread(parts: Draft[]) { // each part names the one before by hash, since ids don't exist until the server assigns them
-    const packed: any[] = []; for (const d of parts) packed.push(await this.pack({ ...d, continues: packed.at(-1)?.post.body }));
+    const packed: any[] = [], head = await this.head(); for (const d of parts) packed.push(await this.pack({ ...d, continues: packed.at(-1)?.post.body }, this.key!, head));
     return this.sendWithWork("/t", { parts: packed }, this.key!.pub, parts.map((d) => d.text).join("\n\n"));
   }
   /** Who already said this? Returns `spent`: pass it to post(). */
@@ -69,14 +71,13 @@ export class Forum {
   }
   /** For adjudicators: publish a preset, change a list, or (founders) add or remove another adjudicator. */
   async adjudicate(act: { do: "add"; key: string; name: string } | { do: "remove"; key: string } | { do: "release"; key: string; name: string; why: string } | { do: "preset"; rules: Rule[] } | { do: "list"; list: string; add?: number[]; remove?: number[] }) {
-    // a new address each time, because a cached answer has an old head
-    const { head } = await this.get(`/a?now=${Date.now()}`), full: any = { ...act, head };
+    const head = await this.head(), full: any = { ...act, head };
     if (act.do === "list" && !full.at) full.at = Object.fromEntries(await Promise.all([...(act.add ?? []), ...(act.remove ?? [])].map(async (id) => [id, await this.fp(id)])));
     return this.send("/a", { act: full, key: this.key!.pub, sig: await sign(this.key!, "act", full) });
   }
   /** For adjudicators: say who you are, on your page. Replaces what you said before, which is deleted. Null takes it down. */
   async about(a: About | null) {
-    const { head } = await this.get(`/a?now=${Date.now()}`), salt = random(24), act = { do: "about", ...(a && { text: nameHash(salt, canonical(a)) }), head };
+    const head = await this.head(), salt = random(24), act = { do: "about", ...(a && { text: nameHash(salt, canonical(a)) }), head };
     return this.send("/a", { act, key: this.key!.pub, sig: await sign(this.key!, "act", act), ...(a && { about: a, salt: b64u(salt) }) });
   }
   /** Everything an adjudicator has decided, as a file. */
@@ -92,12 +93,12 @@ export class Forum {
   }
   /** Take a username for this key, or change it. Unique, public and never given to anyone else, even after you change it. */
   async takeName(name: string) {
-    const { head } = await this.get(`/a?now=${Date.now()}`), { hash, named } = packName(name, random(24)), username = { key: this.key!.pub, name: hash, head };
+    const head = await this.head(), { hash, named } = packName(name, random(24)), username = { key: this.key!.pub, name: hash, head };
     return this.send("/username", { username, sig: await sign(this.key!, "username", username), ...named });
   }
   /** Say in public that this key and an alias belong together. For good. */
   async link(alias: KeyPair) {
-    const { head } = await this.get(`/a?now=${Date.now()}`), link = { main: this.key!.pub, alias: alias.pub, head };
+    const head = await this.head(), link = { main: this.key!.pub, alias: alias.pub, head };
     return this.send("/link", { link, sigs: { main: await sign(this.key!, "link", link), alias: await sign(alias, "link", link) } });
   }
   /** Alias n of a key, from the key's 32 secret bytes. Post under it by passing it to post(), or make a Forum with it. */

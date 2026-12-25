@@ -11,7 +11,7 @@ import { feed, ring } from "./feed";
 import { asker, due, flush, note, note as count, shape, stats } from "./metrics";
 import { cut, first, heard, rules, opening, opens, own, pointAt, read, spoken, titled } from "./text";
 import { applyAct, choices, flags, judge, viewOf, type View } from "./adjudicate";
-import { abouts, badSigned, faces, holder, keepPen, link, NOTYET as NAMELESS, open as named, profile, refusal, signature, take, unname } from "./names";
+import { abouts, badHead, badSigned, faces, holder, keepPen, link, NOTYET as NAMELESS, open as named, profile, refusal, signature, take, unname } from "./names";
 import { passages } from "./passages";
 import { listed, newest, within } from "./search";
 import { screen } from "./spam";
@@ -389,12 +389,13 @@ export async function recount(tx: Tx, ids: Iterable<number>) {
 }
 export const targets = async (tx: Tx, id: number) => (await tx`select distinct dst from edges where src=${id} and dst is not null`).map((r) => r.dst as number);
 
+const once = async (tx: Tx, body: string) => { const [r] = await tx`select id from posts where hash=${body} limit 1`; need(!r, `that exact post is already here, as post ${r?.id}`, 409); };
 /** Everything that can be wrong with a post. Writes nothing. `before` is the previous part when a thread arrives at once. */
 async function examine(tx: Tx, s: Sub, before?: { id: number; key: string; hash: string; thread: number }) {
   const e = s?.post, b = s?.body;
   need(e && b && typeof b.text === "string" && typeof s.salt === "string", "send {post, sig, salt, body}");
   need(e.v === 1 && e.type === "post" && isKey(e.key), "post.v must be 1, post.type \"post\", post.key a base64url Ed25519 key");
-  const known = new Set(["v", "type", "key", "body", "parent", "ps", "cites", "continues", "replaces", "concedes", "at", "seal", "pen"]);
+  const known = new Set(["v", "type", "key", "body", "parent", "ps", "cites", "continues", "replaces", "concedes", "head", "at", "seal", "pen"]);
   for (const k of Object.keys(e)) need(known.has(k), `unknown field post.${k}`);
   for (const k of Object.keys(b)) need(["title", "text", "cites", "seen", "point", "author", "lang"].includes(k), `unknown field body.${k}`);
   need(squash(b.text).length >= 2, "the post is empty"); need(b.text.length <= cfg.maxChars, `that's ${b.text.length} characters; the limit is ${cfg.maxChars}. Split it into a thread with POST /t`);
@@ -411,6 +412,9 @@ async function examine(tx: Tx, s: Sub, before?: { id: number; key: string; hash:
   for (const x of Array.isArray(b.cites) ? b.cites : []) for (const k of Object.keys(x ?? {})) need(["to", "s", "quote"].includes(k), `unknown field in a citation: ${k}`);
   need(isSig(s.sig) && await verify(e.key, "post", e, s.sig), "that signature doesn't check out");
   need(e.seal === undefined || isHash(e.seal), "seal must be 64 hex characters");
+  // Both are so nobody can post somebody else's signed post again. The head ties it to this log, and the salted hash is only ever used once, even after the post is removed.
+  need(!(await badHead(tx, e.head, 0)), `post.head must be a recent entry of this forum's log, {id, fp}, as GET /a gives it. If you use undersigned.mjs, get a current copy: ${cfg.site}/undersigned.mjs`);
+  await once(tx, e.body);
 
   const find = async (id: unknown, what: string) => { need(Number.isSafeInteger(id), `${what} must be a post id`); const [r] = await tx`select p.*, b.body as raw from posts p left join bodies b on b.id=p.id and b.state='public' where p.id=${id as number}`; need(r, `no post ${id} to use as ${what}`); return r!; };
   const parent = e.parent === undefined ? null : await find(e.parent, "parent");
@@ -457,6 +461,7 @@ async function examine(tx: Tx, s: Sub, before?: { id: number; key: string; hash:
 }
 async function accept(tx: Tx, s: Sub, before?: { id: number; key: string; hash: string; thread: number }) {
   const { e, b, salt, parent, prev, edges, add, ends, splitter } = await examine(tx, s, before);
+  await tx`select pg_advisory_xact_lock(4711)`; await once(tx, e.body); // again under the log's lock, in case the same post came twice at one moment
   const { id, t, leaf } = await append(tx, "post", { post: e, sig: s.sig });
   await tx`insert into bodies (id, salt, body) values (${id}, ${Buffer.from(salt)}, ${canonical(b)})`;
   await tx`insert into posts (id, key, t, hash, parent, ps, continues, thread, replaces, seal, ends, splitter) values (${id}, ${e.key}, ${t}, ${e.body}, ${e.parent ?? null}, ${e.ps ?? null}, ${prev?.id ?? null}, ${prev?.thread ?? id}, ${e.replaces ?? null}, ${e.seal ?? null}, ${ends}, ${splitter})`; if (e.pen !== undefined) await keepPen(tx, id, e.pen, s.pen!);

@@ -23,9 +23,11 @@ Canonical JSON: keys sorted, no spaces, integers and strings only, undefined lef
 
 ## A post
 ```
-{ post: {v:1, type:"post", key, body, parent?, ps?, cites?, continues?, replaces?, concedes?, at?, seal?, pen?}, sig, salt, body: {title?, text, cites?, seen?, point?, author?, lang?}, pen?: {name, salt} }
+{ post: {v:1, type:"post", key, body, parent?, ps?, cites?, continues?, replaces?, concedes?, head, at?, seal?, pen?}, sig, salt, body: {title?, text, cites?, seen?, point?, author?, lang?}, pen?: {name, salt} }
 ```
 - `body` in the signed part is the salted hash. `cites` there lists targets only, `[[2147,5],["w:Q193034"]]`; the chapter stays in the deletable part so nobody can write in the permanent one.
+- `head` is a recent log entry, `{id, fp}`, usually the newest, as `GET /a` gives it. It ties the signature to this log, so nobody can take a signed post from here and post it on another forum as its author. After a fork, a post signed on one side can be copied to the other only if its `head` is from before the split. Posts from before 25 December 2026 have none, and once one post in a log has it, all later ones must.
+- A `body` hash is used once. Its salt is random, so the same hash means the same signed post, sent again by somebody who copied it. That's refused, even if the first one was removed.
 - `at` gives the fingerprint of every post named by number: `{"5000":"<fp>"}`. The fingerprint is that post's leaf in the log, served as `fp`. Reacts sign it too. After a fork, number 5000 can be a different post on each side, and without this a signed reply could be copied across and seem to answer something its author never saw.
 - `ps` is the sentence of the parent being answered. It always counts as taking up that sentence.
 - `continues` is the previous part's id, or its body hash when a thread is sent at once.

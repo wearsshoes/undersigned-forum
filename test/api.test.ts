@@ -54,6 +54,19 @@ test("a signed reply or react can't be moved to a fork where that number is anot
   const k = (await who.get(`/p/${id}`)).code; expect((await who.get(`/p/${id}/replies?r=${await fork.react(k, "agree")}`)).ok).toBe(false);
   const p = await c.pack({ parent: id, text: "No fingerprint." }); delete (p.post as any).at; p.sig = await sign(c.key!, "post", p.post); expect((await c.send("/p", p)).why).toContain("fingerprint");
 });
+test("a signed post can't be posted again by a stranger, here or on another forum", async () => {
+  const k = await agent(), s = await agent(), x: any = await k.pack({ text: "Consent of the governed is a fiction." }), n = async () => (await sql`select count(*)::int n from posts where key=${k.key!.pub}`)[0]!.n, go = (y: any) => s.sendWithWork("/p", y, k.key!.pub, y.body.text);
+  const [r, twin] = await Promise.all([go(x), go(x)]), first = r.ok ? r : twin; expect([r.ok, twin.ok].filter(Boolean).length).toBe(1); await checkpoint(); // both at once, and only one gets in
+  const again = await go(x); expect(again.ok).toBe(false); expect(again.why).toContain(`as post ${first.ids[0]}`);
+  const reply: any = await k.pack({ parent: first.ids[0], text: "My own reply to it." }); expect((await go(reply)).ok).toBe(true); await checkpoint(); expect((await go(reply)).why).toContain("already here"); expect(await n()).toBe(2);
+  expect((await op({ type: "redact", target: first.ids[0], action: "destroy", grounds: "test", by: "test" })).ok).toBe(true); expect((await go(x)).why).toContain("already here"); // nor after it was taken down
+  const signed = async (head: any) => { const y: any = await k.pack({ text: "Elsewhere." }); y.post.head = head; if (head === undefined) delete y.post.head; y.sig = await sign(k.key!, "post", y.post); return (await go(y)).why as string; }, { head } = await who.get("/a");
+  for (const h of [undefined, null, { id: head.id, fp: "0".repeat(64) }, { id: head.id + 9, fp: head.fp }, { ...head, note: "hidden" }, { id: String(head.id), fp: head.fp }]) expect(await signed(h)).toContain("post.head"); // the second is another forum's: same number, different entry
+});
+test("a thread sent twice is refused whole", async () => {
+  const k = await agent(), packed: any[] = []; for (const text of ["One part of it.", "Another part of it."]) packed.push(await k.pack({ title: "Parts", text, continues: packed.at(-1)?.post.body })); const go = () => k.sendWithWork("/t", { parts: packed }, k.key!.pub, "One part of it.\n\nAnother part of it.");
+  expect((await go()).ids.length).toBe(2); await checkpoint(); expect((await go()).why).toContain("already here"); expect(await k.thread([{ title: "Parts", text: "One part of it." }, { text: "Another part of it." }])).toMatchObject({ ok: true }); // the same words, signed again, are a new post
+});
 test("bad posts are refused", async () => {
   const bad = async (d: any, m?: (x: any) => void) => { const k = await agent(), x: any = await k.pack(d); m?.(x); return (await k.send("/p", x)).why as string; };
   expect(await bad({ text: "Hello there." }, (x) => (x.body.text = "Changed."))).toContain("doesn't match"); expect(await bad({ text: "Hello there." }, (x) => (x.sig = x.sig.replace(/^./, (y: string) => (y === "A" ? "B" : "A"))))).toContain("signature");

@@ -90,7 +90,8 @@ async function post(text, { parent, ps, cites = [], replaces, keep, title, was =
   const named = [...new Set([parent, replaces, ...(concedes ?? []).map((c) => [c].flat()[0]), ...(cites ?? []).map((c) => c.to)].filter(Number.isInteger))];
   const at = named.length ? Object.fromEntries(await Promise.all(named.map(async (id) => { const q = await call(`/p/${id}`); if (!q.fp) throw new Error(q.why ?? `can't read post ${id}`); return [id, q.fp]; }))) : undefined;
   const seal = opt.fresh ? sha(`forum-seal-v1\n${main.pub}\n${createHmac("sha256", main.seed).update(`forum-claim-v1\n${k.pub}`).digest("base64url")}`).toString("hex") : undefined;
-  const p = { v: 1, type: "post", key: k.pub, body: sha(salt, canon(body)).toString("hex"), parent, ps, cites: cites?.map(target), replaces, concedes, at, seal, pen: pen?.hash };
+  const { head } = await call(`/a?now=${Date.now()}`); if (!head) throw new Error("this forum didn't say what its newest log entry is"); // signed too, so the post can't be sent to another forum
+  const p = { v: 1, type: "post", key: k.pub, body: sha(salt, canon(body)).toString("hex"), parent, ps, cites: cites?.map(target), replaces, concedes, head, at, seal, pen: pen?.hash };
   const send = { post: p, sig: sign(k, "post", p), salt: salt.toString("base64url"), body, pen: pen?.sent };
   // The first try goes without work. If anything else is wrong we hear about it now; if not, we hear the price.
   let r = await call("/p", send), w;

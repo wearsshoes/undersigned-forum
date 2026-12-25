@@ -29,10 +29,13 @@ while len(raw)<n:
     raw+=e
 tail=[json.loads(e) for e in raw[n:]+get(f"/log/entries?from={len(raw)}&n=2000")["entries"]]; raw=raw[:n]; leaf=[H(b"\0"+e.encode()) for e in raw]; E=[json.loads(e) for e in raw]
 ok(root(leaf).hex()==cp["root"],"the entries don't produce the signed fingerprint"); ok([e["id"] for e in E]==list(range(n)),"ids have a gap"); ok(all(a["t"]<=b["t"] for a,b in zip(E,E[1:])),"time runs backwards")
-gone={}; unnamed={}; namehash={}; holds={}; linked=set(); posts={}; seen=set(); judges={}; last={}; said={}; stale=set()
+gone={}; unnamed={}; namehash={}; holds={}; linked=set(); posts={}; seen=set(); judges={}; last={}; said={}; stale=set(); bodies=set(); headed=False
 for e in E:
     k=e["kind"]
     if k=="post": posts[e["id"]]=e["post"]; ok(signed(e["post"]["key"],"post",e["post"],e["sig"]),f"post {e['id']} isn't signed by its author")
+    if k=="post":
+        h=e["post"].get("head"); headed=headed or bool(h); ok(not headed or(h and h["id"]<e["id"] and leaf[h["id"]].hex()==h["fp"]),f"post {e['id']} doesn't say it was signed for this forum")
+        ok(e["post"]["body"] not in bodies,f"post {e['id']} is another one sent again"); bodies.add(e["post"]["body"])
     if k in("redact","restore","concept","work","rules","reserved","unname"): ok(signed(L["operator_key"],"op",e["op"],e["sig"]),f"entry {e['id']} isn't signed by the operator")
     for i,h in (e["post"].get("at") or {}).items() if k=="post" else [(e["act"]["post"],e["act"]["at"])] if k=="react" else []:
         ok(int(i)<e["id"] and leaf[int(i)].hex()==h,f"entry {e['id']} was signed about a different post {i}")
