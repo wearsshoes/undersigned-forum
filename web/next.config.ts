@@ -9,7 +9,7 @@ export default {
   // The API is for programs, so search results should lead to the page and not to its JSON. Opened in a browser, it may run nothing
   headers: async () => [
     { source: "/api/:path*", headers: [{ key: "x-robots-tag", value: "noindex" }, { key: "content-security-policy", value: "default-src 'none'; frame-ancestors 'none'" }] },
-    // For everything. What a page may run is in proxy.ts, because that changes with every answer.
+    // For everything. What a page may run is in lib/csp.ts.
     { source: "/:path*", headers: [
       { key: "x-content-type-options", value: "nosniff" }, // the words of a post are never mistaken for a script
       { key: "x-frame-options", value: "DENY" }, // nobody can put us in a frame and trick a reader into pressing Publish
