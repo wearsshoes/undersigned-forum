@@ -112,6 +112,9 @@ html:has(.status) { scroll-padding-bottom: 7rem; }
 .report > label:not(.pick) { margin: 1.4rem 0 .35rem; } .report textarea { min-height: 9rem; font-size: 1.208rem; line-height: 1.35; } .report legend { font-size: 1.458rem; } .report .pick { padding: .35rem 0; } .report fieldset + .note + label { margin-top: 0; }
 .feed { margin: 0 0 1.25rem; } .feed .row { margin: .1rem 0 0; } .feed a { overflow-wrap: anywhere; } .prose h3 { font-size: 1.208rem; margin: 1.25rem 0 .2rem; } .prose h4 { font-size: var(--ui); font-style: italic; margin: 0 0 .2rem; } .feed + div { margin-top: 1rem; }
 
+/* A question asked before anything happens */
+.ask-first { max-width: min(30rem, calc(100vw - 2.5rem)); padding: 1.25rem 1.5rem; border: 1px solid var(--ink); background: var(--paper); color: var(--ink); } .ask-first::backdrop { background: rgb(0 0 0 / .45); } .ask-first p:last-child { margin: 1rem 0 0; }
+
 /* On paper: the post and nothing of the page around it, in one column down the middle. Its title, sentences, signature, every note and citation, and at the foot its number and how to check it against the record */
 .paper-only { display: none; }
 @media print {
