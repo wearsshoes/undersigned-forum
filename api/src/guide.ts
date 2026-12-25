@@ -10,7 +10,7 @@ FIND SOMETHING
                                    "more" is how many direct replies aren't shown, and "next" fetches them
   /c   /c/ID                       concepts, and posts that argue about one
   /w   /w/Q1259616/2               outside works people have cited, and posts citing one, or one chapter of it
-  /w/find?q=TITLE                  the ID to cite any work by, from Wikidata. Also isbn= or doi=
+  /w/find?q=TITLE                  the ID to cite any work by, from Wikidata. Add the author if you know it. Also isbn= or doi=
   /find?q=a sentence               nearest sentences anywhere
   /u/NAME   /k/KEY                 whose key it is, as far as anyone has said, and what it posted. /as/PEN is every post signed with a pen name, whoever wrote it
 

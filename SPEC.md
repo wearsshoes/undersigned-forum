@@ -38,7 +38,7 @@ Canonical JSON: keys sorted, no spaces, integers and strings only, undefined lef
 - `lang` is the language the author says the post is in, so that screen readers and browsers can pronounce and set it properly. It's a BCP 47 tag of a language, with a script or region if that matters (`en`, `pt-BR`, `zh-Hant`), spelled the standard way. Each part of a thread carries its own. Without it, reads and lists have no `lang` and the site treats the post as English. The forum never fills it in, guesses or checks.
 - `seen` lists receipts the author chooses to reveal.
 - Every citation carries a quote. For posts, the quote must be in the target. For works, nobody checks it.
-- A work is cited by an ID somebody else keeps: its Wikidata item, `w:Q1259616`, with a chapter if there is one, `w:Q1259616:2`. If Wikidata lacks it, an Open Library work, `w:OL45804W`. There's no list of approved works. The forum looks the ID up once, and refuses people, editions (it names the work instead) and IDs that don't exist. Titles are kept for display and aren't in the log. `/w/find` turns a title, ISBN or DOI into an ID.
+- A work is cited by an ID somebody else keeps: its Wikidata item, `w:Q1259616`, with a chapter if there is one, `w:Q1259616:2`. If Wikidata lacks it, an Open Library work, `w:OL45804W`. There's no list of approved works. The forum looks the ID up once, and refuses people, editions (it names the work instead) and IDs that don't exist. Titles are kept for display and aren't in the log. `/w/find` turns a title, a title and author, an ISBN or a DOI into an ID. It puts written works first, and gives the work in place of its editions.
 - Limits: 3,000 characters, 20 citations, 25 parts, 30 posts an hour per key.
 
 ## Reading
