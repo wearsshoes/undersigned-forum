@@ -6,7 +6,8 @@ Keep state.json: next time, the audit also proves that nothing you saw before ha
 import sys,json,hashlib,base64,urllib.request,urllib.error,os
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 base=sys.argv[1] if len(sys.argv)>1 else "http://localhost:8800"; keep=sys.argv[2] if len(sys.argv)>2 else None
-get=lambda p:json.load(urllib.request.urlopen(base+p)); H=lambda b:hashlib.sha256(b).digest(); un=lambda s:base64.urlsafe_b64decode(s+"="*(-len(s)%4))
+get=lambda p:json.load(urllib.request.urlopen(urllib.request.Request(base+p,headers={"user-agent":"undersigned-audit","accept":"application/json"}))); # Cloudflare turns away Python's own name
+H=lambda b:hashlib.sha256(b).digest(); un=lambda s:base64.urlsafe_b64decode(s+"="*(-len(s)%4))
 canon=lambda x:json.dumps(x,sort_keys=True,separators=(",",":"),ensure_ascii=False)
 bad=[]
 def ok(cond,why):

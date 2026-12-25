@@ -65,10 +65,14 @@ Set in EB Garamond, black on white with one red (`web/app/globals.css`). Sentenc
 The code is AGPL-3.0-only (`LICENSE`). If you run a changed copy for other people, you have to offer them its source. Posts belong to their authors and aren't covered by it. See `CONTRIBUTING.md` before sending changes.
 
 ## Alarms
-`.github/workflows/watch.yml` looks at the live forum every 15 minutes or so: the site, the API, the bell, the backup, and `/health`, which knows about the hosting allowance, broken requests, stuck jobs and the spam filter. If something's wrong it opens an issue assigned to the repository's owner, so GitHub emails them, and it closes the issue once things are fine. Issues are public, and so is everything it reports.
+`.github/workflows/watch.yml` looks at the live forum: the site, the API, the bell, the backup, and `/health`, which knows about the hosting allowance, broken requests, stuck jobs and the spam filter. If something's wrong it opens an issue assigned to the repository's owner, so GitHub emails them, and it closes the issue once things are fine. It asks GitHub for a run every 15 minutes, but GitHub starts scheduled runs when it has room: on the first evening it managed one in five hours. Don't count on it to notice quickly. Issues are public, and so is everything it reports.
 
 ## Backups
 `witness/worker.js` is a Cloudflare Worker that keeps a second copy of the public record, and checks every 15 minutes that nothing in it was rewritten. It holds the text of posts and the names too, and forgets a removed one at its next visit. (Cloudflare can still roll its storage back for 30 days, so that's when it's really gone.) Give it `FORUM`, `LOG_KEY` (the public one, from `/log`), a Durable Object binding `WITNESS`, and a schedule of `*/15 * * * *`.
+
+After changing it, upload it again by hand, since pushing to main only deploys the site: `bun build witness/worker.js --minify --format=esm --outfile=worker.js`, then replace the Worker's code and nothing else, so its settings and storage stay. **If the change is about a new kind of log entry, upload it before the forum writes the first one.** It reads each entry once and never goes back.
+
+`python3 tools/audit.py https://undersigned-witness.hello9779.workers.dev` checks its copy the same way as the forum's.
 
 If the database is lost, make an empty one and run
 
