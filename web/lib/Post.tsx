@@ -2,16 +2,16 @@
 // A post the way its author laid it out. Each sentence is numbered, and is a span you can pick. Nothing a program would read is hidden from people:
 // HTML shows as text, links show where they go, and link titles and code labels are written out.
 import Link from "next/link"; import { createElement as h, Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
-import { deal, parse, safeUrl, sentenceAt, units, type Nodes } from "@forum/core/markdown"; import { curl } from "./curl";
+import { deal, parse, safeUrl, sentenceAt, units, type Nodes } from "@forum/core/markdown"; import { curl } from "./curl"; import { tongue } from "./langs";
 interface Seg { n: number; el: ReactNode }
 export interface Pick { on?: number[]; up?: Record<number, number>; onPick?: (n: number) => void; after?: ReactNode; keys?: boolean }
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } }, FEW = 5;
 /** Notes go by letter, since numbers belong to sentences: a to z, then aa, ab. */
 const letter = (i: number): string => (i < 26 ? "" : letter(Math.floor(i / 26) - 1)) + String.fromCharCode(97 + (i % 26));
 
-/** How tall the opening letter is, in lines: 3 for a long post, 2 for a middling one, 0 for a short one, or one that doesn't open with a paragraph long enough to go round it. */
+/** How tall the opening letter is, in lines: 3 for a long post, 2 for a middling one, 0 for a short one, or one that doesn't open with a paragraph long enough to go round it. Never for scripts written right to left: in most of them the letters join, and one can't be taken out of its word. */
 export function initial(us: { text: string }[], opening: string): 0 | 2 | 3 {
-  const words = us.reduce((n, u) => n + u.text.split(/\s+/).filter(Boolean).length, 0), n = opening.trim().length; if (!/^\s*\p{L}/u.test(opening)) return 0;
+  const words = us.reduce((n, u) => n + u.text.split(/\s+/).filter(Boolean).length, 0), n = opening.trim().length; if (!/^\s*\p{L}/u.test(opening) || /^\s*[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u.test(opening)) return 0;
   return words >= 250 && n >= 260 ? 3 : words >= 80 && n >= 150 ? 2 : 0;
 }
 function Picture({ url, alt }: { url: string; alt: string }) {
@@ -77,10 +77,10 @@ function Marked({ src, ends, pick, id, cap, sign }: { src: string; ends: number[
 /** `s` is what the API serves: numbered sentences that add up to the text. `cap` allows a large opening letter, and `sign` goes between the text and its notes. `lang` is what the author says it's in. */
 export default function Post({ s, markup, lang, id, cap = false, sign, ...pick }: Pick & { s: Record<string, string>; markup?: string; lang?: string; id: string; cap?: boolean; sign?: ReactNode }) {
   const parts = Object.values(s), src = parts.join("");
-  if (markup === "markdown") { let o = 0; return <div className="post" lang={lang}><Marked src={src} ends={parts.map((x) => (o += x.length))} pick={pick} id={id} cap={cap} sign={sign} /></div>; }
+  if (markup === "markdown") { let o = 0; return <div className="post" {...tongue(lang)}><Marked src={src} ends={parts.map((x) => (o += x.length))} pick={pick} id={id} cap={cap} sign={sign} /></div>; }
   const paras: { n: number; x: string }[][] = [[]]; parts.forEach((x, i) => { paras.at(-1)!.push({ n: i + 1, x }); if (/\n\s*\n\s*$/.test(x)) paras.push([]); });
   const size = cap ? initial(parts.map((text) => ({ text })), paras[0]!.map((q) => q.x).join("")) : 0;
-  return <div className="post" lang={lang}>{size > 0 && <Key n={1} out {...pick} />}<div className={size ? `cap${size}` : undefined}>{paras.filter((p) => p.length).map((p, i) => <p key={i} style={{ whiteSpace: "pre-line" }}>{p.map((q, j) => <Sentence key={q.n} n={q.n} lead={!(size && q.n === 1)} {...pick}>{curl(j === p.length - 1 ? q.x.trimEnd() : q.x)}</Sentence>)}</p>)}</div>{sign}</div>;
+  return <div className="post" {...tongue(lang)}>{size > 0 && <Key n={1} out {...pick} />}<div className={size ? `cap${size}` : undefined}>{paras.filter((p) => p.length).map((p, i) => <p key={i} style={{ whiteSpace: "pre-line" }}>{p.map((q, j) => <Sentence key={q.n} n={q.n} lead={!(size && q.n === 1)} {...pick}>{curl(j === p.length - 1 ? q.x.trimEnd() : q.x)}</Sentence>)}</p>)}</div>{sign}</div>;
 }
 /** The words alone, as they read. */
 export const words = (p: { s: Record<string, string>; markup?: string }, n?: number) => p.markup === "markdown" ? (n ? units(Object.values(p.s).join(""))[n - 1]?.text ?? "" : units(Object.values(p.s).join("")).map((u) => u.text).join(" ")) : (n ? p.s[n] ?? "" : Object.values(p.s).join("")).trim();

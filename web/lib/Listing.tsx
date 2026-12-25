@@ -1,7 +1,7 @@
 "use client";
-import Link from "next/link"; import { useEffect, useRef, useState } from "react"; import { reader } from "./forum"; import { curl } from "./curl"; import Views, { Chooser, Through, useLanding, useView } from "./View"; import Who from "./Who";
+import Link from "next/link"; import { useEffect, useRef, useState } from "react"; import { reader } from "./forum"; import { curl } from "./curl"; import { tongue } from "./langs"; import Views, { Chooser, Through, useLanding, useView } from "./View"; import Who from "./Who";
 /** One post in a plain list: its number, its title or opening words, who signed it. */
-export const Item = ({ p }: { p: any }) => <div className="item"><Link className="n ref" prefetch={false} href={`/p/${p.id}`} aria-hidden="true" tabIndex={-1}>{p.id.toLocaleString("en")}</Link><div><Link className={p.title ? "start titled" : "start"} style={{ textDecoration: "none", color: "inherit" }} prefetch={false} lang={p.lang} href={`/p/${p.id}`}>{curl(p.title ?? p.start)}</Link>{p.title && <div lang={p.lang}>{curl(p.start)}</div>}
+export const Item = ({ p }: { p: any }) => <div className="item"><Link className="n ref" prefetch={false} href={`/p/${p.id}`} aria-hidden="true" tabIndex={-1}>{p.id.toLocaleString("en")}</Link><div><Link className={p.title ? "start titled" : "start"} style={{ textDecoration: "none", color: "inherit" }} prefetch={false} {...tongue(p.lang)} href={`/p/${p.id}`}>{curl(p.title ?? p.start)}</Link>{p.title && <div {...tongue(p.lang)}>{curl(p.start)}</div>}
   <div className="small soft">{p.by && <><Who p={p} />. </>}{p.about?.length > 0 && `${p.about.join(", ")}. `}{p.replies === 1 ? "1 reply" : `${p.replies} replies`}, cited by {p.cited_by}</div></div></div>;
 /** Posts from one address of the API, through whoever's judgment the reader has chosen. */
 export default function Listing({ path }: { path: string }) { return <Views><List path={path} /></Views>; }

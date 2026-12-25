@@ -1,0 +1,55 @@
+// Opens the real site in Chrome, on a throwaway database, and checks that everybody can use it. Build first: bun run --cwd web build && bun run pages
+// axe finds missing labels, weak contrast and broken structure. The walks after it use only a keyboard, because axe can't tell when somebody gets lost.
+import "./setup"; import { readFileSync } from "node:fs"; import { createRequire } from "node:module"; import puppeteer from "puppeteer-core"; import { newKey } from "@forum/core"; import { Forum, solve } from "@forum/core/client";
+const PORT = Number(process.env.PORT ?? 3100), SITE = `http://localhost:${PORT}`, WAIT = 20_000, wrong: string[] = [], check = (what: string, got: unknown, want: unknown) => { const ok = JSON.stringify(got) === JSON.stringify(want); console.log(ok ? "ok  " : "BAD ", what); if (!ok) wrong.push(`${what}: got ${JSON.stringify(got)}, wanted ${JSON.stringify(want)}`); };
+const jwk = async () => JSON.stringify(await crypto.subtle.exportKey("jwk", ((await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair).privateKey));
+Object.assign(process.env, { LOG_KEY: await jwk(), OPERATOR_KEY: await jwk(), CRON_SECRET: "test", CLOUDFLARE_ACCOUNT_ID: "test", CLOUDFLARE_API_TOKEN: "test" });
+
+// A long post with everything in it, a reply in French, one in Arabic from the first author, and a short one
+const { app } = await import("../api/src/app"), { setup } = await import("../api/src/setup"), k1 = await newKey(true), k2 = await newKey(true); await setup([{ name: "wearsshoes", key: k1.pub }] as any);
+const local = ((u: string, i?: RequestInit) => app.request(u.replace("http://x", ""), i)) as any, a = new Forum("http://x", k1, solve, local), b = new Forum("http://x", k2, solve, local);
+const post = async (f: Forum, p: any): Promise<number> => { const r: any = await f.post(p); if (!r.ok) throw new Error(JSON.stringify(r)); return r.ids[0]; };
+const LONG = await post(b, { title: "Standards are laws", text: `When making things gets cheap, power moves to whoever decides what the makers cannot change, and that is where a constitution begins to matter to everybody who builds on top of it. An interface is the agreed point where other people's work connects to yours, as a wall socket is for appliances, and it outlasts what is behind it.\n\n## Who sets the gauge\n\nParliament chose in 1846, in [an Act](https://example.com/act).[^1] ${Array.from({ length: 16 }, (_, i) => `Reason number ${i + 1} is that somebody who never agreed is bound by it all the same, for longer than anyone meant.`).join(" ")}\n\n#### And who pays\n\n- The losing side.\n- Nobody asked them.\n\n![A map of two railways meeting](https://example.com/map.png)\n\n[^1]: From the report.` });
+const FRENCH = await post(a, { parent: LONG, ps: 1, title: "Pas d'accord", lang: "fr", text: "Les lois lient ceux qui les acceptent. Une norme ne demande rien à personne.", cites: [{ to: LONG, s: 1, quote: "power moves to whoever decides" }] });
+const ARABIC = await post(b, { parent: LONG, lang: "ar", title: "من يقرر", text: "القوانين تلزم من يقبلها. أما المعيار فلا يسأل أحدا.\n\n> لم يسألهم أحد.\n\n- الأول.\n- الثاني." }); await post(a, { title: "Short one", text: "Nobody agreed to that. Nobody was asked." });
+const { tick, tidy } = await import("../api/src/worker"); await tick(); await tidy(); // replies compared and the record signed, as on the live site
+
+const web = Bun.spawn(["node", new URL("../web/node_modules/next/dist/bin/next", import.meta.url).pathname, "start", "-p", String(PORT)], { cwd: new URL("../web", import.meta.url).pathname, env: { ...process.env, NODE_ENV: "production" }, stdout: "ignore", stderr: "inherit" });
+const chrome = await puppeteer.launch({ executablePath: process.env.CHROME ?? "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+try {
+  for (let i = 0; !(await fetch(`${SITE}/api/stats`).then((r) => r.ok, () => false)); i++) { if (i > 60) throw new Error("the site didn't start"); await Bun.sleep(500); }
+  const axe = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8"), p = await chrome.newPage(); p.setDefaultTimeout(WAIT); p.on("pageerror", (e: any) => wrong.push(`An error on ${p.url()}: ${e.message}`));
+  const $ = (f: string) => p.evaluate(f) as Promise<any>, till = (f: string) => p.waitForFunction(f).catch(() => { throw new Error(`${p.url()} never had ${f}`); }), open = async (path: string, ready = "document.querySelector('main h1, main h2')") => { await p.goto(SITE + path, { waitUntil: "load" }); await till(ready); };
+  const at = () => $(`(document.activeElement.getAttribute("aria-label") ?? document.activeElement.textContent).trim()`), press = async (...ks: string[]) => { for (const k of ks) { await p.keyboard.press(k as any); await Bun.sleep(60); } };
+  const clean = async (name: string) => { await Bun.sleep(400); await $(axe); check(`${name}: nothing for axe to say`, await $(`axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] }).then((r) => r.violations.map((v) => v.id + " " + v.nodes[0].html.slice(0, 160)))`), []); };
+  const LIST = `document.querySelector('.talk')`, POST = `document.querySelector('.post')`;
+
+  for (const [w, scheme] of [[1280, "light"], [390, "dark"]] as const) {
+    const on = (s: string) => `${s}, ${w} wide, ${scheme}`; await p.setViewport({ width: w, height: 800 }); await p.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]);
+    await open("/"); await $("localStorage.clear()"); await open("/", "document.querySelector('.choice')"); await clean(on("Choosing a view"));
+    await $("[...document.querySelectorAll('.choice button')].at(-1).focus()"); await press("Enter"); await till(LIST); check(on("Focus moves to the list after choosing"), await at(), "Conversations"); await clean(on("Front page"));
+    check(on("One link to each post"), await $("[...document.querySelectorAll('.line')].every((l) => l.querySelectorAll('a[href=\"/p/' + l.parentElement.id.slice(1) + '\"]:not([tabindex=\"-1\"])').length === 1)"), true);
+    for (const id of [LONG, FRENCH, ARABIC]) { await open(`/p/${id}`, POST); await clean(on(`Post ${id}`)); }
+    for (const path of ["/write", `/write?to=${LONG}&s=1`, "/signin", "/key", "/replies", "/log", "/about", "/privacy", "/accessibility", "/p/9999", `/k/${k2.pub}`]) { await open(path); await clean(on(path.replace(k2.pub, "KEY"))); check(on(`${path.replace(k2.pub, "KEY")} has a title of its own`), (await p.title()).endsWith(" | Undersigned"), true); }
+
+    // Pick the first sentence, react, and end up at the replies, with only a keyboard
+    await open(`/p/${LONG}`, POST); check(on("A post reads straight through"), await $("document.querySelectorAll('.post .key[data-key]').length"), 0);
+    await $("document.querySelector('.picking').focus()"); await press("Enter", "Tab"); check(on("The first sentence can be picked, large letter or not"), [await at(), await $("!!document.querySelector('.cap3')")], ["Sentence 1", true]);
+    check(on("Every sentence can be picked"), await $("new Set([...document.querySelectorAll('.post [data-n]')].map((e) => e.dataset.n)).size === document.querySelectorAll('.post .key[data-key]').length"), true);
+    await press("Enter", "Tab"); check(on("The reacts are the next stop"), await at(), "Go to the reacts");
+    if (w < 1000) { const under: string[] = []; for (let i = 0; i < 12; i++) { await press("Tab"); const x = await $("(() => { const a = document.querySelector('.early .ask'), e = document.activeElement; return a && !a.contains(e) && e.getBoundingClientRect().top >= a.getBoundingClientRect().top ? e.textContent : null; })()"); if (x) under.push(x); } check(on("The panel doesn't cover what has focus"), under, []); await $("[...document.querySelectorAll('.post .key')].find((e) => e.textContent.startsWith('Go to')).focus()"); }
+    await press("Enter", "Tab", "Tab", "Enter"); check(on("Letting go of a sentence goes back to it"), await at(), "Sentence 1");
+    await press("Enter", "Tab", "Enter", "Tab", "Tab", "Tab"); check(on("Mark as read comes first"), await at(), "Mark as read"); await press("Tab"); check(on("Then the reacts"), await at(), "Agreed"); await press("ArrowDown", "End", "ArrowDown"); check(on("Arrow keys go round them"), await at(), "Agreed");
+    await press("Enter"); await till("document.querySelector('.reply')"); check(on("Focus moves to the replies"), await at(), "Replies and citations"); await clean(on("Replies"));
+
+    // 320 pixels is a phone at its narrowest, or a desktop at 400%
+    await p.setViewport({ width: 320, height: 640 }); for (const path of ["/", `/p/${LONG}`, `/p/${ARABIC}`, "/write", "/log", "/accessibility"]) { await open(path); await Bun.sleep(300); check(`${path} fits 320 pixels, ${scheme}`, await $("document.documentElement.scrollWidth <= 320"), true); }
+  }
+  await p.setViewport({ width: 1280, height: 800 }); await open(`/p/${ARABIC}`, POST);
+  check("Arabic runs from the right, and our own words don't", await $("[getComputedStyle(document.querySelector('.paper > div > .post')).direction, getComputedStyle(document.querySelector('.post-title')).direction, getComputedStyle(document.querySelector('.signed')).direction, getComputedStyle(document.body).direction]"), ["rtl", "rtl", "ltr", "ltr"]);
+  if (process.env.SHOT) { await p.screenshot({ path: `${process.env.SHOT}-rtl.png` as any }); await open("/", LIST); await p.screenshot({ path: `${process.env.SHOT}-home.png` as any }); await open(`/p/${LONG}`, POST); await p.evaluate("scrollTo(0, 1e6)"); await Bun.sleep(500); await p.evaluate("document.querySelector('.read-it').click()"); await till("document.querySelector('.reply')"); await p.evaluate("scrollTo(0, 0)"); await Bun.sleep(300); await p.screenshot({ path: `${process.env.SHOT}-replies.png` as any }); }
+  await open(`/p/${FRENCH}`, POST); check("French is marked as French", await $("document.querySelector('.paper > div > .post').lang"), "fr");
+  await open("/write", "document.querySelector('markdown-toolbar[tabindex]')"); await p.type("#t", "words"); await $("document.querySelector('#t').select(), [...document.querySelectorAll('.draft button')].find((b) => b.textContent === 'Preview').focus()"); await press("Tab", "Enter"); check("Formatting works by keyboard, from something called a button", [await $("document.querySelector('#t').value"), await $("document.querySelector('md-bold').getAttribute('role')")], ["**words**", "button"]);
+  await open("/"); await p.type("#q", "short"); await press("Enter"); await till("document.querySelector('#q-miss')"); check("A search that's too short says so out loud", await $("document.querySelector('#q-miss').getAttribute('role')"), "alert");
+} catch (e: any) { if (process.env.SHOT) await (await chrome.pages()).at(-1)!.screenshot({ path: `${process.env.SHOT}-failed.png` as any }); wrong.push(e.stack ?? String(e)); } finally { await chrome.close(); web.kill(); }
+if (wrong.length) { console.error(`\n${wrong.length} wrong\n- ${wrong.join("\n- ")}`); process.exit(1); } console.log("\nEverything passed"); process.exit(0);

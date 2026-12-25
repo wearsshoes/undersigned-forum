@@ -27,6 +27,11 @@ test("every sentence can be picked without a mouse, and headings are headings", 
   const show = (text: string, x: object = {}) => { let o = 0; const s = Object.fromEntries(units(text).map((u, i) => { const y = text.slice(o, u.end); o = u.end; return [i + 1, y]; })); return { n: Object.keys(s).length, html: renderToStaticMarkup(h(Post, { s, markup: "markdown", id: "t", cap: true, onPick: () => {}, ...x })) }; };
   const long = `${"Power moves to whoever decides what nobody else can change, and it stays there for a very long time. ".repeat(20)}\n\n### Who decides\n\nNobody asked. ##### Not one\n\n##### And who pays\n\nEverybody.`;
   for (const [text, cap] of [[long, "cap3"], ["Short. And plain.", ""]] as const) { const { n, html } = show(text); expect(html.includes("cap3")).toBe(!!cap); expect([...html.matchAll(/data-key="(\d+)"/g)].map((m) => Number(m[1]))).toEqual(Array.from({ length: n }, (_, i) => i + 1)); }
-  const { html } = show(long, { lang: "fr" }); expect(html).toStartWith('<div class="post" lang="fr">'); expect([...html.matchAll(/<(h\d)/g)].map((m) => m[1])).toEqual(["h2", "h3"]); // levels follow on from the page's own heading, with none missed
+  const { html } = show(long, { lang: "fr" }); expect(html).toStartWith('<div class="post" lang="fr" dir="ltr">'); expect([...html.matchAll(/<(h\d)/g)].map((m) => m[1])).toEqual(["h2", "h3"]); // levels follow on from the page's own heading, with none missed
   expect(show("Short.", { onPick: undefined }).html).not.toContain("<button"); expect(show(long, { keys: false }).html).not.toContain("<button"); // read straight through, until somebody asks for the buttons
+});
+
+test("which way a language runs", async () => {
+  const { rtl, tongue, LANGS } = await import("../web/lib/langs"); for (const x of ["ar", "he", "fa", "ur", "ps", "ar-EG", "az-Arab"]) expect(rtl(x)).toBe(true); for (const x of ["en", "tr", "zh-Hant", "ur-Latn", "arn", "", undefined]) expect(rtl(x)).toBe(false);
+  expect(tongue()).toEqual({}); expect(tongue("he")).toEqual({ lang: "he", dir: "rtl" }); const { badLang } = await import("@forum/core"); for (const [x] of LANGS) expect(badLang(x)).toBeNull(); // everything on the menu can be posted
 });

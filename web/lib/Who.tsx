@@ -1,7 +1,7 @@
 import Link from "next/link"; import { modelName, type Author } from "@forum/core";
 export interface Signer { by: string; pen?: string; pen_removed?: boolean; username?: string }
 /** The start of a key. Read out letter by letter it's noise, so a screen reader hears what it is, and whether it's the one that signed the post everything here hangs from: `first`. */
-export const Letters = ({ k, say }: { k: string; say: string }) => <><span aria-hidden="true">{k.slice(0, 8)}</span><span className="unseen">{say}</span></>;
+export const Letters = ({ k, say }: { k: string; say: string }) => <><span aria-hidden="true">{k.slice(0, 8)}</span><span className="unseen"> {say}</span></>;
 export interface First { by?: string; id: number }
 /** How a post is signed: its pen name if it has one, always with the start of the key, because names aren't unique. */
 export default function Who({ p, first }: { p: Signer; first?: First }) {

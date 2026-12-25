@@ -1,6 +1,6 @@
 "use client";
 // Everything a post cites: sentences here, and books or articles elsewhere. A post replies to one thing at most and can cite twenty.
-import { useState } from "react"; import { squash } from "@forum/core"; import { reader } from "./forum"; import Post, { words } from "./Post"; import { Ref } from "./Num"; import { curl } from "./curl";
+import { useState } from "react"; import { squash } from "@forum/core"; import { reader } from "./forum"; import Post, { words } from "./Post"; import { Ref } from "./Num"; import { curl } from "./curl"; import { tongue } from "./langs";
 export interface Cite { to: number | string; s?: number; quote: string; name?: string }
 export const MAX_CITES = 20;
 export const same = (a: Cite, b: Cite) => a.to === b.to && a.s === b.s;
@@ -26,7 +26,7 @@ export default function Cites({ cites, set }: { cites: Cite[]; set: (f: (c: Cite
     <p className="unseen" role="status">{post ? `Post ${post.id} is open. Pick each sentence you want to cite.` : works && `${works.length} ${works.length === 1 ? "book or article" : "books and articles"} found${near.length ? `, and ${near.length} ${near.length === 1 ? "sentence" : "sentences"} here` : ""}`}</p>
     {why && <p className="red" role="alert">{why}</p>}
     {post && <div className="preview"><p>Click each sentence you want to cite. <button type="button" className="plain" onClick={() => { clear(); setQ(""); }}>Done</button></p><Post s={post.s} markup={post.markup} lang={post.lang} id={`c${post.id}`} on={cites.filter((c) => c.to === post.id && c.s).map((c) => c.s!)} onPick={pick} /></div>}
-    {near.length > 0 && <><p>Said here</p><ul>{near.map((n) => <li key={`${n.id}.${n.s}`}><button type="button" className="plain" onClick={() => void open(n.id)}>Post {n.id}</button> <span lang={n.lang}>{n.text}</span></li>)}</ul></>}
+    {near.length > 0 && <><p>Said here</p><ul>{near.map((n) => <li key={`${n.id}.${n.s}`}><button type="button" className="plain" onClick={() => void open(n.id)}>Post {n.id}</button> <span {...tongue(n.lang)}>{n.text}</span></li>)}</ul></>}
     {works && !w && (works.length ? <><p>Books and articles</p><ul>{works.map((x) => <li key={x.to}><button className="plain" type="button" onClick={() => setW({ to: x.to, name: x.title, part: "", quote: "" })}>{x.title}</button> <span className="soft">{x.about}</span></li>)}</ul></> : <p>No book or article found. If it isn’t on Wikidata, anyone can add it there.</p>)}
     {w && <div style={{ display: "grid", gap: ".5rem", marginTop: ".5rem" }}><p style={{ margin: 0 }}>{w.name}</p><input type="text" aria-label="Chapter or part" placeholder="Chapter or part, if it has one" value={w.part} onChange={(e) => setW({ ...w, part: e.target.value })} /><input type="text" aria-label="Quotation" placeholder="The words you’re citing, at least 8 characters" maxLength={600} value={w.quote} onChange={(e) => setW({ ...w, quote: e.target.value })} />
       <div className="row"><button type="button" className="btn quiet" disabled={squash(w.quote).length < 8} onClick={() => { const part = w.part.trim().toLowerCase().replace(/[^a-z0-9.]+/g, "-").slice(0, 16); add({ to: part ? `${w.to}:${part}` : w.to, quote: w.quote.trim(), name: w.name }); clear(); setQ(""); }}>Add it</button><button type="button" className="plain" onClick={() => setW(null)}>Back</button></div></div>}
