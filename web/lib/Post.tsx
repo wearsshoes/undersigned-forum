@@ -14,10 +14,14 @@ export function initial(us: { text: string }[], opening: string): 0 | 2 | 3 {
   const words = us.reduce((n, u) => n + u.text.split(/\s+/).filter(Boolean).length, 0), n = opening.trim().length; if (!/^\s*\p{L}/u.test(opening) || /^\s*[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u.test(opening)) return 0;
   return words >= 250 && n >= 260 ? 3 : words >= 80 && n >= 150 ? 2 : 0;
 }
+/** Asks every picture on the page to load, for somebody about to print. */
+export const LOAD = "load-pictures";
+/** Drawn only when asked for, since another site will see it being fetched. One of our own is kept ready for paper, where nobody can press anything. */
 function Picture({ url, alt }: { url: string; alt: string }) {
   const [show, setShow] = useState(false), [bad, setBad] = useState(false), [ours, setOurs] = useState(false); useEffect(() => setOurs(host(url) === host(location.href)), [url]); // whoever serves this page already knows you're here
-  return <span className="pic" onClick={(e) => e.stopPropagation()}>{show && !bad && <img src={url} alt={alt} referrerPolicy="no-referrer" decoding="async" onError={() => setBad(true)} />}
-    <span className="cap">Picture: <em>{curl(alt)}</em> <span className="soft">({host(url)})</span></span>{bad ? <span className="cap red">It couldn’t be loaded.</span> : !show && <span className="cap"><button type="button" className="plain" onClick={() => setShow(true)}>Load it</button>{!ours && <span className="soft"> {host(url)} will see that you did.</span>}</span>}</span>;
+  useEffect(() => { const f = () => setShow(true); addEventListener(LOAD, f); return () => removeEventListener(LOAD, f); }, []);
+  return <span className="pic" data-waits={show || ours ? undefined : host(url)} onClick={(e) => e.stopPropagation()}>{ours && !show && !bad && <img className="paper-only" src={url} alt="" onError={() => setBad(true)} />}{show && !bad && <img src={url} alt={alt} referrerPolicy="no-referrer" decoding="async" onError={() => setBad(true)} />}
+    <span className="cap">Picture: <em>{curl(alt)}</em> <span className="soft"><span className="screen">({host(url)})</span><span className="paper-only url">({url})</span></span></span>{bad ? <span className="cap red">It couldn’t be loaded.</span> : !show && <span className="cap"><button type="button" className="plain" onClick={() => setShow(true)}>Load it</button>{!ours && <span className="soft"> {host(url)} will see that you did.</span>}</span>}</span>;
 }
 /** How a keyboard or a screen reader picks a sentence. Unseen until it has focus. `after` comes straight after the last one picked: the way on to what can be done with it. `out` is for one that stands before its paragraph or heading, so as not to be part of it. `keys` false leaves them all out, so that a post can be read straight through. */
 const Key = ({ n, on, up, onPick, after, keys = true, out }: Pick & { n: number; out?: boolean }) => { const c = up?.[n], x = out ? "key out" : "key"; return !onPick || !keys ? null : <><button type="button" className={x} data-key={n} aria-pressed={!!on?.includes(n)} onClick={() => onPick(n)}>Sentence {n}{c ? `, taken up by ${c}` : ""}</button>{n === on?.at(-1) && after}</>; };
