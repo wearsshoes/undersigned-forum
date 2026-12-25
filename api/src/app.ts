@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { etag } from "hono/etag";
 import { cors } from "hono/cors";
 import { b64u, badAuthor, badLang, badPen, badUsername, bodyHash, canonical, citeTargets, codeFor, consistencyProof, hex, inclusionProof, leafHash, partOf, random, REACTS, receiptLeaf, refsOf, sealFor, sign, signedPath, squash, unb64u, UNDECLARED, unhex, utf8, verify, type Body, type Envelope, type Named } from "@forum/core";
 import { cfg, logKey, opKey, sql, type Tx } from "./config";
@@ -18,6 +19,8 @@ import { screen } from "./spam";
 import { details, grow, ready, roots, type Branch } from "./talks";
 import { find as findWork, Unreachable, work, WORK_ID } from "./works";
 import * as puzzle from "./puzzle";
+import * as reports from "./reports";
+import { FORMS, render, type Entry, type Feed, type Form } from "./syndicate";
 import { GUIDE } from "./guide";
 
 type Ctx = Context<{ Variables: { own: boolean } }>;
@@ -538,6 +541,38 @@ app.get("/keys", async (c) => {
   return c.json({ keys: r.slice(0, n).map((x) => ({ key: x.key, pen: x.pen ?? undefined, username: x.username ?? undefined })), next: r.length > n ? `/keys?from=${r[n]!.key}&n=${n}` : undefined });
 });
 
+// ---------- feeds ----------
+/**
+ * For feed readers, as /atom/... or /rss/...: new conversations; those one adjudicator lets through (/a/NAME); a list they keep (/a/NAME/LIST); what one person signs (/u/NAME, /k/KEY).
+ * A page to nobody, so a browser gets the same thing. Kept near the reader for five minutes, because readers ask often and it all comes out of one allowance.
+ */
+async function syndicate(c: Ctx) {
+  const { form, kind, name = "", list: which } = c.req.param() as { form: Form; kind?: string; name?: string; list?: string }, all = c.req.query("replies") === "1", n = int(c.req.query("n"), 30, 100), gone = (why: string) => c.text(`${why}\n`, 404);
+  const me = (path: string) => `/${form}${path}${all ? "?replies=1" : ""}`, what = all ? "New posts" : "New conversations"; let head: Omit<Feed, "entries">, rows: any[];
+  const through = async (view: View, where: any) => (await sift(c, view, { n, sort: "new", seed: "", off: 0 }, (extra, limit, off) => sql`select p.*, b.body ${extra} from posts p join bodies b on b.id=p.id and b.state='public' where p.state='public' and p.id=p.thread and ${where} order by p.id desc limit ${limit} offset ${off}`)).kept, some = all ? sql`true` : sql`p.parent is null`;
+  if (!kind) { head = { title: `Undersigned: ${what.toLowerCase()}`, about: `${what} on Undersigned, a forum for political theory, with nothing left out.`, path: me(""), page: "/posts" }; rows = await through((await viewOf("none"))!, some); }
+  else if (kind === "a") {
+    const view = await viewOf(name); if (!view || view.name === "none") return gone("There's no adjudicator by that name."); const at = `/a/${encodeURIComponent(view.name)}`, page = `/k/${view.key}`;
+    if (which !== undefined) {
+      if (!(await sql`select 1 from list_items where owner=${view.key!} and list=${which} limit 1`).length) return gone("That list is empty, or there isn't one by that name.");
+      head = { title: `Undersigned: ${view.name}, ${which.replaceAll("-", " ")}`, about: `What ${view.name} adds to their list “${which.replaceAll("-", " ")}” on Undersigned.`, path: `/${form}${at}/${encodeURIComponent(which)}`, page };
+      rows = await sql`select p.*, b.body, e.t as added from list_items l join log e on e.id=l.log join posts p on p.id=l.post and p.state='public' join bodies b on b.id=p.id and b.state='public' where l.owner=${view.key!} and l.list=${which} order by l.log desc, l.post desc limit ${n}`;
+    } else { head = { title: `Undersigned, through ${view.name}`, about: `${what} on Undersigned that get through ${view.name}'s rules.`, path: me(at), page }; rows = await through(view, some); }
+  } else {
+    const h = kind === "u" ? await holder(name.replace(/^@/, "").toLowerCase()) : undefined, key = kind === "u" ? h?.key : isKey(name) ? name : undefined, who = key && (await profile(key)); if (!who) return gone("Nobody here has signed anything that way.");
+    const by = who.username ? `@${who.username}` : `key ${who.key.slice(0, 8)}`; head = { title: `Undersigned: ${by}`, about: `Everything signed by ${by} on Undersigned.`, path: `/${form}/${who.username ? `u/${who.username}` : `k/${who.key}`}`, page: who.username ? `/u/${who.username}` : `/k/${who.key}` };
+    rows = await through((await viewOf("none"))!, sql`(p.key=${who.key} or p.id in (select post from claims where key=${who.key}))`);
+  }
+  const face = await faces(rows as any), fps = new Map((await sql`select id, leaf from log where id = any(${rows.map((r) => r.id)})`).map((r) => [Number(r.id), hex(new Uint8Array(r.leaf))]));
+  const entries = rows.map((r): Entry => { const start = opens(r.body, r, 600).join(" "), title = titled(r.body); return { id: Number(r.id), fp: fps.get(Number(r.id))!, t: r.t, added: r.added, title: title ?? `${r.parent ? `Reply to post ${r.parent}: ` : ""}${trim(start, 80)}`, start: trim(start, 700), lang: spoken(r.body), by: { key: r.key, ...face(r) } }; });
+  c.header("cache-control", "public, max-age=300, s-maxage=300, stale-while-revalidate=60"); c.header("x-robots-tag", "noindex"); return c.body(render(form, { ...head, entries }), 200, { "content-type": `${FORMS[form]}; charset=utf-8` });
+}
+for (const p of ["", "/:kind{a|u|k}/:name", "/:kind{a}/:name/:list"]) app.get(`/:form{atom|rss}${p}`, etag(), syndicate);
+// ---------- reports ----------
+/** How to report a post, and how many reports nobody has looked at. An alarm reads that number, and it's all anyone but the operator is told. */
+app.get("/report", async (c) => c.json({ waiting: await reports.waiting(), how: "POST /report {report: {id, kind, post, text, contact, name, good_faith}, work}. Private: only the people who run the forum can read it", id: "16 to 64 random letters and digits you make up", kind: reports.KINDS, contact: "optional: how to reach you", work: 'as for a post, with "report" as KEY and id + "\\n" + text as the text. Send it without work first to hear the price', or: `write to ${reports.TO}` }));
+app.post("/report", async (c) => { const r = await reports.submit(await c.req.json().catch(() => null)); if ("why" in r) return "work" in r ? refuse(c, r.why, { work: r.work }) : reject(c, r.why); return c.json(r); });
+
 // ---------- the log ----------
 const LOGCACHE = "public, max-age=0, s-maxage=30", FOREVER = "public, max-age=3600, s-maxage=86400"; // a full page of entries never changes; a part page is never cached, or an auditor could be handed an old one
 app.get("/log", async (c) => { const [k] = await sql`select size, root, rsize, rroot, t, sig from checkpoints order by size desc, rsize desc limit 1`; return c.json({ log_key: logKey.pub, operator_key: opKey.pub, checkpoint: k ?? null, how: "leaf = sha256(0x00 || entry). Tree as in RFC 6962. Checkpoint signed over {size, root, rsize, rroot, t}" }); });
@@ -667,6 +702,8 @@ app.post("/op", async (c) => {
       for (const x of (JSON.parse(b.body) as Body).cites ?? []) await tx`update edges set quote=${x.quote} where src=${op.target} and kind='cite' and coalesce(work, dst::text)=${String(x.to)} and s is not distinct from ${x.s ?? null}`;
       await tx`insert into jobs (kind, post) values ('embed', ${op.target})`; return c.json({ ok: true, entry: e.id });
     }
+    if (op.type === "reports") return c.json({ ok: true, reports: await reports.read(tx) }); // private, so these two leave nothing in the log
+    if (op.type === "report-done") { const why = await reports.close(tx, op.id, op.note); return why ? reject(c, why) : c.json({ ok: true }); }
     if (op.type === "unname") { const r = await unname(tx, op, q.sig); return typeof r === "string" ? reject(c, r) : c.json({ ok: true, ...r }); }
     if (op.type === "concept") {
       const e = await append(tx, "concept", { op, sig: q.sig }); await tx`insert into jobs (kind, post) values ('concept', ${e.id})`; return c.json({ ok: true, entry: e.id });

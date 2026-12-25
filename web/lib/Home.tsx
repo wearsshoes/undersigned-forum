@@ -35,7 +35,7 @@ function Home() {
     <p className="unseen" role="status">{near && (near.length ? `${near.length} close ${near.length === 1 ? "sentence" : "sentences"} found` : "Nothing close")}</p>
     {near && <section className="near" aria-label="Closest sentences">{near.length ? near.map((n) => <Link className="item" prefetch={false} key={`${n.id}.${n.s}`} href={`/p/${n.id}`}><span className="n">{n.id}.{n.s}</span><span><span className="start" {...tongue(n.lang)}>{curl(n.text)}</span>{n.title && <span className="small soft" style={{ display: "block" }}>From “{curl(n.title)}”</span>}</span></Link>) : <p className="prose">Nothing close.</p>}</section>}
     {!view ? <div className="prose"><Chooser /></div> : <>
-      <div className="strap"><Through everything={all} onShow={() => setAll(!all)} />{order}</div>
+      <div className="strap"><Through everything={all} onShow={() => setAll(!all)}> <Link href="/follow">Follow</Link></Through>{order}</div>
       {!c && <Pins view={view} all={all} />}
       <section className="lists">{c ? <><h1 style={{ marginTop: "2rem" }}>Posts about {c.name}</h1><p className="small"><button className="plain" onClick={() => setC(null)}>Back to conversations</button></p></> : <h2 className="unseen" ref={top} tabIndex={-1}>Conversations</h2>}
         {err && <p className="red" role="alert" style={{ marginTop: "1.5rem" }}>{err}</p>}{posts && !posts.length && <p style={{ marginTop: "1.5rem" }}>{view !== "none" && !all ? "Nothing here gets through this view." : <>Nobody has written about this yet. <Link href="/write">Write the first post</Link></>}</p>}

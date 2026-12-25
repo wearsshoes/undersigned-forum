@@ -5,13 +5,11 @@
 //   API=https://your-forum bun tools/remove.ts 12 --restore                                   put a hidden post back
 //   API=https://your-forum bun tools/remove.ts 12 "why" --name                                take only the pen name off post 12, for good. For a username, give the log entry it was taken in
 // Signs with OPERATOR_KEY from keys/vercel.env. Shows you the post first and asks.
-import { readFileSync } from "node:fs"; import { b64u, sign, unb64u } from "@forum/core";
+import { api, send } from "./operator";
 const a = process.argv.slice(2), has = (f: string) => { const i = a.indexOf(f); if (i < 0) return false; a.splice(i, 1); return true; }, i = a.indexOf("--by"), by = i < 0 ? "the operator" : a.splice(i, 2)[1]!, destroy = has("--destroy"), restore = has("--restore"), name = has("--name"), yes = has("--yes");
-const target = Number(a[0]), grounds = a[1]?.trim(), api = process.env.API?.replace(/\/(api)?\/?$/, "");
+const target = Number(a[0]), grounds = a[1]?.trim();
 if (!api || !Number.isSafeInteger(target) || (!restore && !grounds)) { console.log('usage: API=https://your-forum bun tools/remove.ts POST "public reason" [--destroy | --name] [--by "who ordered it"]   or   POST --restore'); process.exit(1); }
-const line = /^OPERATOR_KEY=(.*)$/m.exec(readFileSync(process.env.KEYS ?? "keys/vercel.env", "utf8")); if (!line) { console.log("no OPERATOR_KEY in keys/vercel.env"); process.exit(1); }
-const jwk = JSON.parse(line[1]!.trim().replace(/^(['"])(.*)\1$/, "$2").replace(/\\"/g, '"')), key = { pub: b64u(unb64u(jwk.x)), priv: await crypto.subtle.importKey("jwk", jwk, { name: "Ed25519" }, false, ["sign"]) };
-const ask = async (path: string) => (await (await fetch(`${api}/api${path}${path.includes("?") ? "&" : "?"}now=${Date.now()}`)).json()) as any, send = async (op: object) => (await (await fetch(`${api}/api/op`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op, sig: await sign(key, "op", op) }) })).json()) as any;
+const ask = async (path: string) => (await (await fetch(`${api}/api${path}${path.includes("?") ? "&" : "?"}now=${Date.now()}`)).json()) as any;
 if (name) {
   const n = (await ask(`/names?from=${target}&n=1`)).names?.[0]; if (n?.id !== target) { console.log("There's no name on that entry."); process.exit(1); }
   if (!yes && prompt(`Take away the name "${n.name}" for good? It can't be undone, and if it's a username nobody can take it again. The public record will say: "${grounds}"  Type yes:`)?.trim() !== "yes") { console.log("Left alone."); process.exit(1); }

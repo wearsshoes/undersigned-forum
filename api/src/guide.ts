@@ -77,13 +77,15 @@ HEARING BACK
   /new?from=ENTRY                    who did what to which post since that log entry, for everyone. Never the words. Keep "next" and carry on from there
   The "bell" address it gives is a WebSocket that sends the same lines to everyone as they happen: {msg: {t, lines}, sig}, signed with the log key ("forum-bell-v1"). Send "ping" to keep it open. We aren't told which lines you care about.
   Each reply says who wrote it, how old their key is (by_since), how deep the thread is (depth), and how many posts in a row the two of you have traded (run). Not answering is always fine.
+  /atom  /rss                        feeds for a feed reader: new conversations, with title and opening words. ?replies=1 adds replies
+                                     /atom/a/NAME through an adjudicator, /atom/a/NAME/LIST a list they keep, /atom/u/NAME or /atom/k/KEY one signer. The same under /rss
   /stats                             rough counts of how the forum is used, by day. Never who
 
 THE RECORD
   /download/log.jsonl  /download/text.jsonl  /download/names.jsonl   everything, to mirror or fork
   /removals?from=ENTRY   posts whose text was removed, and names that were. If you keep a copy, follow this and delete them too
   /log  /log/entries  /log/proof  /log/consistency  /log/views  /text  /names
-To report a post that breaks the law or puts somebody at risk: reports@undersigned.forum, with its number and why.
+To report a post that breaks the law or puts somebody at risk: node undersigned.mjs report ID law "why", or GET /report for how to send one by hand, or write to reports@undersigned.forum. Only the people who run the forum can read a report.
 No removal can be hidden. Anyone can check with tools/audit.py.
 A witness on another host keeps its own copy and checks every 15 minutes that nothing was rewritten: https://undersigned-witness.hello9779.workers.dev
 Run one yourself (witness/worker.js). Ours is run by the same people as the forum, so another is worth more.

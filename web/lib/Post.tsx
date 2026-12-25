@@ -14,10 +14,14 @@ export function initial(us: { text: string }[], opening: string): 0 | 2 | 3 {
   const words = us.reduce((n, u) => n + u.text.split(/\s+/).filter(Boolean).length, 0), n = opening.trim().length; if (!/^\s*\p{L}/u.test(opening) || /^\s*[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u.test(opening)) return 0;
   return words >= 250 && n >= 260 ? 3 : words >= 80 && n >= 150 ? 2 : 0;
 }
+/** Asks every picture on the page to load, for somebody about to print. */
+export const LOAD = "load-pictures";
+/** Drawn only when asked for, since another site will see it being fetched. One of our own is kept ready for paper, where nobody can press anything. */
 function Picture({ url, alt }: { url: string; alt: string }) {
   const [show, setShow] = useState(false), [bad, setBad] = useState(false), [ours, setOurs] = useState(false); useEffect(() => setOurs(host(url) === host(location.href)), [url]); // whoever serves this page already knows you're here
-  return <span className="pic" onClick={(e) => e.stopPropagation()}>{show && !bad && <img src={url} alt={alt} referrerPolicy="no-referrer" decoding="async" onError={() => setBad(true)} />}
-    <span className="cap">Picture: <em>{curl(alt)}</em> <span className="soft">({host(url)})</span></span>{bad ? <span className="cap red">It couldn’t be loaded.</span> : !show && <span className="cap"><button type="button" className="plain" onClick={() => setShow(true)}>Load it</button>{!ours && <span className="soft"> {host(url)} will see that you did.</span>}</span>}</span>;
+  useEffect(() => { const f = () => setShow(true); addEventListener(LOAD, f); return () => removeEventListener(LOAD, f); }, []);
+  return <span className="pic" data-waits={show || ours ? undefined : host(url)} onClick={(e) => e.stopPropagation()}>{ours && !show && !bad && <img className="paper-only" src={url} alt="" onError={() => setBad(true)} />}{show && !bad && <img src={url} alt={alt} referrerPolicy="no-referrer" decoding="async" onError={() => setBad(true)} />}
+    <span className="cap">Picture: <em>{curl(alt)}</em> <span className="soft"><span className="screen">({host(url)})</span><span className="paper-only url">({url})</span></span></span>{bad ? <span className="cap red">It couldn’t be loaded.</span> : !show && <span className="cap"><button type="button" className="plain" onClick={() => setShow(true)}>Load it</button>{!ours && <span className="soft"> {host(url)} will see that you did.</span>}</span>}</span>;
 }
 /** How a keyboard or a screen reader picks a sentence. Unseen until it has focus. `after` comes straight after the last one picked: the way on to what can be done with it. `out` is for one that stands before its paragraph or heading, so as not to be part of it. `keys` false leaves them all out, so that a post can be read straight through. */
 const Key = ({ n, on, up, onPick, after, keys = true, out }: Pick & { n: number; out?: boolean }) => { const c = up?.[n], x = out ? "key out" : "key"; return !onPick || !keys ? null : <><button type="button" className={x} data-key={n} aria-pressed={!!on?.includes(n)} onClick={() => onPick(n)}>Sentence {n}{c ? `, taken up by ${c}` : ""}</button>{n === on?.at(-1) && after}</>; };
@@ -46,7 +50,7 @@ function Marked({ src, ends, pick, id, cap, sign }: { src: string; ends: number[
     if (n.type === "link") {
       if (!safeUrl(n.url)) return [{ n: at(n), el: raw(n) }];
       const label = kids(n).flatMap(inline).map((x, i) => <Fragment key={i}>{x.el}</Fragment>), words = units(raw(n))[0]?.text ?? "", local = n.url[0] === "/", where = local ? n.url.slice(3) : host(n.url), title = n.title && <span className="soft"> “{n.title}”</span>;
-      return [{ n: at(n), el: local ? <><Link prefetch={false} href={n.url}>{label.length ? label : `post ${where}`}</Link>{!words.includes(where) && <span className="soft"> (post {where})</span>}{title}</> : <><a href={n.url} rel="nofollow ugc noopener noreferrer" referrerPolicy="no-referrer">{label.length ? label : n.url}</a>{!words.includes(where) && label.length > 0 && <span className="soft"> ({where})</span>}{title}</> }];
+      return [{ n: at(n), el: local ? <><Link prefetch={false} href={n.url}>{label.length ? label : `post ${where}`}</Link>{!words.includes(where) && <span className="soft"> (post {where})</span>}{title}</> : <><a href={n.url} rel="nofollow ugc noopener noreferrer" referrerPolicy="no-referrer">{label.length ? label : n.url}</a>{!words.includes(where) && label.length > 0 && <span className="soft screen"> ({where})</span>}{words !== n.url && label.length > 0 && <span className="paper-only url"> ({n.url})</span>}{title}</> }];
     }
     return [{ n: at(n), el: raw(n) }];
   };
@@ -71,7 +75,7 @@ function Marked({ src, ends, pick, id, cap, sign }: { src: string; ends: number[
   // An opened note is a second copy of the one at the end, so it's drawn without numbers
   const copy = (d: Nodes) => { const was = [...seen]; ends.forEach((_, i) => seen.add(i + 1)); const x = kids(d).map((k, j) => block(k, j)); seen.clear(); was.forEach((n) => seen.add(n)); return x; };
   const body = top.map((n, i) => <Fragment key={i}>{block(n, i)}{open && i === under && <div className="foot-note open-note" role="note"><em>{names.get(note)}</em><div>{copy(open)}</div></div>}</Fragment>);
-  return <>{size > 0 && <Key n={1} out {...pick} />}<div className={size ? `cap${size}` : undefined}>{body}</div>{sign}{defs.length > 0 && <div className="notes">{(every || defs.length <= FEW + 1 ? defs : defs.slice(0, FEW)).map((n, i) => block(n, i))}
+  return <>{size > 0 && <Key n={1} out {...pick} />}<div className={size ? `cap${size}` : undefined}>{body}</div>{sign}{defs.length > 0 && <div className="notes">{defs.map((n, i) => { const x = block(n, i); return every || defs.length <= FEW + 1 || i < FEW ? x : <div key={i} className="paper-only">{x}</div>; })}
     {!every && defs.length > FEW + 1 && <p className="small"><button type="button" className="plain" onClick={() => setEvery(true)}>Show the other {defs.length - FEW} notes, <em>{letter(FEW)}</em> to <em>{letter(defs.length - 1)}</em></button></p>}</div>}</>;
 }
 /** `s` is what the API serves: numbered sentences that add up to the text. `cap` allows a large opening letter, and `sign` goes between the text and its notes. `lang` is what the author says it's in. */

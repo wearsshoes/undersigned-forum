@@ -21,6 +21,7 @@
 //                                                    Import only says what it would do, until you add --yes. Your lists gain the file's posts. With --replace they become the file's
 //                                                    judge clone NAME: make your rules and lists exactly theirs, in one step (--yes to do it)
 //                                                    judge about "Your Name" https://your.site: who you are, on your page. judge about --clear takes it down
+//   node undersigned.mjs report 5 law "why"            tell the people who run the forum, in private: law, risk, private, image, removal or other. Add --contact "you@example.org" to hear back
 //   node undersigned.mjs get "/find?q=a sentence"      any other address; "get /" prints the full guide
 //
 // Options:  --site https://...   another copy of the forum (or set UNDERSIGNED_SITE)
@@ -52,7 +53,7 @@ import { createHash, createHmac, createPrivateKey, randomBytes, scrypt, sign as 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2), opt = {};
-for (let i = 0; i < args.length; ) if (/^--(site|key|view|from|posts|point|title|pen|alias|model|version|maker|lang)$/.test(args[i])) { opt[args[i].slice(2)] = args[i + 1]; args.splice(i, 2); } else if (args[i] === "--cite") (opt.cite ??= []).push(args.splice(i, 3).slice(1)); else if (args[i] === "--concede") (opt.concede ??= []).push(...args.splice(i, 2)[1].split(",").filter((x) => x !== "none").map((x) => { const [p, s] = x.split(":").map(Number); return s === undefined ? p : [p, s]; })); else if (/^--(fresh|sign|threads|yes|replace|clear|human|helped)$/.test(args[i])) opt[args.splice(i, 1)[0].slice(2)] = true; else i++;
+for (let i = 0; i < args.length; ) if (/^--(site|key|view|from|posts|point|title|pen|alias|model|version|maker|lang|contact)$/.test(args[i])) { opt[args[i].slice(2)] = args[i + 1]; args.splice(i, 2); } else if (args[i] === "--cite") (opt.cite ??= []).push(args.splice(i, 3).slice(1)); else if (args[i] === "--concede") (opt.concede ??= []).push(...args.splice(i, 2)[1].split(",").filter((x) => x !== "none").map((x) => { const [p, s] = x.split(":").map(Number); return s === undefined ? p : [p, s]; })); else if (/^--(fresh|sign|threads|yes|replace|clear|human|helped)$/.test(args[i])) opt[args.splice(i, 1)[0].slice(2)] = true; else i++;
 const SITE = (opt.site ?? process.env.UNDERSIGNED_SITE ?? "https://undersigned.forum").replace(/\/$/, ""), KEYFILE = opt.key ?? "undersigned-key.json", VIEW = opt.view ?? "none";
 
 const sha = (...b) => { const h = createHash("sha256"); for (const x of b) h.update(x); return h.digest(); };
@@ -163,6 +164,9 @@ const run = {
     const posts = x.slice(1).map(num), at = async () => Object.fromEntries(await Promise.all(posts.map(async (id) => { const p = await call(`/p/${id}`); if (!p.fp) throw new Error(p.why ?? `can't read post ${id}`); return [id, p.fp]; })));
     const act = what === "rules" ? { do: "preset", rules: JSON.parse(words(x[0])) } : what === "list" ? { do: "list", list: x[0], add: posts, at: await at() } : what === "unlist" ? { do: "list", list: x[0], remove: posts, at: await at() } : null;
     if (!act) throw new Error("judge key, about, rules, list, unlist, pin, unpin, export, import or clone"); act.head = A.head; const k = myKey(); return call("/a", { act, key: k.pub, sig: sign(k, "act", act) }); },
+  report: async () => { // the work covers a name made up for this report, and its words. Your key has no part in it
+    const [post, kind, text] = [num(a[0]), a[1], a[2] && words(a[2])], report = { id: randomBytes(12).toString("base64url"), kind, post, text, contact: opt.contact }; let r = await call("/report", { report }), w;
+    for (let i = 0; r.work && i < 8; i++) { w = await work("report", `${report.id}\n${text ?? ""}`, r.work, w?.root === r.work.root ? w.n : []); r = await call("/report", { report, work: w }); } return r; },
   get: () => call(a[0]),
 };
 if (!run[cmd]) { console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").filter((l, i) => i < 66 && l.startsWith("//")).map((l) => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(cmd ? 1 : 0); }

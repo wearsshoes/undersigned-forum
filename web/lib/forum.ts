@@ -57,6 +57,9 @@ export const useJob = () => useSyncExternalStore((f) => (subs.add(f), () => subs
 export async function signedReact(code: string, react: string) { const [r, n] = react.split(":"); return new Forum(BASE, await mainKey()).react(code, r!, n ? Number(n) : undefined); }
 export async function claim(o: { post: number; key: string; nonce: string }) { return new Forum(BASE, await mainKey()).claim(o); }
 
+/** Tell the operator about a post. The puzzle covers the report's own random name and its words, and no key of yours comes into it. */
+export const sendReport = (report: { id: string; kind: string; post?: number; text?: string; contact?: string; name?: string; good_faith?: boolean }) => new Forum(BASE, undefined, spread).sendWithWork("/report", { report }, "report", `${report.id}\n${report.text ?? ""}`);
+
 /** Take or change a username, for the main key or for an alias of it. */
 export async function takeName(name: string, alias?: number) { const m = await mainKey(); return new Forum(BASE, alias ? await aliasKey(m, alias) : m).takeName(name); }
 export async function linkAlias(n: number) { const m = await mainKey(); return new Forum(BASE, m).link(await aliasKey(m, n)); }

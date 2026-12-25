@@ -20,7 +20,7 @@ export function Chooser() {
     <div className="choice"><button aria-describedby="view-none-rules" onClick={() => pick("none")}>Nobody</button><ul id="view-none-rules"><li>Show everything</li></ul></div></div>;
 }
 /** The line above every list. */
-export function Through({ everything, onShow }: { everything: boolean; onShow: () => void }) {
+export function Through({ everything, onShow, children }: { everything: boolean; onShow: () => void; children?: ReactNode }) {
   const { view, change } = useView();
-  return <p className="through">{view === "none" ? "Nobody’s judgment applied. " : everything ? "Showing everything. " : `Through ${view}. `}{view !== "none" && <><button className="plain" onClick={onShow}>{everything ? `Back to ${view}` : "Show everything"}</button> </>}<button className="plain" onClick={change}>Change view</button></p>;
+  return <p className="through">{view === "none" ? "Nobody’s judgment applied. " : everything ? "Showing everything. " : `Through ${view}. `}{view !== "none" && <><button className="plain" onClick={onShow}>{everything ? `Back to ${view}` : "Show everything"}</button> </>}<button className="plain" onClick={change}>Change view</button>{children}</p>;
 }

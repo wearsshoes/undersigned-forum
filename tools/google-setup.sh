@@ -2,7 +2,7 @@
 # Lets the forum's live site ask Google what became of its pages, without any key. Run it in Google Cloud Shell, signed in as the account the forum should belong to. Safe to run again.
 # It makes one project and one account with no powers in it, and trusts Vercel's word that the site asking is the forum's. It costs nothing and needs no billing.
 set -euo pipefail
-TEAM=${VERCEL_TEAM:-rachels-projects-79ae16d7} SITE=${VERCEL_PROJECT:-integration-forum}
+TEAM=${VERCEL_TEAM:-rachels-projects-79ae16d7} SITE=${VERCEL_PROJECT:-undersigned}
 quiet() { local out; out=$("$@" 2>&1) || { echo "$out" >&2; return 1; }; }
 again() { for i in 1 2 3 4 5 6; do quiet "$@" 2>/tmp/why && return; sleep 10; done; cat /tmp/why >&2; return 1; } # Google takes a while to notice what it just made
 
