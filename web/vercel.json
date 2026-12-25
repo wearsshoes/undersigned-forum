@@ -3,14 +3,16 @@
  "framework": "nextjs",
  "installCommand": "cd .. && bun install",
  "buildCommand": "next build",
- "crons": [
-  {
+ "schedules": {
+  "daily": {
+   "schedule": "17 9 * * *",
    "path": "/api/tick",
-   "schedule": "17 9 * * *"
+   "requestMethod": "GET"
   },
-  {
+  "google": {
+   "schedule": "23 11 * * *",
    "path": "/api/google",
-   "schedule": "23 11 * * *"
+   "requestMethod": "GET"
   }
- ]
+ }
 }
