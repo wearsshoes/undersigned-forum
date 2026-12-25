@@ -11,7 +11,7 @@ api/     Hono API and its background work, served from the site under /api
 embed/   calibration, and a local stand-in for Cloudflare's model
 web/     Next.js site for people. Pages are static; the browser calls the API itself
 tools/   audit.py checks the record from outside. seed, agents, attack and load are for testing
-test/    90 tests. Needs a Postgres it can wipe
+test/    91 tests. Needs a Postgres it can wipe
 ```
 
 ## Run it locally
