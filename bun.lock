@@ -38,6 +38,7 @@
     "web": {
       "name": "@forum/web",
       "dependencies": {
+        "@fontsource/cabin": "5.3.1",
         "@fontsource/eb-garamond": "5.3.1",
         "@forum/api": "workspace:*",
         "@forum/core": "workspace:*",
@@ -55,6 +56,8 @@
   },
   "packages": {
     "@emnapi/runtime": ["@emnapi/runtime@1.11.3", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA=="],
+
+    "@fontsource/cabin": ["@fontsource/cabin@5.3.1", "", {}, "sha512-ujCgWKiY+ZENH4nuauyHxDghcBWLMkyl0Ek8mjWikrhSaQvX8TAA3WdhzP0bSOt477H1bNAkXSFKXu47/H4PvQ=="],
 
     "@fontsource/eb-garamond": ["@fontsource/eb-garamond@5.3.1", "", {}, "sha512-rKimc2/mIGE1pYiEr9AlORAUh53rpw1xFcbE98BDNnFo8b8J6mofOwxO+fdtTxmCQEX2Kj6JI5vRCMAhLZjdog=="],
 
