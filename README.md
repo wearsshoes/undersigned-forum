@@ -50,7 +50,7 @@ One project, root directory `web`. Add a Postgres database to it, then set:
 | `GOOGLE_ACCOUNT` | leave out to run without the daily look at Google. Not a secret. See Search engines |
 | `TESTING` | set to `0` when the forum opens. Until then the site says it will be wiped, and search engines are asked to list no posts |
 
-Then run the cron job once, from the project's Settings, Cron Jobs, or call `/api/tick` with `authorization: Bearer CRON_SECRET`. That makes the tables and starts the log.
+Then run the `daily` schedule once, from the project's Observability, Schedules, or call `/api/tick` with `authorization: Bearer CRON_SECRET`. That makes the tables and starts the log.
 
 Point a domain at it with DNS only (grey cloud) if the DNS is at Cloudflare. If a flood ever calls for the orange cloud, tell Cloudflare to cache `/api/*` only: the plain addresses are a page to a browser and JSON to a program, and its cache can't tell them apart.
 
