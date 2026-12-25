@@ -16,8 +16,8 @@ export default function Views({ children }: { children: ReactNode }) {
 export function Chooser() {
   const { as, err, pick } = useView(), top = useRef<HTMLHeadingElement>(null); useLanding(top); if (err) return <p className="red" role="alert">Can’t reach the forum. Reload to try again.</p>; if (!as) return null;
   return <div className="chooser"><h2 ref={top} tabIndex={-1}>Whose judgment do you want to read through?</h2><p>The forum doesn’t decide what’s worth reading. These adjudicators do, and everything they leave out stays one press away.</p>
-    {as.map((a) => <button className="choice" key={a.key} onClick={() => pick(a.name)}><strong>{a.name}</strong><ul>{(a.rules ?? []).map((r: Rule, i: number) => <li key={i}>{say(r, ("of" in r && r.of && as.find((x) => x.key === r.of)?.name) || a.name)}</li>)}{!a.rules?.length && <li>No rules yet</li>}</ul></button>)}
-    <button className="choice" onClick={() => pick("none")}><strong>Nobody</strong><ul><li>Show everything</li></ul></button></div>;
+    {as.map((a, n) => <div className="choice" key={a.key}><button aria-describedby={`view-${n}-rules`} onClick={() => pick(a.name)}>{a.name}</button><ul id={`view-${n}-rules`}>{(a.rules ?? []).map((r: Rule, i: number) => <li key={i}>{say(r, ("of" in r && r.of && as.find((x) => x.key === r.of)?.name) || a.name)}</li>)}{!a.rules?.length && <li>No rules yet</li>}</ul></div>)}
+    <div className="choice"><button aria-describedby="view-none-rules" onClick={() => pick("none")}>Nobody</button><ul id="view-none-rules"><li>Show everything</li></ul></div></div>;
 }
 /** The line above every list. */
 export function Through({ everything, onShow }: { everything: boolean; onShow: () => void }) {

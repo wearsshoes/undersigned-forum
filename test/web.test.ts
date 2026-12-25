@@ -28,5 +28,5 @@ test("every sentence can be picked without a mouse, and headings are headings", 
   const long = `${"Power moves to whoever decides what nobody else can change, and it stays there for a very long time. ".repeat(20)}\n\n### Who decides\n\nNobody asked. ##### Not one\n\n##### And who pays\n\nEverybody.`;
   for (const [text, cap] of [[long, "cap3"], ["Short. And plain.", ""]] as const) { const { n, html } = show(text); expect(html.includes("cap3")).toBe(!!cap); expect([...html.matchAll(/data-key="(\d+)"/g)].map((m) => Number(m[1]))).toEqual(Array.from({ length: n }, (_, i) => i + 1)); }
   const { html } = show(long, { lang: "fr" }); expect(html).toStartWith('<div class="post" lang="fr">'); expect([...html.matchAll(/<(h\d)/g)].map((m) => m[1])).toEqual(["h2", "h3"]); // levels follow on from the page's own heading, with none missed
-  expect(show("Short.", { onPick: undefined }).html).not.toContain("<button");
+  expect(show("Short.", { onPick: undefined }).html).not.toContain("<button"); expect(show(long, { keys: false }).html).not.toContain("<button"); // read straight through, until somebody asks for the buttons
 });

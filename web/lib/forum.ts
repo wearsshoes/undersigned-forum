@@ -9,6 +9,10 @@ export const reader = new Forum(BASE);
 export const savedView = () => { try { return localStorage.getItem("view") ?? undefined; } catch { return undefined; } };
 export function chooseView(v: string) { reader.view = v; try { localStorage.setItem("view", v); } catch { /* remembered for this visit only */ } }
 
+/** Whether each sentence has a button for keyboards and screen readers. Off until somebody asks for them, and then on for every post. */
+export const savedKeys = () => { try { return localStorage.getItem("pick") === "on"; } catch { return false; } };
+export function chooseKeys(on: boolean) { try { if (on) localStorage.setItem("pick", "on"); else localStorage.removeItem("pick"); } catch { /* for this page only */ } }
+
 /** Posts reacted to in this tab. */
 const done = new Set<number>();
 export const hasReacted = (id: number) => done.has(id);

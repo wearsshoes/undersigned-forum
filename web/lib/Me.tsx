@@ -6,6 +6,6 @@ export const cameFrom = () => { try { return sessionStorage.getItem("from") ?? "
 export const forget = () => { try { sessionStorage.removeItem("from"); } catch { /* nothing kept */ } };
 export const SignIn = ({ children }: { children: ReactNode }) => <Link href="/signin" onClick={remember}>{children}</Link>;
 /** The top right corner of every page. */
-export default function Me() { const k = useMine(); return <span className="me">{k ? <Link href="/key">Your key {short(k)}</Link> : k === null && <SignIn>Sign in</SignIn>}</span>; }
+export default function Me() { const k = useMine(); return <span className="me">{k ? <Link href="/key">Your key<span aria-hidden="true"> {short(k)}</span></Link> : k === null && <SignIn>Sign in</SignIn>}</span>; }
 
 export function Replies() { const k = useMine(), { fresh } = useReplies(k); return k ? <Link href="/replies">Replies{fresh ? <> <strong>{fresh}</strong></> : null}</Link> : null; }
