@@ -73,4 +73,12 @@ export function fault(src: string): string | undefined {
     kids(n).forEach(walk);
   }; walk(parse(src)); return why;
 }
+/** Titles are one line of plain text. They aren't Markdown, and aren't one of the numbered sentences. */
+export const MAX_TITLE = 120;
+/** What's wrong with it as a title, if anything. */
+export function titleFault(t: string): string | undefined {
+  if (UNSEEN.test(t)) return "control, text-direction and invisible characters aren't allowed in a title";
+  if (/[\n\r\t]/.test(t)) return "a title is one line"; if (squash(t) !== t) return "a title can't start or end with a space, or have two in a row";
+  if (t.length > MAX_TITLE) return `that title is ${t.length} characters; the limit is ${MAX_TITLE}`; if (!/[\p{L}\p{N}]/u.test(t)) return "a title needs words in it";
+}
 export type { Definition, Html, Image, Link, Nodes, Root, Text };

@@ -6,10 +6,10 @@ import { cfg, logKey, opKey, sql, type Tx } from "./config";
 import { later } from "./after";
 import { append, checkpoint, LOG, range, VIEWS } from "./log";
 import { embed } from "./embed";
-import { fault } from "@forum/core/markdown";
+import { fault, MAX_TITLE, titleFault } from "@forum/core/markdown";
 import { feed, ring } from "./feed";
 import { asker, due, flush, note, note as count, shape, stats } from "./metrics";
-import { cut, first, heard, markdown, opening, own, pointAt, read } from "./text";
+import { cut, first, heard, markdown, opening, own, pointAt, read, titled } from "./text";
 import { applyAct, choices, flags, judge, viewOf, type View } from "./adjudicate";
 import { badSigned, faces, holder, keepPen, link, NOTYET as NAMELESS, open as named, profile, refusal, signature, take, unname } from "./names";
 import { screen } from "./spam";
@@ -102,7 +102,7 @@ async function serve(p: Post) {
   const code = codeFor(p.id, b.salt, p.hash);
   const parts = Number(x.parts), { claimed_username, ...signed } = await signature(p as any, x.claimed);
   return {
-    id: p.id, fp: await fpOf(p.id), t: p.t, by: p.key, ...signed, author: b.body.author ?? UNDECLARED, claimed_by: x.claimed ?? undefined, claimed_username, s: numbered(cut(b.body.text, p.ends)),
+    id: p.id, fp: await fpOf(p.id), t: p.t, by: p.key, ...signed, author: b.body.author ?? UNDECLARED, claimed_by: x.claimed ?? undefined, claimed_username, title: b.body.title, s: numbered(cut(b.body.text, p.ends)),
     markup: p.splitter === "s2" ? "markdown" : undefined, parent: p.parent ?? undefined, parent_s: p.ps ?? undefined,
     cites: cites.length ? cites.map((c) => ({ to: /^\d+$/.test(c.to) ? Number(c.to) : c.to, s: c.s ?? undefined, title: c.title ?? undefined, author: c.author ?? undefined, quote: c.quote })) : undefined,
     thread: parts > 1 ? { root: p.thread, part: Number(x.part), of: parts, next: x.next ? Number(x.next) : undefined } : undefined,
@@ -216,7 +216,7 @@ async function inbound(c: Ctx, kind: "reply" | "cite") {
   const dst = await sql`select body from bodies where id=${s.p.id} and state='public'`, theirs = dst[0] ? heard(dst[0].body, s.p as any).flatMap((u, i) => (own(u) ? [i + 1] : [])) : [];
   const items = kept.map((r) => {
     const us = r.body ? heard(r.body, r as any) : [], said = r.body ? (JSON.parse(r.body) as Body) : undefined, n = said?.point ? pointAt(us, said.text, said.point) : 0;
-    const base = { id: r.id, replies: r.replies, cited_by: r.cited, point: n ? { s: n, text: trim(us[n - 1]!.text, 240) } : undefined };
+    const base = { id: r.id, title: said?.title, replies: r.replies, cited_by: r.cited, point: n ? { s: n, text: trim(us[n - 1]!.text, 240) } : undefined };
     if (!r.hits || !r.body) return { ...base, hits: null, start: r.body ? trim(opening(us)) : undefined, note: "not compared yet" };
     const h: Record<number, number> = {}, points = (r.hits as number[][]).filter((x) => x[0] === 0).map((x) => x[1]); for (const [a, b] of r.hits as number[][]) if (a) h[a] ??= b!;
     const adds = us.filter((u, i) => own(u) && !(i + 1 in h)).map((u) => u.text), hit = new Set((r.hits as number[][]).map((x) => x[1]));
@@ -257,7 +257,7 @@ async function list(c: Ctx, where: any, head: object = {}) {
   const view = await viewOf(c.req.query("view")); note("view", view ? view.name : "not chosen"); if (!view) return refuse(c, "choose whose view to use, or none", { ...head, choices: await choices(c.req.url) });
   const { kept, next, info } = await sift(c, view, pg, (extra, limit, off) => sql`select p.*, b.body, (select json_agg(c.name order by t.d) from tags t join concepts c on c.id=t.concept where t.post=p.id and t.n=0) about ${extra}
     from posts p join bodies b on b.id=p.id and b.state='public' where p.state='public' and ${where} ${after(pg)} order by ${order(pg.sort)} limit ${limit} offset ${off}`);
-  const face = await faces(kept as any); return c.json({ ...head, ...info, everything: view.name === "none" ? undefined : without(c), sort: pg.sort, posts: kept.map((r) => ({ id: r.id, by: r.key, ...face(r), start: trim(heard(r.body, r as any).map((u) => u.text).join(" "), 80), about: r.about?.slice(0, 3) ?? undefined, reply_to: r.parent ?? undefined, replies: r.replies, cited_by: r.cited })), next: more(c, pg.seed, next) });
+  const face = await faces(kept as any); return c.json({ ...head, ...info, everything: view.name === "none" ? undefined : without(c), sort: pg.sort, posts: kept.map((r) => ({ id: r.id, by: r.key, ...face(r), title: titled(r.body), start: trim(heard(r.body, r as any).map((u) => u.text).join(" "), 80), about: r.about?.slice(0, 3) ?? undefined, reply_to: r.parent ?? undefined, replies: r.replies, cited_by: r.cited })), next: more(c, pg.seed, next) });
 }
 app.get("/i", (c) => list(c, c.req.query("roots") === "1" ? sql`p.parent is null and p.id=p.thread` : sql`p.id=p.thread`));
 /** Conversations: posts that answer nothing, each with the replies under it, in reading order. Opening words only, as in every list. */
@@ -267,7 +267,7 @@ async function tell(bs: Branch[], view: View, url: (id: number, before: number |
     const posts: object[] = [], shown = (x: Branch["head"]) => x.face ?? x.newest ?? x.id, by = new Map(b.nodes.map((x) => [x.id, x])), top = at.get(b.head.id)!;
     const tell = (x: Branch["head"], depth: number) => {
       const r = at.get(x.id)!, up = x.up === null ? undefined : shown(by.get(x.up)!), left = b.more.get(x.id), vs = r.versions as number[];
-      posts.push({ id: shown(x), depth, ...(x.face && r.body ? { by: r.key, ...face(r as any), start: trim(first(r.body, r as any), 80), about: r.about?.slice(0, 3) ?? undefined } : x.why ? { left_out: x.why } : { removed: true }),
+      posts.push({ id: shown(x), depth, ...(x.face && r.body ? { by: r.key, ...face(r as any), title: titled(r.body), start: trim(first(r.body, r as any), 80), about: r.about?.slice(0, 3) ?? undefined } : x.why ? { left_out: x.why } : { removed: true }),
         reply_to: r.parent ?? undefined, reply_to_s: (r.said === r.parent ? r.said_s ?? undefined : r.ps ?? undefined), under: up !== undefined && up !== r.parent ? up : undefined,
         replies: x.kids, cited_by: x.cited, more_parts: r.parts || undefined, versions: vs.length > 1 ? vs : undefined, more: left, next: left ? url(x.id, b.next.get(x.id)!) : undefined });
       for (const k of b.nodes) if (k.up === x.id) tell(k, depth + 1);
@@ -333,7 +333,7 @@ app.get("/find", async (c) => {
   const q = squash(c.req.query("q") ?? "").slice(0, 400); if (q.length < 8) return refuse(c, "give a sentence to look for: /find?q=...");
   const [bits] = (await embed([q])).sents;
   const rows = await sql`select s.post, s.n, bit_count(s.bits # ${bits!}::bit(768))::int d, b.body, p.ends, p.splitter from sents s join posts p on p.id=s.post and p.state='public' join bodies b on b.id=p.id and b.state='public' order by 3 limit ${int(c.req.query("n"), 5, 20)}`;
-  return c.json({ q, near: rows.map((r) => ({ id: r.post, s: r.n, bits_apart: r.d, text: trim(heard(r.body, r as any)[r.n - 1]!.text) })) });
+  return c.json({ q, near: rows.map((r) => ({ id: r.post, title: titled(r.body), s: r.n, bits_apart: r.d, text: trim(heard(r.body, r as any)[r.n - 1]!.text) })) });
 });
 
 // ---------- writing ----------
@@ -348,7 +348,7 @@ app.post("/check", async (c) => {
   const near = [];
   for (const [i, bits] of e.sents.entries()) {
     const [r] = await sql`select s.post, s.n, bit_count(s.bits # ${bits}::bit(768))::int d, b.body, p.ends, p.splitter from sents s join posts p on p.id=s.post and p.state='public' join bodies b on b.id=p.id and b.state='public' order by 3 limit 1`;
-    if (r && r.d < cfg.close) near.push({ yours: mine[i]!.n, id: r.post, s: r.n, bits_apart: r.d, text: trim(heard(r.body, r as any)[r.n - 1]!.text, 200) });
+    if (r && r.d < cfg.close) near.push({ yours: mine[i]!.n, id: r.post, title: titled(r.body), s: r.n, bits_apart: r.d, text: trim(heard(r.body, r as any)[r.n - 1]!.text, 200) });
   }
   note("check, sentences already said", "", near.length / mine.length); return c.json({ sentences: mine.length, near, new: mine.length - near.length });
 });
@@ -371,10 +371,11 @@ async function examine(tx: Tx, s: Sub, before?: { id: number; key: string; hash:
   need(e.v === 1 && e.type === "post" && isKey(e.key), "post.v must be 1, post.type \"post\", post.key a base64url Ed25519 key");
   const known = new Set(["v", "type", "key", "body", "parent", "ps", "cites", "continues", "replaces", "concedes", "at", "seal", "pen"]);
   for (const k of Object.keys(e)) need(known.has(k), `unknown field post.${k}`);
-  for (const k of Object.keys(b)) need(["text", "cites", "seen", "point", "author"].includes(k), `unknown field body.${k}`);
+  for (const k of Object.keys(b)) need(["title", "text", "cites", "seen", "point", "author"].includes(k), `unknown field body.${k}`);
   need(squash(b.text).length >= 2, "the post is empty"); need(b.text.length <= cfg.maxChars, `that's ${b.text.length} characters; the limit is ${cfg.maxChars}. Split it into a thread with POST /t`);
   need(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u202a-\u202e\u2066-\u2069]/.test(b.text), "control and text-direction characters aren't allowed");
   const md = await markdown(tx), bad = md && fault(b.text), us = read(b.text, md ? "s2" : "s1"); need(!bad, bad || ""); need(us.some((u) => /[\p{L}\p{N}]/u.test(u.text)), "the post is empty");
+  const off = b.title === undefined ? undefined : typeof b.title === "string" ? titleFault(b.title) : "title must be text"; need(!off, off || "");
   need(b.point === undefined || (typeof b.point === "string" && squash(b.point).length >= 2 && b.point.length <= 600 && pointAt(us, b.text, b.point)), "point must be words from one sentence of your own text, not a quotation");
   const who = b.author === undefined ? null : badAuthor(b.author), pen = badSigned(e.pen, s.pen); need(!who, who || ""); need(!pen, pen || ""); need(e.pen === undefined || (await named(tx)), NAMELESS);
   let salt: Uint8Array; try { salt = unb64u(s.salt); } catch { throw new Bad("salt must be base64url"); }
@@ -395,6 +396,11 @@ async function examine(tx: Tx, s: Sub, before?: { id: number; key: string; hash:
     need(prev === before || !(await tx`select 1 from posts where continues=${prev.id}`).length, "that post already has a next part", 409);
   }
   if (e.replaces !== undefined) { const r = await find(e.replaces, "replaces"); need(r.key === e.key || (await tx`select 1 from claims where post=${r.id} and key=${e.key}`).length, "you can only replace your own post"); }
+  // What starts a conversation needs a title. A revision stands where its first version did, so one of a reply or a later part doesn't.
+  if (b.title === undefined && !parent && !prev) {
+    const [o] = e.replaces === undefined ? [] : await tx`with recursive v(id) as (select ${e.replaces}::bigint union select p.replaces from v join posts p on p.id=v.id where p.replaces is not null) select parent, continues from posts where id=(select min(id) from v)`;
+    need(o?.parent || o?.continues, `a post that starts a conversation needs a title: "title" in its body, up to ${MAX_TITLE} characters. With a current copy of undersigned.mjs, add --title "..."`);
+  }
   need(e.concedes === undefined || (Array.isArray(e.concedes) && e.concedes.length <= 10), "concedes is a list of up to 10 posts, or [post, sentence] pairs"); need(new Set((e.concedes ?? []).map(String)).size === (e.concedes ?? []).length, "concedes names the same thing twice");
   for (const x of e.concedes ?? []) {
     const [id, n] = Array.isArray(x) ? x : [x], o = await find(id, "concedes"); need(!Array.isArray(x) || (x.length === 2 && Number.isInteger(n) && n! >= 1 && n! <= o.ends.length), `post ${id} has ${o.ends.length} sentences, so there's no sentence ${n} to concede`);
@@ -454,7 +460,7 @@ async function publish(c: Ctx, subs: Sub[], q: any) {
   const text = subs.map((s) => s.body.text).join("\n\n"), paid = await puzzle.pay(q.work, key, text, total, "post"); if ("why" in paid) { note(q.work ? "work sent back" : "work asked for", "", paid.work.parts); return refuse(c, paid.why, { work: paid.work }); }
   // Spam never reaches the log. The work stays spent, so testing wordings against the filter isn't free.
   let scores: Awaited<ReturnType<typeof screen>>[];
-  try { scores = await Promise.all(subs.map((s) => screen(s.pen ? `${s.body.text}\n\n${s.pen.name}` : s.body.text))); } catch (e) { // filter down: post nothing unscreened, and give back what was paid
+  try { scores = await Promise.all(subs.map((s) => screen([s.body.title, s.body.text, s.pen?.name].filter(Boolean).join("\n\n")))); } catch (e) { // filter down: post nothing unscreened, and give back what was paid
     console.error("spam filter", String(e)); await puzzle.refund(paid.paid);
     return c.json({ ok: false, why: "the spam filter isn't answering. Send the same thing again shortly; your work still counts" }, 503);
   }
@@ -579,7 +585,7 @@ app.get("/a/:name/:list", async (c) => {
   const about = (a.preset ?? []).find((r: any) => r.list === list && (r.of ?? a.key) === a.key && r.about)?.about;
   return c.json({ of: a.name, list, about, total: t!.n, posts: rows.slice(0, n).map((r) => {
     const why = view && r.body ? view.rules.findIndex((_, i) => r[`f${i}`] !== "ok") : -1;
-    return { post: r.post, by_entry: r.log, added: r.added, ...(r.body ? { by: r.key, start: trim(first(r.body, r as any), 140), replies: r.replies, cited_by: r.cited, revised_by: r.newer ? Number(r.newer) : undefined, left_out: why < 0 ? undefined : r[`f${why}`] === "wait" ? "not compared yet" : view!.labels[why] } : { removed: true }) };
+    return { post: r.post, by_entry: r.log, added: r.added, ...(r.body ? { by: r.key, title: titled(r.body), start: trim(first(r.body, r as any), 140), replies: r.replies, cited_by: r.cited, revised_by: r.newer ? Number(r.newer) : undefined, left_out: why < 0 ? undefined : r[`f${why}`] === "wait" ? "not compared yet" : view!.labels[why] } : { removed: true }) };
   }), next: rows.length > n ? `/a/${encodeURIComponent(a.name)}/${list}?n=${n}&off=${off + n}${view ? `&view=${encodeURIComponent(view.name)}` : ""}` : undefined });
 });
 app.post("/a", async (c) => { const q = (await c.req.json().catch(() => null)) as any, r = await applyAct(q); return typeof r === "string" ? reject(c, r) : c.json({ ok: true, entry: r.entry }); });

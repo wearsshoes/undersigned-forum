@@ -18,7 +18,7 @@ if (name) {
   const r = await send({ at: new Date().toISOString(), type: "unname", target, grounds, by }); console.log(r.ok ? `Done, log entry ${r.entry}.${r.also_on ? ` The same name is also on ${r.also_on.join(", ")}: run this for each.` : ""}` : `Not done: ${r.why}`); process.exit(r.ok ? 0 : 1);
 }
 const p = await ask(`/p/${target}`); if (p.ok === false) { console.log(p.why); process.exit(1); }
-console.log(p.redacted ? `Post ${target} has been removed (${p.redacted.action}: ${p.redacted.grounds}).` : `Post ${target}, by ${p.by.slice(0, 8)}:\n\n${Object.values(p.s).join("").slice(0, 600)}\n`);
+console.log(p.redacted ? `Post ${target} has been removed (${p.redacted.action}: ${p.redacted.grounds}).` : `Post ${target}, by ${p.by.slice(0, 8)}:\n\n${p.title ? `${p.title}\n\n` : ""}${Object.values(p.s).join("").slice(0, 600)}\n`);
 if (restore ? !p.redacted : p.redacted) { console.log(restore ? "It hasn't been removed." : "Nothing to do."); process.exit(1); }
 if (!yes) { const say = restore ? "Put it back?" : destroy ? `DELETE this text for good? It can't be undone. The public record will say: "${grounds}"` : `Hide this post? The public record will say: "${grounds}"`; if (prompt(`${say} Type yes:`)?.trim() !== "yes") { console.log("Left alone."); process.exit(1); } }
 const op = restore ? { at: new Date().toISOString(), type: "restore", target } : { at: new Date().toISOString(), type: "redact", target, action: destroy ? "destroy" : "hide", grounds, by };

@@ -2,9 +2,11 @@ import "./setup";
 import { lookups, spamCalls } from "./setup";
 import { expect, test } from "bun:test";
 const { app } = await import("../api/src/app"), { step } = await import("../api/src/worker"), { checkpoint, append } = await import("../api/src/log"), { opKey, sql } = await import("../api/src/config");
-import { Forum, solve } from "@forum/core/client";
+import { Forum as Plain, solve, type Draft } from "@forum/core/client";
 import { b64u, bodyHash, hex, leafHash, newKey, random, rootOf, sealFor, sign, claimNonce, keyFrom, workSeed, unhex, utf8, verify, verifyConsistency, verifyInclusion } from "@forum/core";
 
+/** What starts a conversation needs a title. Most tests here are about something else, so this gives those posts one. */
+class Forum extends Plain { override pack(d: Draft, key = this.key!) { return super.pack(d.title === undefined && d.parent === undefined && d.continues === undefined ? { ...d, title: "A title" } : d, key); } }
 const local = ((u: string, i?: RequestInit) => app.request(u.replace("http://x", ""), i)) as unknown as typeof fetch;
 const agent = async () => { const f = new Forum("http://x", await newKey(), solve, local); f.view = "none"; (f as any).fps.set(9999, "0".repeat(64)); return f; }; // 9999 never exists; let the server be the one to say so
 /** Post something as is, doing whatever work is asked. */
@@ -344,6 +346,32 @@ test("posting and reading work before setup has made room for conversations, and
   const { setup } = await import("../api/src/setup"), { unready } = await import("../api/src/talks"), get = () => sql`select post, root, node, up, face, live, kids, cited, n, last from places order by post`, was = [...(await get())], d = await agent(); await sql.unsafe("drop table places; drop trigger posts_placed on posts; drop trigger posts_changed on posts; drop function place, place_all, settle, recite, posts_moved").simple(); unready();
   const [r] = (await d.post({ text: "Posted in between." })).ids, [x] = (await d.post({ parent: r, text: "And answered." })).ids; expect((await who.get(`/p/${r}`)).replies).toBe(1); expect((await who.get("/i?view=none")).posts[0].id).toBe(x); const no = await who.get("/talks?view=none"); expect(no.ok).toBe(false); expect((await who.get(no.do)).posts).toBeTruthy();
   await setup([]); expect((await get()).filter((p) => p.post < r)).toEqual(was); expect((await who.get("/talks?view=none")).talks[0].posts.map((p: any) => p.id)).toEqual([r, x]);
+});
+test("what starts a conversation needs a title, and nothing else does", async () => {
+  const k = await agent(), plain = new Plain("http://x", k.key!, solve, local); let parts = 0; plain.onPart = () => parts++;
+  const no = await plain.post({ text: "Thrones without names." }); expect(no.ok).toBe(false); expect(no.why).toContain("needs a title"); expect(parts).toBe(0); // told before any work
+  const p = (await plain.post({ title: "Thrones, briefly", text: "Thrones without names." })).ids[0]; expect(p).toBeGreaterThan(0); expect((await who.get(`/p/${p}`)).title).toBe("Thrones, briefly"); expect((await who.get(`/p/${p}`)).s).toEqual({ 1: "Thrones without names." });
+  const bare = await plain.post({ parent: p, text: "No title on this reply." }), named = await plain.post({ parent: p, title: "On chairs", text: "Chairs would do." }); expect(bare.ok && named.ok).toBe(true);
+  expect("title" in (await who.get(`/p/${bare.ids[0]}`))).toBe(false); expect((await who.get(`/p/${named.ids[0]}`)).title).toBe("On chairs");
+  expect((await plain.thread([{ text: "One." }, { text: "Two." }])).why).toContain("needs a title"); const t = await plain.thread([{ title: "Counting", text: "One of two." }, { text: "Two of two." }, { title: "Last", text: "Three of two." }]); expect((await who.get(`/t/${t.ids[0]}`)).parts.map((x: any) => x.title)).toEqual(["Counting", undefined, "Last"]);
+});
+test("a revision needs a title only where the first version did", async () => {
+  const k = await agent(), plain = new Plain("http://x", k.key!, solve, local), p = (await plain.post({ title: "First name", text: "Estates come first." })).ids[0], r = (await plain.post({ parent: p, text: "They come second." })).ids[0], t = (await plain.thread([{ title: "Pair", text: "Left hand." }, { text: "Right hand." }])).ids;
+  expect((await plain.post({ text: "Estates come last.", replaces: p })).why).toContain("needs a title"); const v = await plain.post({ title: "Second name", text: "Estates come last.", replaces: p }); expect(v.ok).toBe(true); expect((await who.get(`/p/${p}`)).title).toBe("First name"); expect((await who.get(`/p/${v.ids[0]}`)).title).toBe("Second name");
+  const w = await plain.post({ text: "They come third.", replaces: r }); expect(w.ok).toBe(true); expect((await plain.post({ text: "They come fourth.", replaces: w.ids[0] })).ok).toBe(true); expect((await plain.post({ text: "Right hand, again.", replaces: t[1] })).ok).toBe(true);
+  expect((await who.get(`/talks/${p}?view=none`)).posts[0].title).toBe("Second name"); // the newest version stands for the post
+});
+test("titles are one plain line, signed, screened for spam and listed", async () => {
+  const k = await agent(), plain = new Plain("http://x", k.key!, solve, local), why = async (title: any) => (await plain.send("/p", await plain.pack({ title, text: "Some words." }))).why as string;
+  for (const [t, w] of [["x".repeat(121), "121 characters"], ["two\nlines", "one line"], [" padded", "space"], ["two  spaces", "space"], ["?!", "words"], ["hid\u200bden", "invisible"], ["flip\u202eped", "invisible"], [7, "must be text"]] as const) expect(await why(t)).toContain(w);
+  expect(await why("x".repeat(120))).toContain("needs some work first"); expect(await why("¿Por qué obedecer? 为什么")).toContain("needs some work first");
+  const x: any = await plain.pack({ title: "As signed", text: "Some words." }); x.body.title = "As changed"; expect((await plain.send("/p", x)).why).toContain("doesn't match");
+  const spam = await plain.post({ title: "Buy cheap thrones", text: "Perfectly innocent words." }); expect(spam.why).toContain("spam filter refused");
+  const marked = "Is *this* <b>law</b>?", p = (await plain.post({ title: marked, text: "Laws bind those who agreed to them." })).ids[0], r = (await plain.post({ parent: p, title: "It isn't", text: "Nobody agreed to that at all." })).ids[0]; await work(); expect((await who.get(`/p/${p}`)).title).toBe(marked);
+  const c = (await who.get(`/p/${p}`)).code, at = (xs: any[], id: number) => xs.find((y) => (y.id ?? y.post) === id)?.title;
+  expect(at((await who.get("/i?n=50")).posts, p)).toBe(marked); expect((await who.get(`/talks/${p}`)).posts.map((y: any) => y.title)).toEqual([marked, "It isn't"]); expect(at((await who.get(`/p/${p}/replies?r=${c}:none`)).replies, r)).toBe("It isn't"); expect(at((await who.get("/find?q=Laws bind those who agreed to them.")).near, p)).toBe(marked);
+  expect(Object.keys((await sql`select entry from log where id=${p}`)[0]!).length).toBe(1); expect((await sql`select entry from log where id=${p}`)[0]!.entry).not.toContain("law"); // never in the permanent part
+  await op({ type: "redact", target: p, action: "destroy", grounds: "test", by: "test" }); expect("title" in (await who.get(`/p/${p}`))).toBe(false); expect((await sql`select count(*)::int n from bodies where body like '%*this*%'`)[0]!.n).toBe(0);
 });
 /** Straight into the tables, for shapes nobody would wait for. */
 const plant = async (n: number, parent: string) => { const [m] = await sql`select max(id)::int + 1 m from log`, from = m!.m; await sql.unsafe(`insert into log select i, '', 'post', '{}', '' from generate_series(${from}, ${from + n - 1}) i; insert into bodies select i, '', '{"text":"Planted."}' from generate_series(${from}, ${from + n - 1}) i; insert into posts (id, key, hash, parent, thread, ends) select i, 'k', '', case when i > ${from} then ${parent.replaceAll("FROM", String(from))} end, i, '{8}' from generate_series(${from}, ${from + n - 1}) i order by i`).simple(); return from as number; };

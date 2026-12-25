@@ -6,7 +6,8 @@ import { Forum, solve } from "@forum/core/client";
 import { aliasSeed, b64u, badAuthor, badPen, badUsername, fold, keyFrom, likeUsername, modelName, nameHash, newKey, random, sign, unb64u } from "@forum/core";
 
 const local = ((u: string, i?: RequestInit) => app.request(u.replace("http://x", ""), i)) as unknown as typeof fetch;
-const agent = async (key = undefined as any) => { const f = new Forum("http://x", key ?? (await newKey()), solve, local); f.view = "none"; return f; };
+const agent = async (key = undefined as any) => { const f = new Forum("http://x", key ?? (await newKey()), solve, local); f.view = "none"; const post = f.post.bind(f), pack = f.pack.bind(f); f.post = (d, ...r) => post(d.parent ? d : { title: "On names", ...d }, ...r); f.pack = (d, ...r) => pack(d.parent ? d : { title: "On names", ...d }, ...r); return f; };
+/** Titles have tests of their own. Here every post that starts a conversation gets a plain one. */
 const op = async (o: any) => { const x = { ...o, at: new Date().toISOString() }; return (await local("http://x/op", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: x, sig: await sign(opKey, "op", x) }) })).json() as any; };
 const who = await agent(), one = async (f: Forum, d: any) => { const r = await f.post(d); if (!r.ok) throw new Error(r.why); return r.ids[0] as number; };
 if (!(await sql`select 1 from log limit 1`).length) await append(sql, "genesis", { note: "test" });
