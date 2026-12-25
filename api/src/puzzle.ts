@@ -14,9 +14,9 @@ export async function price(key: string, sentences: number): Promise<Price> {
   return { root: r!.root ?? "", parts: Math.min(cfg.work.maxParts, Math.ceil(parts)), tries: cfg.work.tries };
 }
 const hash = (part: number, n: number, seed: Uint8Array) => new Promise<Uint8Array>((ok, no) => scrypt(workInput(part, n), seed, WORK.length, { N: WORK.N, r: WORK.r, p: WORK.p }, (e, h) => (e ? no(e) : ok(h))));
-/** Null if paid. Otherwise why not, and the price. `use` is what it pays for: each piece of work buys one check and one post. */
-export async function pay(w: Work | undefined, key: string, text: string, sentences: number, use: "check" | "post"): Promise<{ why: string; work: Price } | { paid: string }> {
-  const work = await price(key, sentences), no = (why: string) => ({ why, work });
+/** Null if paid. Otherwise why not, and the price. `use` is what it pays for: each piece of work buys one check and one post. `parts` sets a price of its own. */
+export async function pay(w: Work | undefined, key: string, text: string, sentences: number, use: "check" | "post" | "report", parts?: number): Promise<{ why: string; work: Price } | { paid: string }> {
+  const work = await price(key, sentences); if (parts) work.parts = parts; const no = (why: string) => ({ why, work });
   if (!w || typeof w.root !== "string" || !Array.isArray(w.n)) return no("everything else is fine. This needs some work first: solve `parts` small puzzles and send them as `work`. GET / says how");
   if (w.root !== work.root && !(await sql`select 1 from checkpoints c where root=${w.root} and not exists (select 1 from checkpoints d where d.size > c.size and d.t < ${new Date(Date.now() - 3600_000).toISOString()})`).length) return no("that work used an old fingerprint. Start from work.root");
   work.root = w.root; // still good, so anything more can be built on it

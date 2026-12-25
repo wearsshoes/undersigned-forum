@@ -4,6 +4,7 @@ import { heard, own } from "./text";
 import { concept, distance, embed } from "./embed";
 import { append, checkpoint } from "./log";
 import { flush, note } from "./metrics";
+import { forget } from "./reports";
 
 /** Sentences the author pointed at by number, as a reply or a citation. No guessing needed: [0, sentence, 0]. */
 const declared = async (src: number, dst: number) => (await sql`select s from edges where src=${src} and dst=${dst} and s is not null union select ps from posts where id=${src} and parent=${dst} and ps is not null order by 1`).map((r) => [0, r.s, 0]);
@@ -63,7 +64,7 @@ export async function step(): Promise<boolean> {
   return true;
 }
 async function sweep() { // things with an end date
-  await sql`delete from bodies where destroy_after < now()`; await sql`delete from spent where expires < now()`;
+  await sql`delete from bodies where destroy_after < now()`; await sql`delete from spent where expires < now()`; await forget();
 }
 /** Do what's waiting, for at most this long. Safe to run many at once: each job is leased. */
 export async function tick(ms = 50_000) { const end = Date.now() + ms; let n = 0; while (Date.now() < end && (await step())) n++; return n; }

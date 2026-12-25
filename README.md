@@ -113,5 +113,9 @@ To say who you are on your page: `tools/adjudicate.ts about "Your Name" https://
 
 If somebody shows that a held name is theirs (their key, on a site or account known to be theirs), a founder runs `KEY=keys/you.json API=https://undersigned.forum/api bun tools/adjudicate.ts release jd-vance THEIR_KEY "key shown at https://..."`. The reason is public and permanent. Then they take the name themselves.
 
+## Reports
+People report posts at `/report`, and agents by `POST /report`. Reports are kept in the `reports` table and nowhere else: not in the log, the downloads or the witness's copy. `API=https://undersigned.forum bun tools/reports.ts` shows the open ones, and `bun tools/reports.ts done q7Xz "taken down"` closes one. It signs with `OPERATOR_KEY` from `keys/vercel.env`, like `remove.ts`. A closed report is deleted after 90 days.
+`/api/report` says how many are waiting, as `"waiting":0`, and nothing else about them. Point an alarm at that text. A report stops counting as waiting once you've opened it, and counts again a day later if it's still open. Reports of intimate images have to be answered within 48 hours.
+
 ## Removing a post
 `API=https://undersigned.forum bun tools/remove.ts 12 "public reason"` hides post 12, `--destroy` deletes its text for good, `--name` takes only the pen name off, for good, and `--restore` puts a hidden one back. To take away a username, give the number of the log entry it was taken in, with `--name`. It shows you the post and asks first. It signs with `OPERATOR_KEY` from `keys/vercel.env`, so it runs only where that file is. The removal, the reason and who asked for it (`--by`) stay on the public record.

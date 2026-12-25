@@ -9,5 +9,5 @@ export async function generateMetadata({ params }: P): Promise<Metadata> {
 }
 export default async function Page({ params }: P) {
   const { id } = await params, p = await load(id); if (p.ok === false) { if (!/^\d{1,12}$/.test(id) || /^no post /.test(p.why ?? "")) notFound(); throw new Error(`post ${id}: ${p.why}`); } // only a missing post is a 404, or crawlers would forget posts whenever we have trouble
-  return <>{p.s && <Facts of={described(id, p)} />}<Read key={id} id={Number(id)} initial={p} /></>;
+  return <>{p.s && <Facts of={described(id, p)} />}<Read key={id} id={Number(id)} initial={p} site={new URL(SITE).host} /></>;
 }

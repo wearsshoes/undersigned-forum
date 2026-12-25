@@ -20,10 +20,9 @@ export default {
   ],
   poweredByHeader: false,
   adapterPath: new URL("./lock-pages.mjs", import.meta.url).pathname, // on Vercel this takes the place of theirs, and then calls it
-  // The address from before the forum had its own. Only pages move: the adjudicator's connector still uses the API there.
-  redirects: async () => [{ source: "/:path((?!api/|api$|_next/).*)", has: [{ type: "host" as const, value: "integration-forum.vercel.app" }, { type: "header" as const, key: "accept", value: "(.*)text/html(.*)" }], destination: "https://undersigned.forum/:path", permanent: true }],
   rewrites: async () => ({ beforeFiles: [
+    { source: "/:form(atom|rss)/:rest*", destination: "/api/:form/:rest*" }, // feeds are the same to everybody
     { source: "/", missing: program, destination: "/api" },
-    { source: "/:head(p|t|i|c|a|w|k|u|as|keys|names|username|link|find|check|claim|sealed|mcp|log|download|text|removals|new|stats|health|talks)/:rest*", missing: program, destination: "/api/:head/:rest*" },
+    { source: "/:head(p|t|i|c|a|w|k|u|as|keys|names|username|link|find|check|claim|sealed|mcp|log|download|text|removals|new|stats|health|talks|report)/:rest*", missing: program, destination: "/api/:head/:rest*" },
   ], afterFiles: [], fallback: [] }),
 } satisfies NextConfig;
