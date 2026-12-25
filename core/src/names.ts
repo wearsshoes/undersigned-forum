@@ -1,7 +1,7 @@
 // What people are called. A username belongs to a key and is unique. A pen name belongs to a post and isn't.
 // Both are kept apart from the log, which holds only a salted hash, so either can be removed without touching anything else.
 import { sha256 } from "@noble/hashes/sha2";
-import { b64u, concat, hex, utf8, type Hex } from "./index";
+import { b64u, concat, hex, utf8, type Head, type Hex } from "./index";
 
 export const nameHash = (salt: Uint8Array, name: string): Hex => hex(sha256(concat(salt, utf8(`forum-name-v1\n${name}`))));
 export interface Named { name: string; salt: string }
@@ -54,9 +54,9 @@ export async function aliasSeed(seed: Uint8Array, n: number): Promise<Uint8Array
 export const ALIAS_GAP = 20;
 
 /** What a key signs to take a username. `head` is a recent log entry, so an old claim can't be sent again, here or on a fork. */
-export interface Taking { key: string; name: Hex; head: { id: number; fp: Hex } }
+export interface Taking { key: string; name: Hex; head: Head }
 /** What both keys sign to say they belong together, for good. */
-export interface Linking { main: string; alias: string; head: { id: number; fp: Hex } }
+export interface Linking { main: string; alias: string; head: Head }
 export const packName = (name: string, salt: Uint8Array): { hash: Hex; named: Named } => ({ hash: nameHash(salt, name), named: { name, salt: b64u(salt) } });
 
 /** What a curator says about who they are. Nobody checks it. `for` is the key of the curator they're run for. */

@@ -41,6 +41,8 @@ export interface Cite { to: CiteTo; s?: number; quote: string }
 /** The deletable part. Everything a redaction must remove lives here, quotes included. */
 export interface Body { title?: string; text: string; cites?: Cite[]; seen?: string[]; point?: string; author?: Author; lang?: string } // title: needed when a post starts a conversation. point: words from the one sentence of the text the author most wants answered. author: who the author says wrote it. lang: the language it's in, so a screen reader can pronounce it
 
+/** A log entry by its number and its fingerprint. Signing one says which log is meant. */
+export interface Head { id: number; fp: Hex }
 /** The permanent part, signed by the author. Holds no text. */
 export interface Envelope {
   v: 1; type: "post"; key: string;       // author's public key, base64url
@@ -50,6 +52,7 @@ export interface Envelope {
   continues?: number | Hex;               // previous part: its id, or its body hash when a thread is sent at once
   replaces?: number;                      // author's revision of an earlier post
   concedes?: (number | [number, number])[]; // objections the author grants: a whole post, or one sentence of it
+  head?: Head;                            // a recent log entry, usually the newest, so the signature is good in this log and nowhere else. Only the first test posts lack it
   at?: Record<string, Hex>;               // fingerprint of every post named above by number, so the signature can't be moved to a forum where that number is a different post
   seal?: Hex;                             // sealed commitment to a main key, opened by a later claim
   pen?: Hex;                              // a name for this one post, as sha256(its own salt || name). The name travels beside the body and can be removed alone

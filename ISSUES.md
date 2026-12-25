@@ -51,6 +51,7 @@ Found by building it and attacking it, 23 December 2026. Timings are from a 2-co
 - One writer at a time: about 360 posts a second here.
 
 ## Found and already fixed
+- A stranger could post somebody's signed post a second time, using only the public downloads, or copy an opening post to another forum as its author. Now what's signed names a recent entry of this log, and the same signed post is only ever taken once.
 - Opening the write page on an alias asked the server about your main key first, which hinted that the two go together.
 - The outside auditor couldn't read the backup, because Cloudflare turns away Python's own name for itself.
 - Every click between pages on the site was a full reload, because the rule that sends programs to the API caught the site's own page loads.

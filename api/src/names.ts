@@ -51,7 +51,7 @@ export function saltOf(s: unknown): Uint8Array | null { try { const b = unb64u(s
 /** Only the forum can work this out, so a name that was taken away can be refused from then on without anyone learning what it was. */
 const mark = async (f: string) => `!${digest(await sign(opKey, "blocked-name", f))}`;
 /** A recent entry, no older than the last thing of this kind the key did. */
-async function badHead(tx: Tx, head: any, last: number) {
+export async function badHead(tx: Tx, head: any, last: number) {
   const shape = head && Object.keys(head).length === 2 && Number.isSafeInteger(head.id) && isHash(head.fp), [r] = shape ? await tx`select leaf from log where id=${head.id}` : [];
   return !r || head.id < last || hex(new Uint8Array(r.leaf)) !== head.fp ? "head must be the latest log entry: GET /a gives it" : null;
 }
