@@ -34,12 +34,12 @@ function Form() {
   const publish = async () => (!by.said ? setAsk(true) : (as !== "nobody" && !asked() && !(await myKey().catch(() => null)) && !(await noPasskeys())) ? setOffer(true) : post());
   if (job && job.state !== "failed") { const up = job.state === "done", back = job.draft.parent; return <div className="prose"><h1>{up ? "Published" : "Posting"}</h1>
     <p>{up ? <Link href={job.url!} onClick={clearJob}>Read it</Link> : "Your browser works out a puzzle before each post, which is what keeps spam expensive. It carries on while you read other pages, as long as this tab stays open."}</p>
-    {job.draft.as === "claimable" && <p>Your main key can claim this later, on the page for <Link href="/key">your key</Link>.</p>}
+    {job.draft.as === "claimable" && <p>Your main key can claim this later, on <Link href="/key">your profile</Link>.</p>}
     {up && job.draft.as !== "nobody" && <Keep className="note" />}
     <p><Link href={back ? `/p/${back}` : "/"}>{back ? `Back to post ${back}` : "Find something to read"}</Link></p>{up && <p><button className="plain" onClick={() => { clearJob(); setCites([]); setNear(null); setAt(undefined); }}>Write another</button></p>}</div>; }
   const quoted = par?.s ? (what.length ? what.map((n) => words(par, n)).join(" … ") : words(par)) : "";
   return <div>
-    {to ? <div className={what.length > 1 || to > 999 ? "answering long" : "answering"}><Link className="n" href={`/p/${to}`} aria-hidden="true" tabIndex={-1}>{to}{what.length ? `.${what.join(", ")}` : ""}</Link><div><h1>Reply to post {to}{what.length ? `, ${what.length === 1 ? "sentence" : "sentences"} ${what.join(", ")}` : ""}</h1>{quoted && <blockquote {...tongue(par.lang)}>{curl(quoted.slice(0, 400))}{quoted.length > 400 && "…"}</blockquote>}</div></div> : <div className="prose"><h1>Write</h1></div>}
+    {to ? <div className={what.length > 1 || to > 999 ? "answering long" : "answering"}><Link className="n" href={`/p/${to}`} aria-hidden="true" tabIndex={-1}>{to}{what.length ? `.${what.join(", ")}` : ""}</Link><div><h1>Reply to post {to}{what.length ? `, ${what.length === 1 ? "sentence" : "sentences"} ${what.join(", ")}` : ""}</h1>{quoted && <blockquote {...tongue(par.lang)}>{curl(quoted.slice(0, 400))}{quoted.length > 400 && "…"}</blockquote>}</div></div> : <div className="prose"><h1>New post</h1></div>}
     <div className="desk"><div className="draft">
     {job && <p className="note bad small" role="alert">Not published: {job.why}</p>}
       <label htmlFor="n" className="small">Title{to ? <span className="soft"> (optional)</span> : ""}</label>
