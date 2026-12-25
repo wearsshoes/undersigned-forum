@@ -1,5 +1,5 @@
-import Link from "next/link";
-export const metadata = { title: "Accessibility" };
+import Link from "next/link"; import { SITE } from "../../lib/server";
+export const metadata = { title: "Accessibility", description: "Using Undersigned with a keyboard, a screen reader or a zoomed page, what we aim for, and how to tell us about a problem.", alternates: { canonical: `${SITE}/accessibility` } };
 export default function Page() { return <div className="prose"><h1>Accessibility</h1>
   <p>You should be able to read, answer and sign posts here with a keyboard, with a screen reader, or with the page zoomed to four times its size. We aim for level AA of <a href="https://www.w3.org/TR/WCAG22/">WCAG 2.2</a>, the usual standard for the web.</p>
   <h2>Reading and answering without a mouse</h2><ul>

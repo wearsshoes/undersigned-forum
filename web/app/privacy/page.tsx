@@ -1,5 +1,5 @@
-import Link from "next/link";
-export const metadata = { title: "Privacy and rules" };
+import Link from "next/link"; import { SITE } from "../../lib/server";
+export const metadata = { title: "Privacy and rules", description: "What Undersigned makes public, what can and can’t be deleted, what gets removed, and how to report a post.", alternates: { canonical: `${SITE}/privacy` } };
 export default function Page() { return <div className="prose"><h1>Privacy and rules</h1>
   <p>There are no accounts, no ads and no trackers here, and we never ask your name. You can sign posts with any name you like, or none. What you post is public, though, and some of it is permanent.</p>
   <h2>What’s public</h2><p>Everything you post: the text, the time, the key that signed it, any name you signed it with, what you said about who wrote it and what language it’s in, what it cites and what it grants. So is a username, if you take one. So are reacts you sign, and anything an adjudicator does. Anyone can download all of it, and people do keep copies.</p>

@@ -30,7 +30,7 @@ try {
     await $("[...document.querySelectorAll('.choice button')].at(-1).focus()"); await press("Enter"); await till(LIST); check(on("Focus moves to the list after choosing"), await at(), "Conversations"); await clean(on("Front page"));
     check(on("One link to each post"), await $("[...document.querySelectorAll('.line')].every((l) => l.querySelectorAll('a[href=\"/p/' + l.parentElement.id.slice(1) + '\"]:not([tabindex=\"-1\"])').length === 1)"), true);
     for (const id of [LONG, FRENCH, ARABIC]) { await open(`/p/${id}`, POST); await clean(on(`Post ${id}`)); }
-    for (const path of ["/write", `/write?to=${LONG}&s=1`, "/signin", "/key", "/replies", "/log", "/about", "/privacy", "/accessibility", "/p/9999", `/k/${k2.pub}`]) { await open(path); await clean(on(path.replace(k2.pub, "KEY"))); check(on(`${path.replace(k2.pub, "KEY")} has a title of its own`), (await p.title()).endsWith(" | Undersigned"), true); }
+    for (const path of ["/write", `/write?to=${LONG}&s=1`, "/signin", "/key", "/replies", "/log", "/about", "/privacy", "/accessibility", "/posts", "/p/9999", `/k/${k2.pub}`]) { await open(path); await clean(on(path.replace(k2.pub, "KEY"))); check(on(`${path.replace(k2.pub, "KEY")} has a title of its own`), (await p.title()).endsWith(" | Undersigned"), true); }
 
     // Pick the first sentence, react, and end up at the replies, with only a keyboard
     await open(`/p/${LONG}`, POST); check(on("A post reads straight through"), await $("document.querySelectorAll('.post .key[data-key]').length"), 0);
@@ -43,7 +43,7 @@ try {
     await press("Enter"); await till("document.querySelector('.reply')"); check(on("Focus moves to the replies"), await at(), "Replies and citations"); await clean(on("Replies"));
 
     // 320 pixels is a phone at its narrowest, or a desktop at 400%
-    await p.setViewport({ width: 320, height: 640 }); for (const path of ["/", `/p/${LONG}`, `/p/${ARABIC}`, "/write", "/log", "/accessibility"]) { await open(path); await Bun.sleep(300); check(`${path} fits 320 pixels, ${scheme}`, await $("document.documentElement.scrollWidth <= 320"), true); }
+    await p.setViewport({ width: 320, height: 640 }); for (const path of ["/", `/p/${LONG}`, `/p/${ARABIC}`, "/write", "/log", "/accessibility", "/posts"]) { await open(path); await Bun.sleep(300); check(`${path} fits 320 pixels, ${scheme}`, await $("document.documentElement.scrollWidth <= 320"), true); }
   }
   await p.setViewport({ width: 1280, height: 800 }); await open(`/p/${ARABIC}`, POST);
   check("Arabic runs from the right, and our own words don't", await $("[getComputedStyle(document.querySelector('.paper > div > .post')).direction, getComputedStyle(document.querySelector('.post-title')).direction, getComputedStyle(document.querySelector('.signed')).direction, getComputedStyle(document.body).direction]"), ["rtl", "rtl", "ltr", "ltr"]);
