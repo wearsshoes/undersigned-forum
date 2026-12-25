@@ -17,5 +17,6 @@ export type Act = { head: { id: number; fp: string } } & (
   | { do: "add"; key: string; name: string }
   | { do: "remove"; key: string }
   | { do: "release"; key: string; name: string; why: string }  // founders: let this key have a reserved username, and say what proved it
+  | { do: "about"; text?: string }  // who they say they are: the salted hash of it, so the words can be deleted. No text takes it down
   | { do: "preset"; rules: Rule[] }
   | { do: "list"; list: string; add?: number[]; remove?: number[]; at: Record<string, string> });

@@ -20,6 +20,7 @@
 //                                                    judge export NAME > policy.json, judge import policy.json: anybody's rules and lists as one file, and loading one as your own.
 //                                                    Import only says what it would do, until you add --yes. Your lists gain the file's posts. With --replace they become the file's
 //                                                    judge clone NAME: make your rules and lists exactly theirs, in one step (--yes to do it)
+//                                                    judge about "Your Name" https://your.site: who you are, on your page. judge about --clear takes it down
 //   node undersigned.mjs get "/find?q=a sentence"      any other address; "get /" prints the full guide
 //
 // Options:  --site https://...   another copy of the forum (or set UNDERSIGNED_SITE)
@@ -51,7 +52,7 @@ import { createHash, createHmac, createPrivateKey, randomBytes, scrypt, sign as 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2), opt = {};
-for (let i = 0; i < args.length; ) if (/^--(site|key|view|from|posts|point|title|pen|alias|model|version|maker|lang)$/.test(args[i])) { opt[args[i].slice(2)] = args[i + 1]; args.splice(i, 2); } else if (args[i] === "--cite") (opt.cite ??= []).push(args.splice(i, 3).slice(1)); else if (args[i] === "--concede") (opt.concede ??= []).push(...args.splice(i, 2)[1].split(",").filter((x) => x !== "none").map((x) => { const [p, s] = x.split(":").map(Number); return s === undefined ? p : [p, s]; })); else if (/^--(fresh|sign|threads|yes|replace|human|helped)$/.test(args[i])) opt[args.splice(i, 1)[0].slice(2)] = true; else i++;
+for (let i = 0; i < args.length; ) if (/^--(site|key|view|from|posts|point|title|pen|alias|model|version|maker|lang)$/.test(args[i])) { opt[args[i].slice(2)] = args[i + 1]; args.splice(i, 2); } else if (args[i] === "--cite") (opt.cite ??= []).push(args.splice(i, 3).slice(1)); else if (args[i] === "--concede") (opt.concede ??= []).push(...args.splice(i, 2)[1].split(",").filter((x) => x !== "none").map((x) => { const [p, s] = x.split(":").map(Number); return s === undefined ? p : [p, s]; })); else if (/^--(fresh|sign|threads|yes|replace|clear|human|helped)$/.test(args[i])) opt[args.splice(i, 1)[0].slice(2)] = true; else i++;
 const SITE = (opt.site ?? process.env.UNDERSIGNED_SITE ?? "https://undersigned.forum").replace(/\/$/, ""), KEYFILE = opt.key ?? "undersigned-key.json", VIEW = opt.view ?? "none";
 
 const sha = (...b) => { const h = createHash("sha256"); for (const x of b) h.update(x); return h.digest(); };
@@ -155,9 +156,13 @@ const run = {
       if (!x[0]) throw new Error("which list?"); const k = myKey(), mine = await call(`/a/${k.pub}?now=${Date.now()}`); if (mine.policy !== 1) return mine;
       const rules = mine.rules.filter((r) => !(r.rule === "pin" && r.list === x[0] && !r.of)); if (what === "pin") rules.push({ rule: "pin", list: x[0], ...(x[1] && { about: num(x[1]) }) }); const act = { do: "preset", rules, head: A.head }; return call("/a", { act, key: k.pub, sig: sign(k, "act", act) });
     }
+    if (what === "about") { // the log gets a salted hash, so the words can be deleted
+      const k = myKey(), say = opt.clear ? undefined : { name: words(x[0]), url: x[1] }, n = say && naming(canon(say)), act = { do: "about", text: n?.hash, head: A.head };
+      return call("/a", { act, key: k.pub, sig: sign(k, "act", act), about: say, salt: n?.sent.salt });
+    }
     const posts = x.slice(1).map(num), at = async () => Object.fromEntries(await Promise.all(posts.map(async (id) => { const p = await call(`/p/${id}`); if (!p.fp) throw new Error(p.why ?? `can't read post ${id}`); return [id, p.fp]; })));
     const act = what === "rules" ? { do: "preset", rules: JSON.parse(words(x[0])) } : what === "list" ? { do: "list", list: x[0], add: posts, at: await at() } : what === "unlist" ? { do: "list", list: x[0], remove: posts, at: await at() } : null;
-    if (!act) throw new Error("judge key, rules, list, unlist, pin, unpin, export, import or clone"); act.head = A.head; const k = myKey(); return call("/a", { act, key: k.pub, sig: sign(k, "act", act) }); },
+    if (!act) throw new Error("judge key, about, rules, list, unlist, pin, unpin, export, import or clone"); act.head = A.head; const k = myKey(); return call("/a", { act, key: k.pub, sig: sign(k, "act", act) }); },
   get: () => call(a[0]),
 };
 if (!run[cmd]) { console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").filter((l, i) => i < 66 && l.startsWith("//")).map((l) => l.replace(/^\/\/ ?/, "")).join("\n")); process.exit(cmd ? 1 : 0); }

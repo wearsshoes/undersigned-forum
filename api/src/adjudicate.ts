@@ -1,7 +1,7 @@
 import { badRule, badUsername, canonical, fold, hex, LIST, NAME, verify, type Rule } from "@forum/core";
 import { sql, type Tx } from "./config";
 import { append } from "./log";
-import { adopt, heldBack, NOTYET, open, plain, refusal, settle } from "./names";
+import { adopt, badSaid, heldBack, NOTYET, open, plain, refusal, saltOf, say, settle, unsay } from "./names";
 
 export interface View { name: string; rules: Rule[]; labels: string[]; key?: string; pinned?: { list: string; from?: string; read: string; about?: number }[] }
 const NONE: View = { name: "none", rules: [], labels: [] };
@@ -39,10 +39,14 @@ export async function applyAct(q: any): Promise<string | { entry: number }> {
   return sql.begin(async (tx): Promise<string | { entry: number }> => {
     const [me] = await tx`select * from adjudicators where key=${q.key} for update`; if (!me) return "that key isn't an adjudicator";
     if (!Number.isSafeInteger(a.head?.id) || a.head.id < me.last || (await leafOf(tx, a.head.id)) !== a.head.fp || Object.keys(a.head).length !== 2) return "act.head must be a log entry no older than your last act. GET /a";
-    const known: Record<string, string[]> = { release: ["key", "name", "why"], add: ["key", "name"], remove: ["key"], preset: ["rules"], list: ["list", "add", "remove", "at"] };
-    if (!known[a.do]) return "act.do must be add, remove, release, preset or list";
+    const known: Record<string, string[]> = { about: ["text"], release: ["key", "name", "why"], add: ["key", "name"], remove: ["key"], preset: ["rules"], list: ["list", "add", "remove", "at"] };
+    if (!known[a.do]) return "act.do must be about, add, remove, release, preset or list";
     for (const k of Object.keys(a)) if (!["do", "head", ...known[a.do]!].includes(k)) return `unknown field act.${k}`;
     const log = async () => { const e = await append(tx, "act", { act: a, key: q.key, sig: q.sig }); await tx`update adjudicators set last=${e.id} where key=${q.key}`; return e.id; };
+    if (a.do === "about") { // the words are kept apart, like names, and go when they say something else or leave
+      if (!(await open(tx))) return NOTYET; const bad = await badSaid(tx, q.key, a.text, q.about, q.salt); if (bad) return bad;
+      const id = await log(); await unsay(tx, q.key, id); if (a.text) await say(tx, id, canonical(q.about), saltOf(q.salt)!); return { entry: id };
+    }
     if (a.do === "add") {
       if (!me.founder) return "only founders can add adjudicators";
       if (!/^[A-Za-z0-9_-]{43}$/.test(a.key) || !NAME.test(a.name) || a.name.toLowerCase() === "none") return "add needs a key and a plain name of up to 40 characters";
@@ -54,7 +58,7 @@ export async function applyAct(q: any): Promise<string | { entry: number }> {
     if (a.do === "remove") { // what they did stays in the log. Their view and lists stop being offered
       if (!me.founder) return "only founders can remove adjudicators";
       const [x] = await tx`select founder from adjudicators where key=${String(a.key)}`; if (!x) return "that key isn't an adjudicator"; if (x.founder) return "founders can't be removed";
-      const id = await log(); await tx`delete from list_items where owner=${a.key}`; await tx`delete from adjudicators where key=${a.key}`; return { entry: id };
+      const id = await log(); await unsay(tx, a.key); await tx`delete from list_items where owner=${a.key}`; await tx`delete from adjudicators where key=${a.key}`; return { entry: id };
     }
     if (a.do === "release") { // for now, founders decide when somebody has shown that a reserved name is theirs. The reason stays on the record
       if (!me.founder) return "only founders can release a reserved name"; const bad = badUsername(a.name); if (bad) return bad; const f = fold(a.name);

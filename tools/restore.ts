@@ -5,7 +5,7 @@
 // Everything is checked before it's kept: each text against its post, and the whole against the fingerprint the forum signed.
 // What a public copy can't bring back: the text of hidden posts, unsigned reacts, which posts a view receipt was for, and the usage counts.
 import { b64u, bodyHash, canonical, hex, leafHash, unb64u, unhex, utf8, verify, type Body, type Splitter } from "@forum/core";
-import { logKey, sql } from "../api/src/config"; import { addLeaves, LOG, range, VIEWS } from "../api/src/log"; import { schema } from "../api/src/schema"; import { read } from "../api/src/text"; import { recount } from "../api/src/app"; import { adopt, open, plain, settle } from "../api/src/names"; import { fold, nameHash } from "@forum/core"; import { work } from "../api/src/works";
+import { logKey, sql } from "../api/src/config"; import { addLeaves, LOG, range, VIEWS } from "../api/src/log"; import { schema } from "../api/src/schema"; import { read } from "../api/src/text"; import { recount } from "../api/src/app"; import { adopt, open, plain, settle, unsay } from "../api/src/names"; import { fold, nameHash } from "@forum/core"; import { work } from "../api/src/works";
 const rehearse = process.argv.includes("--rehearse"), from = process.argv.slice(2).find((x) => !x.startsWith("--"))?.replace(/\/$/, ""); const stop = (why: string): never => { console.error(why); process.exit(1); };
 if (!from) stop("usage: DATABASE_URL=postgres://... bun tools/restore.ts https://the-forum-or-a-witness");
 const get = async (p: string): Promise<any> => { const r = await fetch(from + p, { headers: { accept: "application/json" } }); if (!r.ok) stop(`${from + p} answered ${r.status}`); return r.json(); };
@@ -23,6 +23,8 @@ const nameless: number[] = [], unnamed = new Set<number>(); const lost: number[]
 for (const e of entries) { const x = JSON.parse(e); if (x.kind === "redact") { gone.add(x.op.target); removedBy.set(x.op.target, x.id); } if (x.kind === "restore") { gone.delete(x.op.target); removedBy.delete(x.op.target); } }
 await sql.begin(async (tx) => {
   let cuts: Splitter = "s1"; await open(tx); const E = entries.map((e) => JSON.parse(e)); for (const x of E) if (x.kind === "unname") unnamed.add(x.op.target);
+  const latest = new Map<string, number>(), stale = new Set<number>(); // what an adjudicator said about themselves is kept only until they say something else, or leave
+  for (const x of E) if (x.kind === "act" && (x.act.do === "about" || x.act.do === "remove")) { const k = x.act.do === "about" ? x.key : x.act.key, old = latest.get(k); if (old !== undefined) stale.add(old); latest.set(k, x.id); }
   /** The name that came with an entry, checked, or null if it was taken away or this copy never had it. */
   const nameOf = async (id: number, hash: string) => { const n = names.get(id); if (!n) { if (!unnamed.has(id) && !gone.has(id)) nameless.push(id); return null; } if (unnamed.has(id) || gone.has(id) || nameHash(n.salt, n.name) !== hash) throw new Error(`the name on entry ${id} ${unnamed.has(id) || gone.has(id) ? "should be gone" : "was altered"}`); await tx`insert into names (id, name, salt) values (${id}, ${n.name}, ${Buffer.from(n.salt)})`; return n.name; };
   const leaves = entries.map((e) => leafHash(utf8(e)));
@@ -56,8 +58,9 @@ await sql.begin(async (tx) => {
     if (x.kind === "act") {
       const a = x.act; await tx`update adjudicators set last=${x.id} where key=${x.key}`;
       if (a.do === "add") await tx`insert into adjudicators (key, name, log, last) values (${a.key}, ${a.name}, ${x.id}, ${x.id})`; if (a.do === "add" && fold(a.name) && !(await tx`select 1 from usernames where key=${a.key} and current and fold=${fold(a.name)}`).length) await settle(tx, a.key, plain(a.name), x.id, x.t, false);
+      if (a.do === "about") { await unsay(tx, x.key, x.id); if (a.text && !stale.has(x.id)) await nameOf(x.id, a.text); }
       if (a.do === "release") await tx`insert into releases (fold, key, log) values (${fold(a.name)}, ${a.key}, ${x.id}) on conflict (fold) do update set key=excluded.key, log=excluded.log`;
-      if (a.do === "remove") { await tx`delete from list_items where owner=${a.key}`; await tx`delete from adjudicators where key=${a.key}`; }
+      if (a.do === "remove") { await unsay(tx, a.key); await tx`delete from list_items where owner=${a.key}`; await tx`delete from adjudicators where key=${a.key}`; }
       if (a.do === "preset") await tx`update adjudicators set preset=${tx.json(a.rules)}, preset_log=${x.id} where key=${x.key}`;
       if (a.do === "list") { if (a.remove?.length) await tx`delete from list_items where owner=${x.key} and list=${a.list} and post = any(${a.remove})`; for (const p of a.add ?? []) await tx`insert into list_items (owner, list, post, log) values (${x.key}, ${a.list}, ${p}, ${x.id}) on conflict do nothing`; }
     }

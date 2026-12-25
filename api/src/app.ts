@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { about } from "./people"; import { bodyLimit } from "hono/body-limit";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { b64u, badAuthor, badLang, badPen, badUsername, bodyHash, canonical, citeTargets, codeFor, consistencyProof, hex, inclusionProof, leafHash, random, REACTS, receiptLeaf, refsOf, sealFor, sign, signedPath, squash, unb64u, UNDECLARED, unhex, utf8, verify, type Body, type Envelope, type Named } from "@forum/core";
 import { cfg, logKey, opKey, sql, type Tx } from "./config";
@@ -11,7 +11,7 @@ import { feed, ring } from "./feed";
 import { asker, due, flush, note, note as count, shape, stats } from "./metrics";
 import { cut, first, heard, rules, opening, opens, own, pointAt, read, spoken, titled } from "./text";
 import { applyAct, choices, flags, judge, viewOf, type View } from "./adjudicate";
-import { badSigned, faces, holder, keepPen, link, NOTYET as NAMELESS, open as named, profile, refusal, signature, take, unname } from "./names";
+import { abouts, badSigned, faces, holder, keepPen, link, NOTYET as NAMELESS, open as named, profile, refusal, signature, take, unname } from "./names";
 import { screen } from "./spam";
 import { details, grow, ready, roots, type Branch } from "./talks";
 import { find as findWork, Unreachable, work, WORK_ID } from "./works";
@@ -540,7 +540,8 @@ app.get("/stats", async (c) => { await flush(); return c.json(await stats(int(c.
 app.get("/removals", async (c) => {
   const from = Math.max(0, Number(c.req.query("from")) || 0), n = int(c.req.query("n"), 500, 2000), [h] = await sql`select max(id) id from log`, end = Number(h!.id ?? -1); // the end first, or a removal landing in between would be missed for good
   const r = await sql`select id, entry from log where kind in ('redact','restore') and id between ${from} and ${end} order by id limit ${n + 1}`, next = r.length > n ? r[n]!.id : Math.max(from, end + 1), un = await sql`select entry from log where kind='unname' and id >= ${from} and id < ${next} order by id`; // apart, because older mirrors would take an entry here to mean the whole post
-  return c.json({ from, entries: r.slice(0, n).map((x) => x.entry), names: un.map((x) => x.entry), next, more: r.length > n, ask: "If you hold a copy, delete the text, salt and pen name of each post named in entries, and anything worked out from them. For names, delete only the name and salt that came with the entry given as target." });
+  const ab = await sql`select entry from log where kind='act' and id >= ${from} and id < ${next} and (entry like '%"do":"about"%' or entry like '%"do":"remove"%') order by id`;
+  return c.json({ from, entries: r.slice(0, n).map((x) => x.entry), names: un.map((x) => x.entry), abouts: ab.map((x) => x.entry), next, more: r.length > n, ask: "If you hold a copy, delete the text, salt and pen name of each post named in entries, and anything worked out from them. For names, delete only the name and salt that came with the entry given as target. For abouts, delete what that adjudicator said about themselves in any earlier entry." });
 });
 app.get("/log/proof", async (c) => {
   const id = Number(c.req.query("id")), size = Number(c.req.query("size")), [m] = await sql`select max(size) n from checkpoints`;
@@ -565,14 +566,14 @@ app.get("/text", async (c) => {
   const from = Math.max(0, Number(c.req.query("from")) || 0), rows = await sql`select id, salt, body from bodies where id >= ${from} and state='public' order by id limit ${int(c.req.query("n"), 200, 1000)}`;
   return c.json({ from, texts: rows.map((r) => ({ id: r.id, salt: b64u(new Uint8Array(r.salt)), body: r.body })) });
 });
-/** Names, by the entry each came in: a post's pen name, or a username. Deletable too, and apart from the texts because one can go without the other. */
+/** Names, by the entry each came in: a post's pen name, a username, or what an adjudicator says about themselves. Deletable too, and apart from the texts because one can go without the other. */
 const namesFrom = async (from: number, n: number) => (await named()) ? (await sql`select n.id, n.name, n.salt from names n left join posts p on p.id=n.id where n.id >= ${from} and (p.id is null or p.state='public') order by n.id limit ${n}`).map((r) => ({ id: r.id as number, name: r.name as string, salt: b64u(new Uint8Array(r.salt)) })) : [];
 app.get("/names", async (c) => { const from = Math.max(0, Number(c.req.query("from")) || 0); return c.json({ from, names: await namesFrom(from, int(c.req.query("n"), 500, 2000)) }); });
 
 // ---------- adjudicators ----------
 app.get("/a", async (c) => {
   const [h] = await sql`select id, leaf from log order by id desc limit 1`, as = await sql`select a.name, a.key, a.founder, a.log as since, a.preset as rules, a.preset_log, (select coalesce(json_object_agg(list, n), '{}') from (select list, count(*)::int n from list_items where owner=a.key group by 1) x) lists from adjudicators a order by random()`;
-  return c.json({ adjudicators: as.map((a) => ({ ...a, about: about(a.key) })), order: "random", use: "add view=NAME to any list, or view=none", export: "/a/NAME gives one adjudicator's rules and lists as a file", head: h ? { id: h.id, fp: hex(new Uint8Array(h.leaf)) } : null });
+  const said = await abouts(as.map((a) => a.key as string)); return c.json({ adjudicators: as.map((a) => ({ ...a, about: said.get(a.key) })), order: "random", use: "add view=NAME to any list, or view=none", export: "/a/NAME gives one adjudicator's rules and lists as a file", head: h ? { id: h.id, fp: hex(new Uint8Array(h.leaf)) } : null });
 });
 /** Everything one adjudicator has decided, as one file. Loading it somewhere is a matter of signing the same acts with another key: see policy.ts in core. */
 app.get("/a/:name", async (c) => {

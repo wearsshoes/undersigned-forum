@@ -27,9 +27,9 @@ while len(raw)<n:
     e=get(f"/log/entries?from={len(raw)}&n=2000")["entries"]
     if not e: break
     raw+=e
-raw=raw[:n]; leaf=[H(b"\0"+e.encode()) for e in raw]; E=[json.loads(e) for e in raw]
+tail=[json.loads(e) for e in raw[n:]+get(f"/log/entries?from={len(raw)}&n=2000")["entries"]]; raw=raw[:n]; leaf=[H(b"\0"+e.encode()) for e in raw]; E=[json.loads(e) for e in raw]
 ok(root(leaf).hex()==cp["root"],"the entries don't produce the signed fingerprint"); ok([e["id"] for e in E]==list(range(n)),"ids have a gap"); ok(all(a["t"]<=b["t"] for a,b in zip(E,E[1:])),"time runs backwards")
-gone={}; unnamed={}; namehash={}; holds={}; linked=set(); posts={}; seen=set(); judges={}; last={}
+gone={}; unnamed={}; namehash={}; holds={}; linked=set(); posts={}; seen=set(); judges={}; last={}; said={}; stale=set()
 for e in E:
     k=e["kind"]
     if k=="post": posts[e["id"]]=e["post"]; ok(signed(e["post"]["key"],"post",e["post"],e["sig"]),f"post {e['id']} isn't signed by its author")
@@ -43,6 +43,10 @@ for e in E:
         ok(me in judges and signed(me,"act",a,e["sig"]),f"act {e['id']} isn't signed by an adjudicator"); ok(last.get(me,0)<=h["id"]<e["id"] and leaf[h["id"]].hex()==h["fp"],f"act {e['id']} was replayed or made for another forum"); last[me]=e["id"]
         ok(all(leaf[int(i)].hex()==x for i,x in a.get("at",{}).items()),f"act {e['id']} lists a different post")
         if a["do"]=="add": ok(judges.get(me),f"act {e['id']}: only founders add adjudicators"); judges[a["key"]]=False; last[a["key"]]=e["id"]
+        if a["do"]=="about":
+            stale.add(said.pop(me,None))
+            if a.get("text"): namehash[e["id"]]=a["text"]; said[me]=e["id"]
+        if a["do"]=="remove": stale.add(said.pop(a["key"],None))
         if a["do"]=="release": ok(judges.get(me),f"act {e['id']}: only founders release reserved names")
         if a["do"]=="remove": ok(judges.get(me) and judges.get(a["key"]) is False,f"act {e['id']}: only founders remove adjudicators, and never founders"); judges.pop(a["key"],None)
     if k=="post" and e["post"].get("pen"): namehash[e["id"]]=e["post"]["pen"]
@@ -76,10 +80,12 @@ while namehash:
         if x["id"]>=n: continue
         named[x["id"]]=x["name"]; ok(namehash.get(x["id"])==hashlib.sha256(un(x["salt"])+f"forum-name-v1\n{x['name']}".encode()).hexdigest(),f"the name on entry {x['id']} was altered")
     at=t[-1]["id"]+1
-dropped=[i for i in namehash if i not in named and i not in unnamed and i not in gone]; ok(not dropped or not kept,f"names missing with no removal on record: {dropped[:10]}"); ok(not [i for i in unnamed if i in named],"a name that was removed is still being given out")
+for e in tail: # what an adjudicator said about themselves goes when they say something else, which may be newer than the signed fingerprint
+    if e["kind"]=="act" and e["act"]["do"] in("about","remove"): late=said.pop(e["key"] if e["act"]["do"]=="about" else e["act"]["key"],None); late in named or stale.add(late)
+dropped=[i for i in namehash if i not in named and i not in unnamed and i not in gone and i not in stale]; ok(not dropped or not kept,f"names missing with no removal on record: {dropped[:10]}"); ok(not [i for i in (*unnamed,*stale) if i in named],"a name that was removed is still being given out")
 owner={}
 for i,x in named.items():
-    if i not in posts: f="".join(c for c in x if c.isalnum()); ok(owner.setdefault(f,E[i]["username"]["key"])==E[i]["username"]["key"],f"the username {x} was given to two keys")
+    if E[i]["kind"]=="username": f="".join(c for c in x if c.isalnum()); ok(owner.setdefault(f,E[i]["username"]["key"])==E[i]["username"]["key"],f"the username {x} was given to two keys")
 v=[]
 while len(v)<cp["rsize"]:
     x=get(f"/log/views?from={len(v)}&n=20000")["leaves"]

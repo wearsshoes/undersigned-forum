@@ -1,5 +1,5 @@
 // Usernames, pen names and linked keys. Names are kept apart from the log, which holds only their salted hashes, so a name can be taken away and leave the rest standing.
-import { about } from "./people"; import { badPen, badUsername, fold, hex, likeUsername, nameHash, sign, unb64u, verify, type Linking, type Named, type Taking } from "@forum/core";
+import { PEOPLE } from "./people"; import { badAbout, badPen, canonical, badUsername, fold, hex, likeUsername, nameHash, sign, unb64u, verify, type About, type Linking, type Named, type Taking } from "@forum/core";
 import { createHash } from "node:crypto";
 import reserved from "./data/reserved.json" with { type: "json" };
 import { opKey, sql, type Tx } from "./config";
@@ -41,7 +41,7 @@ export const holder = async (name: string, tx: Tx = sql) => (await open(tx)) ? (
 export async function profile(key: string) {
   const [[k], names, [a], links] = await Promise.all([sql`select first_t, posts from keys where key=${key}`, (await open()) ? sql`select name, current from usernames where key=${key} and name is not null order by log` : [], sql`select name from adjudicators where key=${key}`, group(key)]);
   if (!k && !names.length && !a) return null; const others = links.filter((x) => x !== key), who = await faces(others.map((x) => ({ id: -1, key: x })));
-  return { key, username: names.find((n) => n.current)?.name as string | undefined, was: names.some((n) => !n.current) ? names.filter((n) => !n.current).map((n) => n.name as string) : undefined, since: k?.first_t as Date | undefined, wrote: (k?.posts as number | undefined) ?? 0, adjudicator: a?.name as string | undefined, about: about(key), linked: others.length ? others.map((x) => ({ key: x, username: who({ id: -1, key: x }).username })) : undefined };
+  return { key, username: names.find((n) => n.current)?.name as string | undefined, was: names.some((n) => !n.current) ? names.filter((n) => !n.current).map((n) => n.name as string) : undefined, since: k?.first_t as Date | undefined, wrote: (k?.posts as number | undefined) ?? 0, adjudicator: a?.name as string | undefined, about: (await abouts([key])).get(key), linked: others.length ? others.map((x) => ({ key: x, username: who({ id: -1, key: x }).username })) : undefined };
 }
 
 // ---------- taking a name ----------
@@ -86,6 +86,31 @@ export async function adopt(tx: Tx) {
   for (const a of await tx`select a.name, a.key, a.log, l.t from adjudicators a join log l on l.id=a.log where not exists (select 1 from usernames u where u.key=a.key and u.current)`) if (!(await tx`select 1 from usernames where fold=${fold(a.name)}`).length) await settle(tx, a.key, plain(a.name), a.log, a.t, false);
 }
 
+// ---------- who an adjudicator says they are ----------
+/** Kept with the names, by the entry it came in. `meta` holds which entry is each adjudicator's latest. */
+const slot = (key: string) => `about:${key}`;
+async function said(keys: string[]) {
+  const m = new Map<string, About>(), rows = keys.length ? await sql`select k, v from meta where k = any(${keys.map(slot)})` : [], ids = rows.map((r) => Number(r.v)), text = ids.length && (await open()) ? new Map((await sql`select id, name from names where id = any(${ids})`).map((n) => [Number(n.id), n.name as string])) : undefined;
+  for (const r of rows) { const t = text?.get(Number(r.v)); if (t) m.set(r.k.slice(6), JSON.parse(t)); } for (const k of keys) if (PEOPLE[k] && !rows.some((r) => r.k === slot(k))) m.set(k, PEOPLE[k]!); return m;
+}
+/** As it's served: `for` is the other adjudicator's name and key. */
+export async function abouts(keys: string[]) {
+  const mine = await said(keys), fors = [...new Set([...mine.values()].flatMap((a) => a.for ?? []))], them = await said(fors), as = new Map((fors.length ? await sql`select key, name from adjudicators where key = any(${fors})` : []).map((a) => [a.key as string, a.name as string]));
+  return new Map([...mine].map(([k, a]) => [k, { name: a.name, url: a.url, run_by: a.run_by, on_behalf_of: a.for && as.has(a.for) ? { name: them.get(a.for)?.name ?? as.get(a.for)!, key: a.for } : undefined }]));
+}
+/** What's wrong with it, or null. The act signs its hash. */
+export async function badSaid(tx: Tx, key: string, hash: unknown, a: unknown, salt: unknown): Promise<string | null> {
+  if (hash === undefined) return a === undefined && salt === undefined ? null : "act.text must be the hash of about"; const bad = badAbout(a); if (bad) return bad; const s = saltOf(salt); if (!s) return "salt must be 16 to 64 random bytes";
+  if (nameHash(s, canonical(a)) !== hash) return "act.text doesn't match sha256(salt || \"forum-name-v1\\n\" || about as canonical JSON)"; const f = (a as About).for;
+  return f && (f === key || !(await tx`select 1 from adjudicators where key=${f}`).length) ? "about.for must be another adjudicator's key" : null;
+}
+/** Take away what a key said before, and note the entry that did. No entry: they've stopped being an adjudicator. */
+export async function unsay(tx: Tx, key: string, entry?: number) {
+  const [old] = await tx`select v from meta where k=${slot(key)}`; if (old) await tx`delete from names where id=${Number(old.v)}`;
+  if (entry === undefined) await tx`delete from meta where k=${slot(key)}`; else await tx`insert into meta (k, v) values (${slot(key)}, ${tx.json(entry)}) on conflict (k) do update set v=excluded.v`;
+}
+export const say = async (tx: Tx, entry: number, text: string, salt: Uint8Array) => { await tx`insert into names (id, name, salt) values (${entry}, ${text}, ${Buffer.from(salt)})`; };
+
 // ---------- linking ----------
 export async function link(q: any): Promise<string | { entry: number }> {
   const l = q?.link as Linking | undefined; if (!l || !isKey(l.main) || !isKey(l.alias) || l.main === l.alias || !isSig(q.sigs?.main) || !isSig(q.sigs?.alias) || Object.keys(l).some((k) => !["main", "alias", "head"].includes(k)) || Object.keys(q.sigs).length !== 2) return "send {link: {main, alias, head}, sigs: {main, alias}}, signed by both keys";
@@ -107,10 +132,10 @@ export function badSigned(hash: unknown, named: unknown): string | null {
 }
 export const keepPen = async (tx: Tx, id: number, hash: string, n: Named) => { await tx`insert into names (id, name, salt) values (${id}, ${n.name}, ${Buffer.from(unb64u(n.salt))})`; await tx`update posts set pen=${hash} where id=${id}`; };
 
-/** The operator takes a name away: a post's pen name, or a username, by the entry it came in. The post, or the key's posts, stay. */
+/** The operator takes a name away: a post's pen name, a username, or what an adjudicator said about themselves, by the entry it came in. The post, or the key's posts, stay. */
 export async function unname(tx: Tx, op: any, sig: string): Promise<string | { entry: number; also_on?: number[] }> {
   if (!op.grounds || !op.by || !Number.isSafeInteger(op.target)) return "need target, grounds and by"; if (!(await open(tx))) return NOTYET; await lock(tx);
-  const [n] = await tx`select name from names where id=${op.target}`; if (!n) return "there's no name on that entry"; const post = (await tx`select 1 from posts where id=${op.target}`).length > 0, [u] = post ? [] : await tx`select fold, key from usernames where fold=${fold(n.name)}`;
+  const [n] = await tx`select name from names where id=${op.target}`; if (!n) return "there's no name on that entry"; const post = (await tx`select 1 from posts where id=${op.target}`).length > 0, [u] = await tx`select u.fold, u.key from usernames u join log l on l.id=${op.target} and l.kind='username' where u.fold=${fold(n.name)}`;
   if (u && (await tx`select 1 from adjudicators where key=${u.key} and name=${n.name}`).length) return "that's an adjudicator's name. Take them off the list of adjudicators first";
   const e = await append(tx, "unname", { op, sig }); await tx`delete from names where id=${op.target}`;
   if (u) await tx`update usernames set fold=${await mark(u.fold)}, name=null, current=false where fold=${u.fold}`;

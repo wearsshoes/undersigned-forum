@@ -43,7 +43,7 @@ export class Witness {
         const x = JSON.parse(e); if (x.id !== s.size) return this.alarm(`entry ${s.size} is missing or out of place`, cp);
         await grow(s.log, await leaf(utf8(e))); this.q("insert or replace into entries values (?, ?)", x.id, e); s.size++;
         if (x.kind === "post") this.q("insert or ignore into wanted values (?)", x.id); if (x.kind === "restore") this.q("insert or ignore into wanted values (?)", x.op.target);
-        if ((x.kind === "post" && x.post.pen) || x.kind === "username") this.q("insert or ignore into wanted_names values (?)", x.id); if (x.kind === "restore") this.q("insert or ignore into wanted_names select id from entries where id=? and entry like '%\"pen\":%'", x.op.target);
+        if ((x.kind === "post" && x.post.pen) || x.kind === "username" || (x.kind === "act" && x.act.do === "about" && x.act.text)) this.q("insert or ignore into wanted_names values (?)", x.id); if (x.kind === "restore") this.q("insert or ignore into wanted_names select id from entries where id=? and entry like '%\"pen\":%'", x.op.target);
       }
       this.put("now", s);
     }
@@ -57,6 +57,11 @@ export class Witness {
     if (cp.rsize && (await rootOf(s.views)) !== cp.rroot) return this.alarm("the views were rewritten", cp);
     s.cp = cp; this.put("good", s); this.put("now", s); this.put("target", null); this.put("ok", true); this.put("seen", new Date().toISOString());
     // Removals first, so nothing that was taken down outlives this visit. A removed post that was put back is asked for again.
+    // What an adjudicator said about themselves goes when they say something else, or leave.
+    for (const r of this.q("select entry from entries where id >= ? and entry like '%\"kind\":\"act\"%' and (entry like '%\"do\":\"about\"%' or entry like '%\"do\":\"remove\"%') order by id", this.get("swept", 0))) {
+      const x = JSON.parse(r.entry); if (x.kind !== "act" || !["about", "remove"].includes(x.act.do)) continue; const key = x.act.do === "about" ? x.key : x.act.key;
+      for (const o of this.q("select id, entry from entries where id < ? and entry like '%\"do\":\"about\"%'", x.id)) if (JSON.parse(o.entry).key === key) for (const t of ["names", "wanted_names"]) this.q(`delete from ${t} where id=?`, o.id);
+    }
     const gone = new Map(); for (const r of this.q("select entry from entries where id >= ? and (entry like '%\"kind\":\"redact\"%' or entry like '%\"kind\":\"restore\"%' or entry like '%\"kind\":\"unname\"%') order by id", this.get("swept", 0))) { const x = JSON.parse(r.entry); if (x.kind === "redact" || x.kind === "restore") gone.set(x.op.target, x.kind === "redact"); if (x.kind === "unname") for (const t of ["names", "wanted_names"]) this.q(`delete from ${t} where id=?`, x.op.target); }
     for (const [id, yes] of gone) if (yes) { this.q("delete from texts where id=?", id); this.q("delete from wanted where id=?", id); for (const t of ["names", "wanted_names"]) this.q(`delete from ${t} where id=?`, id); } this.put("swept", s.size);
     for (; pages < PAGES * 2; pages++) {
@@ -74,7 +79,7 @@ export class Witness {
       const { names } = await this.read(`/names?from=${w.id}&n=500&at=${s.size}`), last = names.length === 500 ? names.at(-1).id : s.size - 1;
       for (const x of names) {
         if (!this.q("select 1 from wanted_names where id=?", x.id).length) continue; const e = JSON.parse(this.q("select entry from entries where id=?", x.id)[0].entry);
-        if (hex(await sha(unb64(x.salt), utf8(`forum-name-v1\n${x.name}`))) !== (e.post?.pen ?? e.username?.name)) return this.alarm(`the name on entry ${x.id} was altered`, cp);
+        if (hex(await sha(unb64(x.salt), utf8(`forum-name-v1\n${x.name}`))) !== (e.post?.pen ?? e.username?.name ?? e.act?.text)) return this.alarm(`the name on entry ${x.id} was altered`, cp);
         this.q("insert or replace into names values (?, ?, ?)", x.id, x.name, x.salt);
       }
       this.q("delete from wanted_names where id between ? and ?", w.id, last);

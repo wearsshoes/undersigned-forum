@@ -58,3 +58,15 @@ export interface Taking { key: string; name: Hex; head: { id: number; fp: Hex } 
 /** What both keys sign to say they belong together, for good. */
 export interface Linking { main: string; alias: string; head: { id: number; fp: Hex } }
 export const packName = (name: string, salt: Uint8Array): { hash: Hex; named: Named } => ({ hash: nameHash(salt, name), named: { name, salt: b64u(salt) } });
+
+/** What an adjudicator says about who they are. Nobody checks it. `for` is the key of the adjudicator they're run for. */
+export interface About { name?: string; url?: string; run_by?: string; for?: string }
+export function badAbout(a: any): string | null {
+  if (!a || typeof a !== "object" || Array.isArray(a)) return "about is {name, url, run_by, for}, any of them left out";
+  for (const k of Object.keys(a)) if (!["name", "url", "run_by", "for"].includes(k)) return `unknown field about.${k}`;
+  if (a.name === undefined && a.run_by === undefined) return "about needs a name, or run_by"; if (a.url !== undefined && a.name === undefined) return "about.url goes with a name"; if (a.for !== undefined && a.run_by === undefined) return "about.for goes with run_by";
+  for (const k of ["name", "run_by"]) if (a[k] !== undefined && (typeof a[k] !== "string" || a[k] !== a[k].normalize("NFC").replace(/\s+/g, " ").trim() || !/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .,()&'’-]{0,79}$/u.test(a[k]) || /[\u115f\u1160\u3164\uffa0]|\p{M}{4}/u.test(a[k]))) return `about.${k} is up to 80 letters, digits, spaces and . , ( ) & ' -`;
+  if (a.for !== undefined && (typeof a.for !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(a.for))) return "about.for is an adjudicator's key";
+  if (a.url !== undefined) { let u: URL | undefined; try { u = new URL(a.url); } catch { /* not one */ } if (!u || typeof a.url !== "string" || a.url.length > 200 || u.protocol !== "https:" || u.username || u.password || /[^\x21-\x7e]/.test(a.url)) return "about.url is an https address of up to 200 characters"; }
+  return null;
+}
