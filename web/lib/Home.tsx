@@ -2,7 +2,7 @@
 import Link from "next/link"; import { useEffect, useRef, useState } from "react"; import { reader } from "./forum"; import Talk from "./Talks"; import { curl } from "./curl"; import { tongue } from "./langs"; import { Item } from "./Listing"; import Views, { Chooser, Through, title, useLanding, useView } from "./View";
 const SORTS = { active: "Active", new: "Newest", cited: "Most cited", random: "At random" } as const;
 export default function Page() { return <Views><Home /></Views>; }
-/** The lists this adjudicator puts in front. Not filtered by their own rules: they chose these by hand. */
+/** The lists this curator puts in front. Not filtered by their own rules: they chose these by hand. */
 function Pins({ view, all }: { view: string; all: boolean }) {
   const { as } = useView(), me = as?.find((a) => a.name === view), pins: any[] = (me?.rules ?? []).filter((r: any) => r.rule === "pin");
   return <>{!all && pins.map((r) => <Pin key={`${r.of} ${r.list}`} view={view} from={r.of ?? me.key} list={r.list} />)}</>;

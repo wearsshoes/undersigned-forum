@@ -1,5 +1,5 @@
 // Once a day, ask Google what became of each page we let it list: kept, read and refused, or not looked at yet. A growing share of refusals is the only early sign that Google thinks less of the site.
-// It's for the people running the forum. It never decides what's shown or listed, or Google would be the adjudicator.
+// It's for the people running the forum. It never decides what's shown or listed, or Google would be the curator.
 import { getVercelOidcToken } from "@vercel/functions/oidc";
 import { cfg, sql } from "./config";
 import { listed } from "./search";
@@ -63,9 +63,9 @@ export async function worries(): Promise<string[]> {
   if (a && b && b.share >= 0.3 && b.share - a.share >= 0.2) out.push(`Google now refuses ${Math.round(b.share * 100)}% of the posts it has read, up from ${Math.round(a.share * 100)}% two weeks ago. Spam may be getting through: see tools/google.ts`);
   return out;
 }
-/** For the people running the forum: how the posts each adjudicator lets through have fared. */
+/** For the people running the forum: how the posts each curator lets through have fared. */
 export async function report() {
   const by = new Map((await listed(undefined, 1e6)).map((p) => [p.id, p.by])), rows = await sql`select path, post, fate, said, read, t from google order by post desc nulls first`, [m] = await sql`select v from meta where k='google'`;
   const who = new Map<string, Record<string, number>>(); for (const r of rows) for (const name of r.post === null ? [] : by.get(r.post) ?? []) { const x = who.get(name) ?? { let_through: 0, kept: 0, refused: 0, waiting: 0, other: 0, refused_and_nobody_else_let_through: 0 }; x.let_through!++; x[r.fate]!++; if (r.fate === "refused" && by.get(r.post)!.length === 1) x.refused_and_nobody_else_let_through!++; who.set(name, x); }
-  return { ok: true, last: m?.v ?? null, pages: rows.filter((r) => r.post === null).map((r) => ({ page: r.path || "/", fate: r.fate, google_says: r.said, read: r.read })), adjudicators: Object.fromEntries(who), refused: rows.filter((r) => r.post !== null && r.fate === "refused").slice(0, 200).map((r) => ({ post: r.post, let_through_by: by.get(r.post) ?? [], google_says: r.said })), days: await sql`select day::text, kept, refused, waiting, other from google_days order by day desc limit 60` };
+  return { ok: true, last: m?.v ?? null, pages: rows.filter((r) => r.post === null).map((r) => ({ page: r.path || "/", fate: r.fate, google_says: r.said, read: r.read })), curators: Object.fromEntries(who), refused: rows.filter((r) => r.post !== null && r.fate === "refused").slice(0, 200).map((r) => ({ post: r.post, let_through_by: by.get(r.post) ?? [], google_says: r.said })), days: await sql`select day::text, kept, refused, waiting, other from google_days order by day desc limit 60` };
 }

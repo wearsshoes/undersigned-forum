@@ -23,7 +23,7 @@ const nameless: number[] = [], unnamed = new Set<number>(); const lost: number[]
 for (const e of entries) { const x = JSON.parse(e); if (x.kind === "redact") { gone.add(x.op.target); removedBy.set(x.op.target, x.id); } if (x.kind === "restore") { gone.delete(x.op.target); removedBy.delete(x.op.target); } }
 await sql.begin(async (tx) => {
   let cuts: Splitter = "s1"; await open(tx); const E = entries.map((e) => JSON.parse(e)); for (const x of E) if (x.kind === "unname") unnamed.add(x.op.target);
-  const latest = new Map<string, number>(), stale = new Set<number>(); // what an adjudicator said about themselves is kept only until they say something else, or leave
+  const latest = new Map<string, number>(), stale = new Set<number>(); // what a curator said about themselves is kept only until they say something else, or leave
   for (const x of E) if (x.kind === "act" && (x.act.do === "about" || x.act.do === "remove")) { const k = x.act.do === "about" ? x.key : x.act.key, old = latest.get(k); if (old !== undefined) stale.add(old); latest.set(k, x.id); }
   /** The name that came with an entry, checked, or null if it was taken away or this copy never had it. */
   const nameOf = async (id: number, hash: string) => { const n = names.get(id); if (!n) { if (!unnamed.has(id) && !gone.has(id)) nameless.push(id); return null; } if (unnamed.has(id) || gone.has(id) || nameHash(n.salt, n.name) !== hash) throw new Error(`the name on entry ${id} ${unnamed.has(id) || gone.has(id) ? "should be gone" : "was altered"}`); await tx`insert into names (id, name, salt) values (${id}, ${n.name}, ${Buffer.from(n.salt)})`; return n.name; };
@@ -35,7 +35,7 @@ await sql.begin(async (tx) => {
   await tx`insert into checkpoints ${(tx as any)({ size: cp.size, root: cp.root, rsize: cp.rsize, rroot: cp.rroot, t: cp.t, sig: cp.sig })}`;
   const by = new Map<string, { id: number; thread: number }>(), thread = new Map<number, number>();
   for (const x of E) {
-    if (x.kind === "genesis") { cuts = x.splitter ?? "s1"; for (const f of x.founders ?? []) await tx`insert into adjudicators (key, name, founder, log, last) values (${f.key}, ${f.name}, true, ${x.id}, ${x.id})`; await adopt(tx); }
+    if (x.kind === "genesis") { cuts = x.splitter ?? "s1"; for (const f of x.founders ?? []) await tx`insert into curators (key, name, founder, log, last) values (${f.key}, ${f.name}, true, ${x.id}, ${x.id})`; await adopt(tx); }
     if (x.kind === "username") { const n = await nameOf(x.id, x.username.name); if (n) await settle(tx, x.username.key, n, x.id, x.t, true); }
     if (x.kind === "link") await tx`insert into links (main, alias, log) values (${x.link.main}, ${x.link.alias}, ${x.id})`;
     if (x.kind === "rules") cuts = x.op.splitter;
@@ -56,12 +56,12 @@ await sql.begin(async (tx) => {
     if (x.kind === "concept") await tx`insert into jobs (kind, post) values ('concept', ${x.id})`;
     if (x.kind === "refusals") await tx`insert into refusals (day, by, n, log) values (${x.day}, ${x.by}, ${x.n}, ${x.id}) on conflict do nothing`;
     if (x.kind === "act") {
-      const a = x.act; await tx`update adjudicators set last=${x.id} where key=${x.key}`;
-      if (a.do === "add") await tx`insert into adjudicators (key, name, log, last) values (${a.key}, ${a.name}, ${x.id}, ${x.id})`; if (a.do === "add" && fold(a.name) && !(await tx`select 1 from usernames where key=${a.key} and current and fold=${fold(a.name)}`).length) await settle(tx, a.key, plain(a.name), x.id, x.t, false);
+      const a = x.act; await tx`update curators set last=${x.id} where key=${x.key}`;
+      if (a.do === "add") await tx`insert into curators (key, name, log, last) values (${a.key}, ${a.name}, ${x.id}, ${x.id})`; if (a.do === "add" && fold(a.name) && !(await tx`select 1 from usernames where key=${a.key} and current and fold=${fold(a.name)}`).length) await settle(tx, a.key, plain(a.name), x.id, x.t, false);
       if (a.do === "about") { await unsay(tx, x.key, x.id); if (a.text && !stale.has(x.id)) await nameOf(x.id, a.text); }
       if (a.do === "release") await tx`insert into releases (fold, key, log) values (${fold(a.name)}, ${a.key}, ${x.id}) on conflict (fold) do update set key=excluded.key, log=excluded.log`;
-      if (a.do === "remove") { await unsay(tx, a.key); await tx`delete from list_items where owner=${a.key}`; await tx`delete from adjudicators where key=${a.key}`; }
-      if (a.do === "preset") await tx`update adjudicators set preset=${tx.json(a.rules)}, preset_log=${x.id} where key=${x.key}`;
+      if (a.do === "remove") { await unsay(tx, a.key); await tx`delete from list_items where owner=${a.key}`; await tx`delete from curators where key=${a.key}`; }
+      if (a.do === "preset") await tx`update curators set preset=${tx.json(a.rules)}, preset_log=${x.id} where key=${x.key}`;
       if (a.do === "list") { if (a.remove?.length) await tx`delete from list_items where owner=${x.key} and list=${a.list} and post = any(${a.remove})`; for (const p of a.add ?? []) await tx`insert into list_items (owner, list, post, log) values (${x.key}, ${a.list}, ${p}, ${x.id}) on conflict do nothing`; }
     }
   }
