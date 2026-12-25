@@ -11,6 +11,7 @@
   "start": "next start -p 3000"
  },
  "dependencies": {
+  "@fontsource/cabin": "5.3.1",
   "@fontsource/eb-garamond": "5.3.1",
   "@forum/api": "workspace:*",
   "@forum/core": "workspace:*",
