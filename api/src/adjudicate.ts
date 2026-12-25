@@ -49,7 +49,7 @@ export async function applyAct(q: any): Promise<string | { entry: number }> {
     }
     if (a.do === "add") {
       if (!me.founder) return "only founders can add adjudicators";
-      if (!/^[A-Za-z0-9_-]{43}$/.test(a.key) || !NAME.test(a.name) || a.name.toLowerCase() === "none") return "add needs a key and a plain name of up to 40 characters";
+      if (!/^[A-Za-z0-9_-]{43}$/.test(a.key) || !NAME.test(a.name) || ["none", "listed"].includes(a.name.toLowerCase())) return "add needs a key and a plain name of up to 40 characters";
       if ((await tx`select 1 from adjudicators where key=${a.key} or lower(name)=lower(${a.name})`).length) return "that key or name is taken";
       const f = fold(a.name), named = f && (await open(tx)), t = new Date().toISOString();
       if (named) { const [u] = await tx`select fold, name from usernames where key=${a.key} and current and own`; if (u && u.fold !== f) return `that key already has a username, ${u.name}. Add it under that`; const no = await refusal(tx, a.key, f); if (no) return no; }

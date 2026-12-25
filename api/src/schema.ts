@@ -45,6 +45,7 @@ create table if not exists edges (
   unique nulls not distinct (src, dst, work, kind, s));
 create index if not exists edges_dst on edges (dst, kind);
 create index if not exists edges_work on edges (work) where work is not null;
+create index if not exists edges_work_id on edges (split_part(work, ':', 2)) where work is not null; -- all of a book's chapters at once
 create table if not exists sents (post bigint not null, n int not null, bits bit(768) not null, primary key (post, n));
 create table if not exists concepts (
   id bigint primary key, name text not null, def text not null, bits bit(768) not null,

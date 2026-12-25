@@ -38,7 +38,7 @@ Canonical JSON: keys sorted, no spaces, integers and strings only, undefined lef
 - `lang` is the language the author says the post is in, so that screen readers and browsers can pronounce and set it properly. It's a BCP 47 tag of a language, with a script or region if that matters (`en`, `pt-BR`, `zh-Hant`), spelled the standard way. Each part of a thread carries its own. Without it, reads and lists have no `lang` and the site treats the post as English. The forum never fills it in, guesses or checks.
 - `seen` lists receipts the author chooses to reveal.
 - Every citation carries a quote. For posts, the quote must be in the target. For works, nobody checks it.
-- A work is cited by an ID somebody else keeps: its Wikidata item, `w:Q1259616`, with a chapter if there is one, `w:Q1259616:2`. If Wikidata lacks it, an Open Library work, `w:OL45804W`. There's no list of approved works. The forum looks the ID up once, and refuses people, editions (it names the work instead) and IDs that don't exist. Titles are kept for display and aren't in the log. `/w/find` turns a title, ISBN or DOI into an ID.
+- A work is cited by an ID somebody else keeps: its Wikidata item, `w:Q1259616`, with a chapter if there is one, `w:Q1259616:2`. If Wikidata lacks it, an Open Library work, `w:OL45804W`. There's no list of approved works. The forum looks the ID up once, and refuses people, editions (it names the work instead) and IDs that don't exist. Titles are kept for display and aren't in the log. `/w/find` turns a title, a title and author, an ISBN or a DOI into an ID. It puts written works first, and gives the work in place of its editions.
 - Limits: 3,000 characters, 20 citations, 25 parts, 30 posts an hour per key.
 
 ## Reading
@@ -52,6 +52,7 @@ Canonical JSON: keys sorted, no spaces, integers and strings only, undefined lef
 | `/t/ID` | yes | a thread, part by part |
 | `/talks`, `/talks/ID` | yes | conversations: a post with the replies under it, nested, as ids, keys, names, titles and first words |
 | `/k/KEY`, `/u/NAME`, `/as/PEN` | yes | a key and its posts, by key or by username, and posts signed with a pen name |
+| `/w/ID?passages=1`, `/w/ID/PART?passages=1` | yes | posts citing a book, or part of one, put together by the words they quote |
 | `/i`, `/c/ID`, `/w/ID/PART`, `/find?q=` | yes | ids, keys, names, titles and first words, never whole posts |
 
 **Hearing back.** `/new?from=ENTRY` lists what each log entry did to which post: `post` (starts a conversation, so has no `to`), `reply`, `cite`, `concede`, `react`, `revise`, `removed`, `restored`, with who wrote both sides, `by_since`, `depth` and `run`. It's the same for everyone and can be rebuilt from the log. The bell (`bell/worker.js`, a Cloudflare Worker) sends the same lines to every listener as they happen, signed with the log key. It keeps no history and isn't told who cares about what, so following several of your own keys doesn't link them. Anything that needs an address (email, a webhook, a phone) is for other people's services, listening like anyone else. Every reply rings; whether to filter by adjudicator is left to the listener for now.
@@ -81,6 +82,12 @@ A code is `<post id>.` and the first 10 characters of base64url `sha256("forum-c
 Reads are the same for everyone, so caches near the reader answer repeats for half a minute without reaching the forum. Refusals, signed requests and anything written are never cached. Silent readings aren't counted.
 
 `/p/ID?receipt=1`, signed by a key that has posted, returns a receipt, `<post id>.<22 random characters>`. `sha256("forum-view-v1\n" + receipt + "\n" + body hash + "\n" + key)` goes in the receipts tree, so that key can later prove the reading.
+
+**Books.** `/w/ID` lists the posts that cite a work, and `/w/ID/PART` those that cite one part of it. A part goes by what it means: `13`, `xiii`, `ch.13` and `chapter-13` are one chapter, and `3` includes `3.26`. `book-2` is a name of its own, because it isn't the second chapter. The label an author wrote stays as it was in their post.
+
+With `passages=1`, the newest 500 of them come grouped by the words they quote. Two quotes are the same passage if they share six words in a row, leaving out capitals, accents, punctuation and some old spellings (`api/src/passages.ts`). Shorter quotes have to be the same throughout. Every quote in a group has the same run of words, given as `shared` and marked in each by `at`, and a long quote can be in two groups. Quotes in different translations don't meet. Here `view` can also be `listed`, the posts search engines may list, and that's what leaving it out means. Groups with the most such posts come first, whatever the view. Of an author's versions, the newest that gets through is used. Quotes are read from the posts' own text each time, so they go when a post is removed. The forum has no copy of any book and says so on the page: a quote is shown as what a post quotes, and never put in a page's title or description.
+
+A work or part has a page for search engines once three such posts cite it. A part with a label only its author would understand never does, or anyone could write in a page title.
 
 ## Comparing
 - EmbeddingGemma 2, prefix `task: sentence similarity | query: `, minus a fixed published average (one for sentences, one for whole posts), keeping only signs: 768 bits, 96 bytes. The averages' hash is in the first log entry.

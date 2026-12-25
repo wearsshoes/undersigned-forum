@@ -55,6 +55,12 @@ export interface Envelope {
   pen?: Hex;                              // a name for this one post, as sha256(its own salt || name). The name travels beside the body and can be removed alone
 }
 
+const ROMAN: Record<string, number> = { i: 1, v: 5, x: 10, l: 50, c: 100 };
+const arabic = (x: string) => (/^\d+$/.test(x) ? String(Number(x)) : /^(?:[ivx]|(?=..)c{0,3}(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3}))$/.test(x) ? String([...x].reduce((n, k, i) => n + (ROMAN[k]! < (ROMAN[x[i + 1] ?? ""] ?? 0) ? -1 : 1) * ROMAN[k]!, 0)) : x);
+/** People write one chapter as 13, xiii, ch.13 and chapter-13. This is the one name for it: a number, with any smaller parts after a stop, like 3.26. Other parts (book-2, preface) keep their names, because the second book isn't the second chapter. */
+export const partOf = (label: string): string => label.toLowerCase().replace(/^(?:chapter|chap|ch)(?:[.-]+(?=[\divxlc])|(?=\d))/, "").replace(/^[.-]+|[.-]+$/g, "").split(".").map(arabic).join(".");
+/** What to call it in a sentence, or null for a name an author made up, which is their words and not ours. */
+export const partName = (part: string): string | null => (/^\d+(\.\d+)*$/.test(part) ? `chapter ${part}` : /^(?:part|book|section|sect|sec|article|art|letter|volume|vol|act|canto|essay|no|page|p)[.-]?(?:\d+|[ivxlc]+)(?:[.-]\d+)*$|^(?:preface|introduction|conclusion|epilogue|prologue|appendix|dedication|foreword|afterword)$/.test(part) ? part.replace(/-/g, " ") : null);
 /** What the permanent part says about citations: post and sentence, or just the work. */
 export const citeTargets = (cites: Cite[]): [CiteTo, number?][] => cites.map((c) => (typeof c.to === "string" ? [c.to.split(":").slice(0, 2).join(":")] : c.s === undefined ? [c.to] : [c.to, c.s]));
 export const bodyHash = (salt: Uint8Array, body: Body): Hex => hex(sha256(concat(salt, utf8(canonical(body)))));

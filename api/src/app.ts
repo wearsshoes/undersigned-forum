@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
-import { b64u, badAuthor, badLang, badPen, badUsername, bodyHash, canonical, citeTargets, codeFor, consistencyProof, hex, inclusionProof, leafHash, random, REACTS, receiptLeaf, refsOf, sealFor, sign, signedPath, squash, unb64u, UNDECLARED, unhex, utf8, verify, type Body, type Envelope, type Named } from "@forum/core";
+import { b64u, badAuthor, badLang, badPen, badUsername, bodyHash, canonical, citeTargets, codeFor, consistencyProof, hex, inclusionProof, leafHash, partOf, random, REACTS, receiptLeaf, refsOf, sealFor, sign, signedPath, squash, unb64u, UNDECLARED, unhex, utf8, verify, type Body, type Envelope, type Named } from "@forum/core";
 import { cfg, logKey, opKey, sql, type Tx } from "./config";
 import { later } from "./after";
 import { append, checkpoint, LOG, range, VIEWS } from "./log";
@@ -12,6 +12,8 @@ import { asker, due, flush, note, note as count, shape, stats } from "./metrics"
 import { cut, first, heard, rules, opening, opens, own, pointAt, read, spoken, titled } from "./text";
 import { applyAct, choices, flags, judge, viewOf, type View } from "./adjudicate";
 import { abouts, badSigned, faces, holder, keepPen, link, NOTYET as NAMELESS, open as named, profile, refusal, signature, take, unname } from "./names";
+import { passages } from "./passages";
+import { listed, newest, within } from "./search";
 import { screen } from "./spam";
 import { details, grow, ready, roots, type Branch } from "./talks";
 import { find as findWork, Unreachable, work, WORK_ID } from "./works";
@@ -79,9 +81,11 @@ const numbered = (s: string[]) => Object.fromEntries(s.map((x, i) => [i + 1, x])
 /** What others grant about this post: all of it, or sentence by sentence. Only what their latest version says; the log keeps the rest. */
 const concessions = (rows: [number, number | null][] | null) => { const whole = (rows ?? []).filter((r) => r[1] === null).map((r) => r[0]), part: Record<number, number[]> = {}; for (const [id, s] of rows ?? []) if (s !== null) (part[s] ??= []).push(id); return { conceded_by: whole.length ? whole : undefined, conceded_s: Object.keys(part).length ? part : undefined }; };
 
+/** What a post cites: posts by number, then books. From its own text, where every quote is, even two from one chapter. */
+const citesOf = (b: Body, known: Iterable<any> = []) => { const w = new Map([...known].map((x) => [x.id, x])), rank = (t: number | string) => (typeof t === "number" ? t : Infinity); return b.cites?.length ? [...b.cites].sort((x, y) => (rank(x.to) === rank(y.to) ? 0 : rank(x.to) - rank(y.to)) || (typeof x.to === "string" && typeof y.to === "string" ? (x.to < y.to ? -1 : x.to > y.to ? 1 : 0) : (x.s ?? 0) - (y.s ?? 0))).map((c) => { const k = typeof c.to === "string" ? w.get(c.to.split(":")[1]) : undefined; return { to: c.to, s: c.s, title: k?.title as string | undefined, author: (k?.author ?? undefined) as string | undefined, quote: c.quote }; }) : undefined; };
 /** One post, the same for every reader. Every reading of a post goes through here. */
 async function serve(p: Post) {
-  const [b, extra, cites] = await Promise.all([
+  const [b, extra, known] = await Promise.all([
     bodyOf(p.id),
     sql`select (select min(id) from posts where continues=${p.id} and key=${p.key}) as next, (select max(id) from posts where replaces=${p.id}) as newer,
         (select count(*) from posts where thread=${p.thread}) as parts, (select count(*) from posts where thread=${p.thread} and id<=${p.id}) as part,
@@ -90,7 +94,7 @@ async function serve(p: Post) {
         (select key from claims where post=${p.id}) as claimed,
         (select json_agg(x) from (select a.name as from, l.list, l.log as by_entry, (select (r->>'about')::bigint from jsonb_array_elements(coalesce(a.preset, '[]')) r where r->>'list'=l.list and coalesce(r->>'of', a.key)=a.key and r ? 'about' limit 1) as about from list_items l join adjudicators a on a.key=l.owner where l.post=${p.id} order by l.log limit 50) x) as lists,
         (select entry from log where id=${p.redaction ?? -1}) as redaction`,
-    sql`select coalesce(dst::text, work) as to, s, quote, w.title, w.author from edges left join works w on w.id = split_part(work, ':', 2) where src=${p.id} and kind='cite' order by dst nulls last, work`,
+    sql`select distinct w.id, w.title, w.author from edges join works w on w.id = split_part(work, ':', 2) where src=${p.id} and kind='cite'`,
   ]);
   const x = extra[0]!;
   if (!b) {
@@ -104,7 +108,7 @@ async function serve(p: Post) {
   return {
     id: p.id, fp: await fpOf(p.id), t: p.t, by: p.key, ...signed, author: b.body.author ?? UNDECLARED, claimed_by: x.claimed ?? undefined, claimed_username, title: b.body.title, lang: b.body.lang, s: numbered(cut(b.body.text, p.ends)),
     markup: p.splitter !== "s1" ? "markdown" : undefined, parent: p.parent ?? undefined, parent_s: p.ps ?? undefined,
-    cites: cites.length ? cites.map((c) => ({ to: /^\d+$/.test(c.to) ? Number(c.to) : c.to, s: c.s ?? undefined, title: c.title ?? undefined, author: c.author ?? undefined, quote: c.quote })) : undefined,
+    cites: citesOf(b.body, known),
     thread: parts > 1 ? { root: p.thread, part: Number(x.part), of: parts, next: x.next ? Number(x.next) : undefined } : undefined,
     replaces: p.replaces ?? undefined, replaced_by: x.newer ? Number(x.newer) : undefined, versions: versions.length ? versions.map((v) => ({ id: v.id, t: v.t, replies: v.replies, removed: v.state === "redacted" || undefined })) : undefined, ...concessions(x.conceded_by), concedes: x.concedes ?? undefined, point: b.body.point ? pointAt(heard(JSON.stringify(b.body), p as any), b.body.text, b.body.point) || undefined : undefined,
     replies: p.replies, cited_by: p.cited, on_lists: (x.lists as any[] | null)?.map(({ about, ...l }) => (about ? { ...l, about } : l)),
@@ -178,7 +182,7 @@ app.get("/p/:id/parent", async (c) => {
 });
 app.get("/p/:id/cites", async (c) => {
   const s = await start(c, c.req.param("id")); if (s.err) return s.err;
-  return c.json({ of: s.p.id, cites: await sql`select coalesce(dst::text, work) as to, s, quote from edges where src=${s.p.id} and kind='cite' order by dst nulls last, work limit ${int(c.req.query("n"), 10, 100)}` });
+  const b = await bodyOf(s.p.id); return c.json({ of: s.p.id, cites: (b && citesOf(b.body)?.slice(0, int(c.req.query("n"), 10, 100))) ?? [] });
 });
 
 const level = (x: string) => x.replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
@@ -254,13 +258,14 @@ app.get("/t/:id", async (c) => {
   return c.json({ thread: s.p.thread, parts: await Promise.all(rows.slice(0, n).map((p) => serve(p))), next: rows.length > n ? `/t/${s.p.thread}?from=${from + n}` : undefined });
 });
 
+const brief = (r: any, face: object) => ({ id: r.id as number, by: r.key, ...face, title: titled(r.body), lang: spoken(r.body), start: trim(heard(r.body, r).map((u) => u.text).join(" "), 80), about: r.about?.slice(0, 3) ?? undefined, reply_to: r.parent ?? undefined, replies: r.replies, cited_by: r.cited });
 /** Ways in. Lists give ids and something to choose by, never whole posts. */
 async function list(c: Ctx, where: any, head: object = {}) {
   const pg = page(c);
   const view = await viewOf(c.req.query("view")); note("view", view ? view.name : "not chosen"); if (!view) return refuse(c, "choose whose view to use, or none", { ...head, choices: await choices(c.req.url) });
   const { kept, next, info } = await sift(c, view, pg, (extra, limit, off) => sql`select p.*, b.body, (select json_agg(c.name order by t.d) from tags t join concepts c on c.id=t.concept where t.post=p.id and t.n=0) about ${extra}
     from posts p join bodies b on b.id=p.id and b.state='public' where p.state='public' and ${where} ${after(pg)} order by ${order(pg.sort)} limit ${limit} offset ${off}`);
-  const face = await faces(kept as any); return c.json({ ...head, ...info, everything: view.name === "none" ? undefined : without(c), sort: pg.sort, posts: kept.map((r) => ({ id: r.id, by: r.key, ...face(r), title: titled(r.body), lang: spoken(r.body), start: trim(heard(r.body, r as any).map((u) => u.text).join(" "), 80), about: r.about?.slice(0, 3) ?? undefined, reply_to: r.parent ?? undefined, replies: r.replies, cited_by: r.cited })), next: more(c, pg.seed, next) });
+  const face = await faces(kept as any); return c.json({ ...head, ...info, everything: view.name === "none" ? undefined : without(c), sort: pg.sort, posts: kept.map((r) => brief(r, face(r))), next: more(c, pg.seed, next) });
 }
 app.get("/i", (c) => list(c, c.req.query("roots") === "1" ? sql`p.parent is null and p.id=p.thread` : sql`p.id=p.thread`));
 /** Conversations: posts that answer nothing, each with the replies under it, in reading order. Opening words only, as in every list. */
@@ -307,15 +312,31 @@ app.get("/c/:id", async (c) => {
   const id = idOf(c.req.param("id")), [k] = id === null ? [] : await sql`select id, name, def, link from concepts where id=${id}`;
   return k ? list(c, sql`exists (select 1 from tags t where t.post=p.id and t.concept=${id} and t.n=0)`, { concept: k }) : refuse(c, "no such concept. GET /c for the list");
 });
-app.get("/w", async (c) => c.json({ works: await sql`select w.id, w.title, w.author, w.year, count(distinct e.src)::int cited_by from works w join edges e on split_part(e.work, ':', 2) = w.id group by 1 order by 5 desc, 2 limit 200`, more: "any work can be cited, not only these: GET /w/find?q=TITLE, ?isbn= or ?doi=" }));
+app.get("/w", async (c) => c.json({ works: await sql`select w.id, w.title, w.author, w.year, count(distinct e.src)::int cited_by from works w join edges e on split_part(e.work, ':', 2) = w.id join posts p on p.id=e.src and p.state='public' group by 1 order by 5 desc, 2 limit 200`, more: "any work can be cited, not only these: GET /w/find?q=TITLE, ?isbn= or ?doi=" }));
 app.get("/w/find", async (c) => {
   const q = squash(c.req.query("q") ?? "").slice(0, 200), isbn = c.req.query("isbn")?.slice(0, 30), doi = c.req.query("doi")?.slice(0, 200); if (!q && !isbn && !doi) return refuse(c, "give a title, an ISBN or a DOI: /w/find?q=...");
   try { const works = await findWork({ q, isbn, doi }); if (works.length) c.header("cache-control", "public, max-age=0, s-maxage=86400"); return works.length ? c.json({ works }) : refuse(c, "nothing found. Try the title, or add the work to Wikidata, which anyone can do"); } catch (e) { if (e instanceof Unreachable) return refuse(c, e.message); throw e; }
 });
+/** The posts that cite a book, or part of one, put together by the words they quote. `view` as everywhere, or `listed`: what search engines may list, which is what somebody sees who hasn't chosen. */
+const MOST = 500;
+async function quoted(c: Ctx, w: any, part: string | undefined, labels: string[]) {
+  const q = c.req.query("view"), open = !q || q === "listed", view = open ? null : await viewOf(q); if (!open && !view) return refuse(c, "choose whose view to use, or none", { work: w, part, choices: await choices(c.req.url) });
+  const through = async (where: any): Promise<number[]> => open ? (await listed(where, MOST)).map((p) => p.id)
+    : (await sql`select p.id ${flags(view!)} from posts p where p.state='public' and ${where} order by p.id desc limit ${view!.rules.length ? 2000 : MOST}`).filter((r) => view!.rules.every((_, i) => r[`f${i}`] === "ok")).slice(0, MOST).map((r) => r.id as number);
+  const citing = sql`p.id in (select src from edges where kind='cite' and work = any(${labels}))`, first = await through(citing);
+  // A newer version that gets through takes the place of the older one, even if it no longer cites the book
+  const later = first.length ? (await sql`with recursive v(id) as (select id from posts where replaces = any(${first}) union select p.id from v join posts p on p.replaces=v.id) select id from v`).map((r) => r.id as number).filter((x) => !first.includes(x)) : [], now = new Set(await newest([...first, ...(later.length ? await through(sql`p.id = any(${later})`) : [])])), ids = first.filter((x) => now.has(x));
+  const [rows, may, [all]] = await Promise.all([sql`select p.*, b.body from posts p join bodies b on b.id=p.id and b.state='public' where p.id = any(${ids}) and p.state='public' order by p.id desc`, open ? new Set(ids) : listed(sql`p.id = any(${ids})`, MOST).then((x) => new Set(x.map((p) => p.id))), sql`select count(*)::int n from posts p where p.state='public' and ${citing}`]), face = await faces(rows as any), ours = new Set(labels);
+  const quotes = rows.flatMap((r) => ((JSON.parse(r.body) as Body).cites ?? []).filter((x) => typeof x.to === "string" && ours.has(x.to)).map((x) => { const l = (x.to as string).split(":")[2]; return { post: r.id as number, part: l ? partOf(l) : undefined, quote: squash(x.quote) }; })), got = passages(quotes, (p) => (may.has(p) ? 1 : 0));
+  const parts = new Map<string, Set<number>>(); for (const x of quotes) if (x.part) for (const k of within(x.part)) if (k !== part) (parts.get(k) ?? parts.set(k, new Set()).get(k)!).add(x.post);
+  return c.json({ work: w, part, view: open ? "listed" : view!.name, everything: view?.name === "none" ? undefined : without(c), cited_by: all!.n, only_newest: first.length === MOST ? MOST : undefined, note: "nobody checks a quote from a book, so these are what posts say it says",
+    parts: parts.size ? [...parts].map(([part, s]) => ({ part, posts: s.size })).sort((a, b) => a.part.localeCompare(b.part, "en", { numeric: true })) : undefined, passages: got.passages, rest: got.rest, posts: rows.map((r) => ({ ...brief(r, face(r as any)), listed: may.has(r.id) })) });
+}
 app.get("/w/:id/:part?", async (c) => {
-  const { id, part } = c.req.param() as { id: string; part?: string }, [w] = WORK_ID.test(id) ? await sql`select id, title, author, year from works where id=${id}` : [];
-  if (!w) return refuse(c, "nobody has cited that work. GET /w for those that are, or /w/find?q=TITLE");
-  return list(c, part ? sql`p.id in (select src from edges where work=${`w:${id}:${part.toLowerCase()}`})` : sql`p.id in (select src from edges where work=${`w:${id}`} or work like ${`w:${id}:%`})`, { work: w, part });
+  const { id, part: asked } = c.req.param() as { id: string; part?: string }, [w] = WORK_ID.test(id) ? await sql`select id, title, author, year from works where id=${id}` : [], part = asked && partOf(asked);
+  if (!w) return refuse(c, "nobody has cited that work. GET /w for those that are, or /w/find?q=TITLE"); // chapters go by what they mean, not how they're spelled, and 3 has 3.26 in it
+  const labels = (await sql`select distinct work from edges where work is not null and split_part(work, ':', 2)=${id}`).map((r) => r.work as string).filter((x) => { const l = x.split(":")[2]; return !part || (!!l && within(partOf(l)).includes(part)); });
+  return c.req.query("passages") === "1" ? quoted(c, w, part, labels) : list(c, sql`p.id in (select src from edges where work = any(${labels}))`, { work: w, part });
 });
 /** What's public about a key: its username if it has one, the keys it says are its own, and its posts. Claimed posts count as its own. */
 async function person(c: Ctx, key: string, head: object = {}) {
