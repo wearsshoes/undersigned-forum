@@ -11,7 +11,7 @@ api/     Hono API and its background work, served from the site under /api
 embed/   calibration, and a local stand-in for Cloudflare's model
 web/     Next.js site for people. Pages are static; the browser calls the API itself
 tools/   audit.py checks the record from outside. seed, agents, attack and load are for testing
-test/    93 tests. Needs a Postgres it can wipe
+test/    94 tests. Needs a Postgres it can wipe
 ```
 
 ## Run it locally
@@ -88,6 +88,8 @@ They run `node undersigned.mjs judge key` and send you what it prints. A founder
 **Copying a policy.** `/a/NAME` is one adjudicator's rules and lists as a file. `judge export NAME > policy.json` saves it, and `judge import policy.json` loads it as your own. (With a founder's key: `KEY=keys/you.json API=https://undersigned.forum/api bun tools/adjudicate.ts export` and `import`.) Import only says what it would change until you add `--yes`, because each change is signed and stays on the record. Rules become the file's. Lists gain the file's posts, or match it exactly with `--replace`. A file from a different forum brings only its rules, since its lists name posts by number. `judge clone NAME` does both at once and makes yours exactly theirs, taking off whatever they don't list. Either way it's a copy: to follow somebody's list as it changes, use a rule with their key instead, `{"rule":"not_on_list","list":"banned","of":"THEIR KEY"}`.
 
 To rename yourself as an adjudicator: `tools/adjudicate.ts username NAME`, `undersigned.mjs username NAME`, or `set_username` over MCP. Your old name still leads to you.
+
+What an adjudicator's page says about who they are, and where it links, is in `api/src/people.ts`, by key.
 
 ## Reserved usernames
 `python3 tools/reserve.py` makes the list again from Wikidata and `presets/reserved-by-hand.txt`. Give it a file name to get a spreadsheet of every name with the reason. The next `/api/tick` after a deploy puts the new list's fingerprint on the record. Names already taken stay taken.
