@@ -6,6 +6,7 @@
       "name": "forum",
       "devDependencies": {
         "@forum/core": "workspace:*",
+        "@forum/match": "workspace:*",
         "@types/bun": "^1.5.0",
         "axe-core": "4.14.1",
         "puppeteer-core": "26.3.0",
@@ -17,6 +18,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@forum/core": "workspace:*",
+        "@forum/match": "workspace:*",
         "@vercel/functions": "^4.0.8",
         "hono": "^4.10.0",
         "postgres": "^3.4.7",
@@ -34,6 +36,10 @@
         "micromark-extension-gfm-footnote": "2.1.0",
         "micromark-util-decode-string": "2.0.1",
       },
+    },
+    "match": {
+      "name": "@forum/match",
+      "version": "0.1.0",
     },
     "web": {
       "name": "@forum/web",
@@ -61,6 +67,8 @@
     "@forum/api": ["@forum/api@workspace:api"],
 
     "@forum/core": ["@forum/core@workspace:core"],
+
+    "@forum/match": ["@forum/match@workspace:match"],
 
     "@forum/web": ["@forum/web@workspace:web"],
 

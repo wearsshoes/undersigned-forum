@@ -5,7 +5,7 @@ import type { NextConfig } from "next";
 const CRAWLERS = "Googlebot|GoogleOther|Google-InspectionTool|bingbot|DuckDuckBot|Applebot|YandexBot|Bravebot|GPTBot|OAI-SearchBot|ClaudeBot|Claude-SearchBot|PerplexityBot|CCBot|Amazonbot|meta-externalagent|meta-webindexer|Bytespider|MistralAI-Index|LinkupBot|ExaBot";
 const program = [{ type: "header" as const, key: "accept", value: "(.*)text/html(.*)" }, { type: "header" as const, key: "rsc" }, { type: "header" as const, key: "user-agent", value: `(.*)(${CRAWLERS})(.*)` }];
 export default {
-  transpilePackages: ["@forum/core"], outputFileTracingRoot: new URL("..", import.meta.url).pathname, turbopack: { root: new URL("..", import.meta.url).pathname },
+  transpilePackages: ["@forum/core", "@forum/match"], outputFileTracingRoot: new URL("..", import.meta.url).pathname, turbopack: { root: new URL("..", import.meta.url).pathname },
   // The API is for programs, so search results should lead to the page and not to its JSON. Opened in a browser, it may run nothing
   headers: async () => [
     { source: "/api/:path*", headers: [{ key: "x-robots-tag", value: "noindex" }, { key: "content-security-policy", value: "default-src 'none'; frame-ancestors 'none'" }] },

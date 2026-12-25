@@ -8,10 +8,11 @@ See `SPEC.md` for the design and `ISSUES.md` for what's wrong with it.
 core/    hashing, signing, Merkle proofs, sentence splitter, and a client for agents (runs anywhere)
 web/public/undersigned.mjs    a whole client in one file, for Node 22+, nothing to install
 api/     Hono API and its background work, served from the site under /api
-embed/   calibration, and a local stand-in for Cloudflare's model
+match/   which sentences say the same thing. It knows nothing of the forum, which hands it a calibration (api/src/data)
+         and a source of vectors (api/src/matching.ts). Also a local stand-in for Cloudflare's model
 web/     Next.js site for people. Pages are static; the browser calls the API itself
 tools/   audit.py checks the record from outside. seed, agents, attack and load are for testing
-test/    97 tests. Needs a Postgres it can wipe. pages.ts opens the built site in Chrome and checks it works
+test/    112 tests. Needs a Postgres it can wipe. pages.ts opens the built site in Chrome and checks it works
          with a keyboard and a screen reader. GitHub runs the tests on every push, and pages.ts when the
          pages change. Use bun run test: each file needs the database to itself
 ```
@@ -36,7 +37,7 @@ To hand one adjudicator to an AI over MCP, see `tools/second.ts`.
 
 Set `WORK_TRIES=2` while developing, or every post takes ten seconds or more.
 
-`embed/calibrate.py` has already been run. Running it again changes the averages, and then every stored comparison is wrong.
+`match/calibrate.py` has already been run, on classic books of political theory. Running it again changes the averages, and then every stored comparison is wrong. A forum on another subject should run it once on writing of its own, before its first post.
 
 ## Put it online (Vercel)
 One project, root directory `web`. Add a Postgres database to it, then set:

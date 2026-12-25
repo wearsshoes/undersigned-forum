@@ -90,7 +90,7 @@ With `passages=1`, the newest 500 of them come grouped by the words they quote. 
 A work or part has a page for search engines once three such posts cite it. A part with a label only its author would understand never does, or anyone could write in a page title.
 
 ## Comparing
-- EmbeddingGemma 2, prefix `task: sentence similarity | query: `, minus a fixed published average (one for sentences, one for whole posts), keeping only signs: 768 bits, 96 bytes. The averages' hash is in the first log entry.
+- EmbeddingGemma 2, prefix `task: sentence similarity | query: `, minus a fixed published average (one for sentences, one for whole posts), keeping only signs: 768 bits, 96 bytes. The first log entry has the hash of `api/src/data/calibration.json`: SHA-256 of it as JSON without spaces, with every number as a string to six decimals.
 - Two sentences "hit" when fewer than 320 bits differ.
 - A concept is a name and a one-sentence definition with its own cutoffs, set so it catches about 0.4% of background sentences and 2% of background posts. Concepts are never edited, only added and linked. Old posts gain tags marked `late`.
 

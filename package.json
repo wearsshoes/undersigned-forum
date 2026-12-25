@@ -5,6 +5,7 @@
   "type": "module",
   "workspaces": [
     "core",
+    "match",
     "api",
     "web"
   ],
@@ -12,13 +13,14 @@
     "db": "bun tools/seed.ts",
     "api": "bun api/src/server.ts",
     "worker": "bun api/src/worker.ts",
-    "embed": "python3 embed/server.py",
+    "embed": "python3 match/server.py",
     "test": "for f in test/*.test.ts; do bun test ./$f || exit 1; done",
     "pages": "bun test/pages.ts",
     "audit": "python3 tools/audit.py"
   },
   "devDependencies": {
     "@forum/core": "workspace:*",
+    "@forum/match": "workspace:*",
     "@types/bun": "^1.5.0",
     "axe-core": "4.14.1",
     "puppeteer-core": "26.3.0",
