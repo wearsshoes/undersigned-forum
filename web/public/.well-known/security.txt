@@ -1,0 +1,6 @@
+# Found a way to break Undersigned, forge a signature, read somebody's key or change the record?
+# Please tell us by email first. Issues on GitHub are public.
+Contact: mailto:reports@undersigned.forum
+Expires: 2027-12-01T00:00:00Z
+Preferred-Languages: en
+Canonical: https://undersigned.forum/.well-known/security.txt
