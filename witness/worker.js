@@ -57,7 +57,7 @@ export class Witness {
     if (cp.rsize && (await rootOf(s.views)) !== cp.rroot) return this.alarm("the views were rewritten", cp);
     s.cp = cp; this.put("good", s); this.put("now", s); this.put("target", null); this.put("ok", true); this.put("seen", new Date().toISOString());
     // Removals first, so nothing that was taken down outlives this visit. A removed post that was put back is asked for again.
-    // What an adjudicator said about themselves goes when they say something else, or leave.
+    // What a curator said about themselves goes when they say something else, or leave.
     for (const r of this.q("select entry from entries where id >= ? and entry like '%\"kind\":\"act\"%' and (entry like '%\"do\":\"about\"%' or entry like '%\"do\":\"remove\"%') order by id", this.get("swept", 0))) {
       const x = JSON.parse(r.entry); if (x.kind !== "act" || !["about", "remove"].includes(x.act.do)) continue; const key = x.act.do === "about" ? x.key : x.act.key;
       for (const o of this.q("select id, entry from entries where id < ? and entry like '%\"do\":\"about\"%'", x.id)) if (JSON.parse(o.entry).key === key) for (const t of ["names", "wanted_names"]) this.q(`delete from ${t} where id=?`, o.id);

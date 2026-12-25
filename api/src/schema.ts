@@ -1,8 +1,15 @@
 /** Reports about posts. Private, and never in the log. On its own as well, because reports.ts makes it when the daily job hasn't yet. */
 export const REPORTS = `create table if not exists reports (id text primary key, t timestamptz not null default now(), kind text not null, post bigint, body text not null, seen timestamptz, closed timestamptz, note text);
 alter table reports enable row level security;`;
+/** Curators were called adjudicators until December 2026, and so was their table. Code that says "curators" can't work beside the old name, so the server runs this before its first answer instead of waiting for the daily job. Safe to run again. Take it out after the wipe. */
+export const RENAMED = `do $$ begin
+  if to_regclass('public.curators') is null and to_regclass('public.adjudicators') is not null then
+    perform pg_advisory_xact_lock(4713); if to_regclass('public.curators') is null then alter table public.adjudicators rename to curators; end if;
+  end if;
+end $$;`;
 /** Safe to run again. */
 export const schema = `
+${RENAMED}
 -- Permanent: log, nodes, receipts, checkpoints. Everything else is deletable or can be rebuilt.
 create table if not exists log (
   id bigint primary key, t text not null, kind text not null,
@@ -94,9 +101,9 @@ create table if not exists refusals (day date not null default (now() at time zo
 create table if not exists google (path text primary key, post bigint, fate text not null, said text not null, read timestamptz, t timestamptz not null default now());
 create table if not exists google_days (day date primary key, kept int not null, refused int not null, waiting int not null, other int not null);
 
--- Adjudicators: signed log entries, kept here for speed. A preset is rules as data; nothing about any adjudicator is in the code.
+-- Curators: signed log entries, kept here for speed. A preset is rules as data; nothing about any curator is in the code.
 alter table edges add column if not exists matched boolean;   -- does any sentence of src match any of dst? null until compared
-create table if not exists adjudicators (key text primary key, name text unique not null, founder boolean not null default false, log bigint not null, last bigint not null, preset jsonb, preset_log bigint);
+create table if not exists curators (key text primary key, name text unique not null, founder boolean not null default false, log bigint not null, last bigint not null, preset jsonb, preset_log bigint);
 create table if not exists list_items (owner text not null, list text not null, post bigint not null, log bigint not null, primary key (owner, list, post));
 create index if not exists list_items_post on list_items (post);
 create index if not exists log_removals on log (id) where kind in ('redact','restore');

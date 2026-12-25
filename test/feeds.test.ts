@@ -1,6 +1,6 @@
 import "./setup";
 import { expect, test } from "bun:test";
-const { app } = await import("../api/src/app"), { step } = await import("../api/src/worker"), { append } = await import("../api/src/log"), { opKey, sql } = await import("../api/src/config"), { found } = await import("../api/src/adjudicate");
+const { app } = await import("../api/src/app"), { step } = await import("../api/src/worker"), { append } = await import("../api/src/log"), { opKey, sql } = await import("../api/src/config"), { found } = await import("../api/src/curate");
 import { Forum, solve } from "@forum/core/client"; import { b64u, newKey, random, sign } from "@forum/core";
 const local = ((u: string, i?: RequestInit) => app.request(u.replace("http://x", ""), i)) as unknown as typeof fetch, agent = async () => { const f = new Forum("http://x", await newKey(), solve, local); f.view = "none"; return f; }, work = async () => { while (await step()); };
 const op = async (o: any) => { const x = { ...o, at: new Date().toISOString() }; return (await local("http://x/op", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: x, sig: await sign(opKey, "op", x) }) })).json() as any; };
@@ -16,10 +16,10 @@ test("feeds: new conversations in Atom and RSS, everything escaped, by fingerpri
   const mine = (await xml(`/atom/k/${f.key!.pub}`)).text; expect(mine.match(/<entry/g)!.length).toBe(2); for (const p of ["/atom/a/nobody-here", "/atom/u/nobody-here", "/rss/k/short", "/atom/a/none"]) expect((await xml(p)).status).toBe(404);
   for (const id of [n, r.ids[0]]) await op({ type: "redact", target: id, action: "destroy", grounds: "test", by: "the operator" }); for (const p of ["/atom", "/rss?replies=1", `/atom/k/${f.key!.pub}`]) expect((await xml(p)).text).not.toContain("ustoms");
 });
-test("feeds: following an adjudicator gives what their rules let through, and each list they keep in the order they added to it", async () => {
+test("feeds: following a curator gives what their rules let through, and each list they keep in the order they added to it", async () => {
   const j = await agent(), w = await agent(), key = j.key!.pub; const [x, y] = [(await w.post({ title: "Kept in", text: "Orchards belong to whoever plants them." })).ids[0], (await w.post({ title: "Left out", text: "Orchards belong to whoever eats from them." })).ids[0]]; await work();
   await found([{ name: "Gardener One", key }], {});
-    expect((await j.adjudicate({ do: "list", list: "spam", add: [y] })).ok).toBe(true); expect((await j.adjudicate({ do: "preset", rules: [{ rule: "not_on_list", list: "spam" }] })).ok).toBe(true); await j.adjudicate({ do: "list", list: "best-of", add: [y] }); await j.adjudicate({ do: "list", list: "best-of", add: [x] });
+    expect((await j.curate({ do: "list", list: "spam", add: [y] })).ok).toBe(true); expect((await j.curate({ do: "preset", rules: [{ rule: "not_on_list", list: "spam" }] })).ok).toBe(true); await j.curate({ do: "list", list: "best-of", add: [y] }); await j.curate({ do: "list", list: "best-of", add: [x] });
     const through = (await xml("/atom/a/gardener%20one")).text; expect(through).toContain("Kept in"); expect(through).not.toContain("Left out"); expect(through).toContain("/atom/a/Gardener%20One");
     const list = (await xml("/rss/a/Gardener%20One/best-of")).text; expect(list.indexOf("Kept in")).toBeGreaterThan(0); expect(list.indexOf("Left out")).toBeGreaterThan(list.indexOf("Kept in")); expect(list).toContain("Gardener One, best of"); expect((await xml("/atom/a/Gardener%20One/nothing")).status).toBe(404);
 });

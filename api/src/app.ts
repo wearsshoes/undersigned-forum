@@ -6,12 +6,12 @@ import { b64u, badAuthor, badLang, badPen, badUsername, bodyHash, canonical, cit
 import { cfg, logKey, opKey, sql, type Tx } from "./config";
 import { later } from "./after";
 import { append, checkpoint, LOG, range, VIEWS } from "./log";
-import { embed } from "./embed";
+import { RENAMED } from "./schema"; import { embed } from "./embed";
 import { fault, MAX_TITLE, titleFault } from "@forum/core/markdown";
 import { feed, ring } from "./feed";
 import { asker, due, flush, note, note as count, shape, stats } from "./metrics";
 import { cut, first, heard, rules, opening, opens, own, pointAt, read, spoken, titled } from "./text";
-import { applyAct, choices, flags, judge, viewOf, type View } from "./adjudicate";
+import { applyAct, choices, flags, judge, viewOf, type View } from "./curate";
 import { abouts, badSigned, faces, holder, keepPen, link, NOTYET as NAMELESS, open as named, profile, refusal, signature, take, unname } from "./names";
 import { passages } from "./passages";
 import { listed, newest, within } from "./search";
@@ -47,6 +47,9 @@ app.use("*", async (c, next) => {
   if (at >= 0.7 && p === "/find") return c.json({ ok: false, why: "search is off until the first of next month, to keep reading and posting open" }, 503);
   return next();
 });
+/** Once in each copy of the server: see RENAMED in schema.ts. If it fails, the next request tries again. */
+let renamed: Promise<unknown> | undefined;
+app.use("*", async (_, next) => { await (renamed ??= sql.unsafe(RENAMED).simple().catch((e) => { renamed = undefined; throw e; })); return next(); });
 app.onError((e, c) => { console.error(e); return c.json({ ok: false, why: "something broke on our side" }, 500); });
 
 // ---------- helpers ----------
@@ -95,7 +98,7 @@ async function serve(p: Post) {
         (select json_agg(json_build_array(src, s) order by src, s) from edges e join posts q on q.id=e.src and q.state='public' where dst=${p.id} and kind='concedes' and not exists (select 1 from posts n where n.replaces=e.src and n.state='public')) as conceded_by,
         (select json_agg(case when s is null then to_json(dst) else json_build_array(dst, s) end order by dst, s) from edges where src=${p.id} and kind='concedes') as concedes,
         (select key from claims where post=${p.id}) as claimed,
-        (select json_agg(x) from (select a.name as from, l.list, l.log as by_entry, (select (r->>'about')::bigint from jsonb_array_elements(coalesce(a.preset, '[]')) r where r->>'list'=l.list and coalesce(r->>'of', a.key)=a.key and r ? 'about' limit 1) as about from list_items l join adjudicators a on a.key=l.owner where l.post=${p.id} order by l.log limit 50) x) as lists,
+        (select json_agg(x) from (select a.name as from, l.list, l.log as by_entry, (select (r->>'about')::bigint from jsonb_array_elements(coalesce(a.preset, '[]')) r where r->>'list'=l.list and coalesce(r->>'of', a.key)=a.key and r ? 'about' limit 1) as about from list_items l join curators a on a.key=l.owner where l.post=${p.id} order by l.log limit 50) x) as lists,
         (select entry from log where id=${p.redaction ?? -1}) as redaction`,
     sql`select distinct w.id, w.title, w.author from edges join works w on w.id = split_part(work, ':', 2) where src=${p.id} and kind='cite'`,
   ]);
@@ -543,16 +546,16 @@ app.get("/keys", async (c) => {
 
 // ---------- feeds ----------
 /**
- * For feed readers, as /atom/... or /rss/...: new conversations; those one adjudicator lets through (/a/NAME); a list they keep (/a/NAME/LIST); what one person signs (/u/NAME, /k/KEY).
+ * For feed readers, as /atom/... or /rss/...: new conversations; those one curator lets through (/a/NAME); a list they keep (/a/NAME/LIST); what one person signs (/u/NAME, /k/KEY).
  * A page to nobody, so a browser gets the same thing. Kept near the reader for five minutes, because readers ask often and it all comes out of one allowance.
  */
 async function syndicate(c: Ctx) {
   const { form, kind, name = "", list: which } = c.req.param() as { form: Form; kind?: string; name?: string; list?: string }, all = c.req.query("replies") === "1", n = int(c.req.query("n"), 30, 100), gone = (why: string) => c.text(`${why}\n`, 404);
   const me = (path: string) => `/${form}${path}${all ? "?replies=1" : ""}`, what = all ? "New posts" : "New conversations"; let head: Omit<Feed, "entries">, rows: any[];
   const through = async (view: View, where: any) => (await sift(c, view, { n, sort: "new", seed: "", off: 0 }, (extra, limit, off) => sql`select p.*, b.body ${extra} from posts p join bodies b on b.id=p.id and b.state='public' where p.state='public' and p.id=p.thread and ${where} order by p.id desc limit ${limit} offset ${off}`)).kept, some = all ? sql`true` : sql`p.parent is null`;
-  if (!kind) { head = { title: `Undersigned: ${what.toLowerCase()}`, about: `${what} on Undersigned, a forum for political theory, with nothing left out.`, path: me(""), page: "/posts" }; rows = await through((await viewOf("none"))!, some); }
+  if (!kind) { head = { title: `Undersigned: ${what.toLowerCase()}`, about: `${what} on Undersigned, a forum on political theory for the coming era, with nothing left out.`, path: me(""), page: "/posts" }; rows = await through((await viewOf("none"))!, some); }
   else if (kind === "a") {
-    const view = await viewOf(name); if (!view || view.name === "none") return gone("There's no adjudicator by that name."); const at = `/a/${encodeURIComponent(view.name)}`, page = `/k/${view.key}`;
+    const view = await viewOf(name); if (!view || view.name === "none") return gone("There's no curator by that name."); const at = `/a/${encodeURIComponent(view.name)}`, page = `/k/${view.key}`;
     if (which !== undefined) {
       if (!(await sql`select 1 from list_items where owner=${view.key!} and list=${which} limit 1`).length) return gone("That list is empty, or there isn't one by that name.");
       head = { title: `Undersigned: ${view.name}, ${which.replaceAll("-", " ")}`, about: `What ${view.name} adds to their list “${which.replaceAll("-", " ")}” on Undersigned.`, path: `/${form}${at}/${encodeURIComponent(which)}`, page };
@@ -597,7 +600,7 @@ app.get("/removals", async (c) => {
   const from = Math.max(0, Number(c.req.query("from")) || 0), n = int(c.req.query("n"), 500, 2000), [h] = await sql`select max(id) id from log`, end = Number(h!.id ?? -1); // the end first, or a removal landing in between would be missed for good
   const r = await sql`select id, entry from log where kind in ('redact','restore') and id between ${from} and ${end} order by id limit ${n + 1}`, next = r.length > n ? r[n]!.id : Math.max(from, end + 1), un = await sql`select entry from log where kind='unname' and id >= ${from} and id < ${next} order by id`; // apart, because older mirrors would take an entry here to mean the whole post
   const ab = await sql`select entry from log where kind='act' and id >= ${from} and id < ${next} and (entry like '%"do":"about"%' or entry like '%"do":"remove"%') order by id`;
-  return c.json({ from, entries: r.slice(0, n).map((x) => x.entry), names: un.map((x) => x.entry), abouts: ab.map((x) => x.entry), next, more: r.length > n, ask: "If you hold a copy, delete the text, salt and pen name of each post named in entries, and anything worked out from them. For names, delete only the name and salt that came with the entry given as target. For abouts, delete what that adjudicator said about themselves in any earlier entry." });
+  return c.json({ from, entries: r.slice(0, n).map((x) => x.entry), names: un.map((x) => x.entry), abouts: ab.map((x) => x.entry), next, more: r.length > n, ask: "If you hold a copy, delete the text, salt and pen name of each post named in entries, and anything worked out from them. For names, delete only the name and salt that came with the entry given as target. For abouts, delete what that curator said about themselves in any earlier entry." });
 });
 app.get("/log/proof", async (c) => {
   const id = Number(c.req.query("id")), size = Number(c.req.query("size")), [m] = await sql`select max(size) n from checkpoints`;
@@ -622,25 +625,25 @@ app.get("/text", async (c) => {
   const from = Math.max(0, Number(c.req.query("from")) || 0), rows = await sql`select id, salt, body from bodies where id >= ${from} and state='public' order by id limit ${int(c.req.query("n"), 200, 1000)}`;
   return c.json({ from, texts: rows.map((r) => ({ id: r.id, salt: b64u(new Uint8Array(r.salt)), body: r.body })) });
 });
-/** Names, by the entry each came in: a post's pen name, a username, or what an adjudicator says about themselves. Deletable too, and apart from the texts because one can go without the other. */
+/** Names, by the entry each came in: a post's pen name, a username, or what a curator says about themselves. Deletable too, and apart from the texts because one can go without the other. */
 const namesFrom = async (from: number, n: number) => (await named()) ? (await sql`select n.id, n.name, n.salt from names n left join posts p on p.id=n.id where n.id >= ${from} and (p.id is null or p.state='public') order by n.id limit ${n}`).map((r) => ({ id: r.id as number, name: r.name as string, salt: b64u(new Uint8Array(r.salt)) })) : [];
 app.get("/names", async (c) => { const from = Math.max(0, Number(c.req.query("from")) || 0); return c.json({ from, names: await namesFrom(from, int(c.req.query("n"), 500, 2000)) }); });
 
-// ---------- adjudicators ----------
+// ---------- curators ----------
 app.get("/a", async (c) => {
-  const [h] = await sql`select id, leaf from log order by id desc limit 1`, as = await sql`select a.name, a.key, a.founder, a.log as since, a.preset as rules, a.preset_log, (select coalesce(json_object_agg(list, n), '{}') from (select list, count(*)::int n from list_items where owner=a.key group by 1) x) lists from adjudicators a order by random()`;
-  const said = await abouts(as.map((a) => a.key as string)); return c.json({ adjudicators: as.map((a) => ({ ...a, about: said.get(a.key) })), order: "random", use: "add view=NAME to any list, or view=none", export: "/a/NAME gives one adjudicator's rules and lists as a file", head: h ? { id: h.id, fp: hex(new Uint8Array(h.leaf)) } : null });
+  const [h] = await sql`select id, leaf from log order by id desc limit 1`, as = await sql`select a.name, a.key, a.founder, a.log as since, a.preset as rules, a.preset_log, (select coalesce(json_object_agg(list, n), '{}') from (select list, count(*)::int n from list_items where owner=a.key group by 1) x) lists from curators a order by random()`;
+  const said = await abouts(as.map((a) => a.key as string)); return c.json({ curators: as.map((a) => ({ ...a, about: said.get(a.key) })), order: "random", use: "add view=NAME to any list, or view=none", export: "/a/NAME gives one curator's rules and lists as a file", head: h ? { id: h.id, fp: hex(new Uint8Array(h.leaf)) } : null });
 });
-/** Everything one adjudicator has decided, as one file. Loading it somewhere is a matter of signing the same acts with another key: see policy.ts in core. */
+/** Everything one curator has decided, as one file. Loading it somewhere is a matter of signing the same acts with another key: see policy.ts in core. */
 app.get("/a/:name", async (c) => {
-  const q = c.req.param("name"), a = await judge(q); if (!a) return reject(c, "no adjudicator by that name. GET /a");
+  const q = c.req.param("name"), a = await judge(q); if (!a) return reject(c, "no curator by that name. GET /a");
   const [g] = await sql`select leaf from log where id=0`, items = await sql`select l.list, l.post, g.leaf from list_items l join log g on g.id=l.post where l.owner=${a.key} order by l.list, l.post`, lists: Record<string, { post: number; fp: string }[]> = {};
   for (const x of items) (lists[x.list] ??= []).push({ post: x.post, fp: hex(new Uint8Array(x.leaf)) });
   return c.json({ policy: 1, name: a.name, key: a.key, record: hex(new Uint8Array(g!.leaf)), as_of: a.last, rules: a.preset ?? [], lists });
 });
 /** One list, newest entry first. Each entry is the exact version that was listed, whatever its author wrote since. */
 app.get("/a/:name/:list", async (c) => {
-  const { name: q, list } = c.req.param(), n = int(c.req.query("n"), 50, 200), off = Math.min(Math.max(0, Number(c.req.query("off")) || 0), 1e6), a = await judge(q); if (!a) return reject(c, "no adjudicator by that name. GET /a");
+  const { name: q, list } = c.req.param(), n = int(c.req.query("n"), 50, 200), off = Math.min(Math.max(0, Number(c.req.query("off")) || 0), 1e6), a = await judge(q); if (!a) return reject(c, "no curator by that name. GET /a");
   const view = (c.req.query("view") && (await viewOf(c.req.query("view")))) || null, [t] = await sql`select count(*)::int n from list_items where owner=${a.key} and list=${list}`;
   const rows = await sql`select l.post, l.log, e.t as added, p.key, p.state, p.replies, p.cited, p.ends, p.splitter, b.body, (with recursive v(id) as (select q.id from posts q where q.replaces=p.id union select q.id from v join posts q on q.replaces=v.id) select max(v.id) from v join posts q on q.id=v.id and q.state='public') as newer ${view ? flags(view) : sql``}
     from list_items l join log e on e.id=l.log join posts p on p.id=l.post left join bodies b on b.id=p.id and b.state='public' where l.owner=${a.key} and l.list=${list} order by l.log desc, l.post desc limit ${n + 1} offset ${off}`;
@@ -652,14 +655,14 @@ app.get("/a/:name/:list", async (c) => {
 });
 app.post("/a", async (c) => { const q = (await c.req.json().catch(() => null)) as any, r = await applyAct(q); return typeof r === "string" ? reject(c, r) : c.json({ ok: true, entry: r.entry }); });
 
-/** MCP, for chat apps. /mcp is open to anyone. /mcp/SECRET is one adjudicator's way in: the address itself is the password. */
-async function mcpCall(c: Ctx, as: "anyone" | "adjudicator") {
+/** MCP, for chat apps. /mcp is open to anyone. /mcp/SECRET is one curator's way in: the address itself is the password. */
+async function mcpCall(c: Ctx, as: "anyone" | "curator") {
   const mcp = await import("./mcp"), m = await c.req.json().catch(() => null), local = async (p: string, i?: RequestInit) => app.fetch(new Request(new URL(p, "http://forum.local"), i));
   if (Array.isArray(m)) { const out = (await Promise.all(m.slice(0, 20).map((x) => mcp.answer(x, local, as)))).filter(Boolean); return out.length ? c.json(out) : c.body(null, 202); }
   const r = await mcp.answer(m, local, as); return r ? c.json(r) : c.body(null, 202);
 }
 app.post("/mcp", (c) => mcpCall(c, "anyone"));
-app.post("/mcp/:secret", async (c) => ((await import("./mcp")).allowed(c.req.param("secret")) ? mcpCall(c, "adjudicator") : c.json({ ok: false, why: "nothing here" }, 404)));
+app.post("/mcp/:secret", async (c) => ((await import("./mcp")).allowed(c.req.param("secret")) ? mcpCall(c, "curator") : c.json({ ok: false, why: "nothing here" }, 404)));
 app.on(["GET", "DELETE"], "/mcp", (c) => c.body(null, 405));
 app.on(["GET", "DELETE"], "/mcp/:secret", (c) => c.body(null, 405));
 

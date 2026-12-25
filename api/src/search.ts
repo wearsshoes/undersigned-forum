@@ -1,12 +1,12 @@
-// Which posts search engines are asked to list. The forum doesn't judge posts, so this goes by the adjudicators: one of them has to let a post through, and a few days have to pass first.
+// Which posts search engines are asked to list. The forum doesn't judge posts, so this goes by the curators: one of them has to let a post through, and a few days have to pass first.
 // It only decides what search engines are told. Every post stays readable, linked and in the downloads.
 import { partName, partOf, type Rule } from "@forum/core";
-import { flags, type View } from "./adjudicate";
+import { flags, type View } from "./curate";
 import { sql } from "./config";
-/** Time for adjudicators to deal with spam before a search engine sees it. A ban takes minutes here and can take months to reach a search engine. */
+/** Time for curators to deal with spam before a search engine sees it. A ban takes minutes here and can take months to reach a search engine. */
 export const WAIT_DAYS = 3;
-/** The adjudicators who have rules. One without any hasn't judged anything yet, so they don't count. */
-const views = async () => (await sql`select key, name, preset from adjudicators order by name`).map((a): View => ({ name: a.name, key: a.key, labels: [], rules: ((a.preset ?? []) as Rule[]).filter((r) => r.rule !== "pin") })).filter((v) => v.rules.length);
+/** The curators who have rules. One without any hasn't judged anything yet, so they don't count. */
+const views = async () => (await sql`select key, name, preset from curators order by name`).map((a): View => ({ name: a.name, key: a.key, labels: [], rules: ((a.preset ?? []) as Rule[]).filter((r) => r.rule !== "pin") })).filter((v) => v.rules.length);
 /** Who lets post p through, as a list of names. A post still waiting to be compared isn't through. */
 const passedBy = (vs: View[]) => vs.map((v) => sql`(select case when ${v.rules.reduce((acc: any, _, i) => sql`${acc} and ${sql(`f${i}`)} = 'ok'`, sql`true`)} then ${v.name}::text end from (select 1 ${flags(v)}) x)`).reduce((acc: any, x) => sql`${acc}, ${x}`, sql`null::text`);
 export interface Listed { id: number; since: Date; by: string[] }

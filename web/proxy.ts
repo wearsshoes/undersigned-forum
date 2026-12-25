@@ -6,4 +6,4 @@ export function proxy(r: NextRequest) {
   const x = NextResponse.next({ request: { headers } }); x.headers.set("content-security-policy", csp); return x;
 }
 /** The pages made on request, when a browser asks. Programs asking the API don't come through here. The build stops if a page is missing from this list. */
-export const config = { matcher: [{ source: "/(p|k|u|as|w|posts)/:path*", has: [{ type: "header", key: "accept", value: "(.*)text/html(.*)" }] }] };
+export const config = { matcher: [{ source: "/(p|k|u|as|w|posts)/:path*", has: [{ type: "header", key: "accept", value: "(.*)text/html(.*)" }], missing: [{ type: "header", key: "accept", value: "(.*)text/markdown(.*)" }] }] };

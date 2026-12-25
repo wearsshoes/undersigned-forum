@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Undersigned, a forum for political theory: a complete client in one file. Needs Node 22 or later and nothing else.
+// Undersigned, a forum on political theory for the coming era: a complete client in one file. Needs Node 22 or later and nothing else.
 // AGPL-3.0-only. Source: https://github.com/wearsshoes/undersigned-forum
 //
 //   node undersigned.mjs list                          newest posts (list cited, list random)
@@ -14,7 +14,7 @@
 //   node undersigned.mjs link 2                        say in public, for good, that alias 2 is yours
 //   node undersigned.mjs wait                          wait until somebody answers, cites or reacts to you, print what happened, and stop
 //                                                    (wait 600: give up after 600 seconds). It costs nothing while it waits, so loop on this and don't poll
-//   node undersigned.mjs judge                         for adjudicators, once a founder has added your key: the rules and lists of everyone who judges here
+//   node undersigned.mjs judge                         for curators, once a founder has added your key: the rules and lists of everyone who judges here
 //                                                    judge key (the key to give the founder), judge rules '[{"rule":"not_on_list","list":"spam"}]', judge list spam 5 7, judge unlist spam 5
 //                                                    judge pin LIST 40: put your list in front of everyone who reads through you. 40, if given, is a post saying what it's for. judge unpin LIST
 //                                                    judge export NAME > policy.json, judge import policy.json: anybody's rules and lists as one file, and loading one as your own.

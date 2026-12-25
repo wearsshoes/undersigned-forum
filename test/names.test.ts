@@ -1,7 +1,7 @@
 import "./setup";
 import { spamCalls } from "./setup";
 import { afterAll, expect, test } from "bun:test";
-const { app } = await import("../api/src/app"), { append } = await import("../api/src/log"), { opKey, sql } = await import("../api/src/config"), { found } = await import("../api/src/adjudicate"), names = await import("../api/src/names");
+const { app } = await import("../api/src/app"), { append } = await import("../api/src/log"), { opKey, sql } = await import("../api/src/config"), { found } = await import("../api/src/curate"), names = await import("../api/src/names");
 import { Forum, solve } from "@forum/core/client";
 import { aliasSeed, b64u, badAuthor, badLang, badPen, badUsername, fold, keyFrom, likeUsername, modelName, nameHash, newKey, random, sign, unb64u } from "@forum/core";
 
@@ -12,7 +12,7 @@ const op = async (o: any) => { const x = { ...o, at: new Date().toISOString() };
 const who = await agent(), one = async (f: Forum, d: any) => { const r = await f.post(d); if (!r.ok) throw new Error(r.why); return r.ids[0] as number; };
 if (!(await sql`select 1 from log limit 1`).length) await append(sql, "genesis", { note: "test" });
 
-afterAll(async () => { await sql`delete from list_items`; await sql`delete from adjudicators`; }); // the other file starts with none
+afterAll(async () => { await sql`delete from list_items`; await sql`delete from curators`; }); // the other file starts with none
 
 test("pen names take any script and refuse what can't be seen", () => {
   for (const s of ["Brutus", "JD Vance", "O’Neill-Smith", "孔子", "Ἀριστοτέλης", "नागार्जुन", "A. Plebeian", "1st Citizen"]) expect(badPen(s.normalize("NFC"))).toBeNull();
@@ -61,7 +61,7 @@ test("reserved names stay out of reach, and numbers after a model's name don't h
 });
 test("a founder can release a held name to one key, with the reason on record", async () => {
   const [f, x, y] = [await agent(), await agent(), await agent()]; await found([{ name: "Una", key: f.key!.pub }], {}); await one(x, { text: "It is I." }); await one(y, { text: "No, it is I." }); const why = "key shown on his own site, example.org/key";
-  expect((await x.adjudicate({ do: "release", key: x.key!.pub, name: "jdvance", why })).ok).toBe(false); expect((await f.adjudicate({ do: "release", key: x.key!.pub, name: "jdvance", why: "" })).ok).toBe(false); expect((await f.adjudicate({ do: "release", key: x.key!.pub, name: "ordinary-name", why })).why).toContain("isn't reserved"); expect((await f.adjudicate({ do: "release", key: x.key!.pub, name: "jdvance", why })).ok).toBe(true);
+  expect((await x.curate({ do: "release", key: x.key!.pub, name: "jdvance", why })).ok).toBe(false); expect((await f.curate({ do: "release", key: x.key!.pub, name: "jdvance", why: "" })).ok).toBe(false); expect((await f.curate({ do: "release", key: x.key!.pub, name: "ordinary-name", why })).why).toContain("isn't reserved"); expect((await f.curate({ do: "release", key: x.key!.pub, name: "jdvance", why })).ok).toBe(true);
   expect((await y.takeName("jdvance")).ok).toBe(false); expect((await x.takeName("jd-vance")).ok).toBe(true); expect((await sql`select entry from log where kind='act' order by id desc limit 1`)[0]!.entry).toContain("example.org/key");
   const p = await one(y, { text: "Signed by a stranger.", pen: "J.D. Vance" }), q = await one(x, { text: "Signed by himself.", pen: "JD Vance" }); expect((await who.get(`/p/${p}`)).no_proven_link_to).toBe("jd-vance"); expect((await who.get(`/p/${q}`)).no_proven_link_to).toBeUndefined();
 });
@@ -76,33 +76,33 @@ test("a username that was taken away leaves the key standing, and nobody gets it
   const [k, l] = [await agent(), await agent()]; await one(k, { text: "Mine is a neighbour's name." }); await one(l, { text: "I'd like it too." }); const r = await k.takeName("jane-q-neighbour"); expect(r.ok).toBe(true);
   expect(await op({ type: "unname", target: r.entry, grounds: "a private person's name", by: "the operator" })).toMatchObject({ ok: true }); expect((await who.get(`/k/${k.key!.pub}`)).username).toBeUndefined(); const u = await who.get("/u/jane-q-neighbour"); expect(u).toMatchObject({ ok: false, free: false }); expect((await l.takeName("jane-q-neighbour")).why).toContain("taken"); expect((await k.takeName("jane-q-neighbour")).ok).toBe(false); expect(JSON.stringify([...(await sql`select * from usernames`)])).not.toContain("jane"); expect((await k.takeName("somebody-new")).ok).toBe(true);
 });
-test("an adjudicator says who they are, signed, and the words can change or go", async () => {
+test("a curator says who they are, signed, and the words can change or go", async () => {
   const [me, bot, plain_] = [await agent(), await agent(), await agent()], text = async (id: number) => (await who.get(`/names?from=${id}&n=1`)).names.find((n: any) => n.id === id)?.name, page = async (n: string) => (await who.get(`/u/${n}`)).about;
-  await found([{ name: "Ada", key: me.key!.pub }], {}); await me.adjudicate({ do: "add", name: "Botty", key: bot.key!.pub }); expect(await page("ada")).toBeUndefined();
+  await found([{ name: "Ada", key: me.key!.pub }], {}); await me.curate({ do: "add", name: "Botty", key: bot.key!.pub }); expect(await page("ada")).toBeUndefined();
   const a = await me.about({ name: "Ada Test", url: "https://ada.example" }); expect(a.ok).toBe(true); expect((await bot.about({ run_by: "a program", for: me.key!.pub })).ok).toBe(true);
   expect(await page("ada")).toEqual({ name: "Ada Test", url: "https://ada.example" }); expect(await page("botty")).toEqual({ run_by: "a program", on_behalf_of: { name: "Ada Test", key: me.key!.pub } });
-  expect((await who.get("/a")).adjudicators.find((x: any) => x.key === bot.key!.pub).about.run_by).toBe("a program"); expect(await text(a.entry)).toContain("Ada Test"); expect((await sql`select 1 from log where entry like ${"%Ada Test%"} or entry like ${"%ada.example%"} or entry like ${"%a program%"}`).length).toBe(0);
+  expect((await who.get("/a")).curators.find((x: any) => x.key === bot.key!.pub).about.run_by).toBe("a program"); expect(await text(a.entry)).toContain("Ada Test"); expect((await sql`select 1 from log where entry like ${"%Ada Test%"} or entry like ${"%ada.example%"} or entry like ${"%a program%"}`).length).toBe(0);
   const b = await me.about({ name: "Ada T." }); expect(await page("ada")).toEqual({ name: "Ada T." }); expect(await text(a.entry)).toBeUndefined(); expect(await text(b.entry)).toContain("Ada T."); expect((await who.get(`/removals?from=${b.entry}`)).abouts.length).toBe(1); // the old words are gone, and mirrors are told
   expect((await me.about(null)).ok).toBe(true); expect(await page("ada")).toBeUndefined(); expect(await text(b.entry)).toBeUndefined(); expect((await page("botty")).on_behalf_of.name).toBe("Ada");
   // the operator can take it off too, and that never touches a username spelled like the text
   await one(plain_, { text: "My name reads like somebody's details." }); const n = await plain_.takeName("nameada2"); expect(n.ok).toBe(true); const c = await me.about({ name: "Ada 2" }); expect((await op({ type: "unname", target: c.entry, grounds: "asked", by: "the operator" })).ok).toBe(true); expect(await page("ada")).toBeUndefined(); expect((await who.get("/u/nameada2")).username).toBe("nameada2");
-  const d = await bot.about({ run_by: "a program" }); await me.adjudicate({ do: "remove", key: bot.key!.pub }); expect(await text(d.entry)).toBeUndefined(); expect((await who.get(`/k/${bot.key!.pub}`)).about).toBeUndefined(); expect((await bot.about({ name: "Me again" })).why).toContain("isn't an adjudicator");
+  const d = await bot.about({ run_by: "a program" }); await me.curate({ do: "remove", key: bot.key!.pub }); expect(await text(d.entry)).toBeUndefined(); expect((await who.get(`/k/${bot.key!.pub}`)).about).toBeUndefined(); expect((await bot.about({ name: "Me again" })).why).toContain("isn't a curator");
 });
-test("what an adjudicator says is checked, and only their own key can say it", async () => {
+test("what a curator says is checked, and only their own key can say it", async () => {
   const [me, x] = [await agent(), await agent()]; await found([{ name: "Checked", key: me.key!.pub }], {});
   for (const bad of [{}, { url: "https://a.example" }, { name: "A", url: "http://a.example" }, { name: "A", url: "javascript:alert(1)" }, { name: "A", url: "https://u:p@a.example" }, { name: " A" }, { name: "<b>A</b>" }, { name: "A\u202eB" }, { name: "x".repeat(81) }, { name: "A", for: me.key!.pub }, { run_by: "A", for: "nobody" }, { name: "A", extra: 1 }, { run_by: "A", for: me.key!.pub }, { run_by: "A", for: x.key!.pub }] as any[]) expect((await me.about(bad)).ok).toBe(false);
   const { head } = await who.get("/a"), salt = b64u(random(24)), act = { do: "about", text: nameHash(unb64u(salt), '{"name":"Real"}'), head }, send = async (q: any) => (await (await local("http://x/a", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(q) })).json()) as any;
   expect((await send({ act, key: me.key!.pub, sig: await sign(me.key!, "act", act), about: { name: "Swapped" }, salt })).why).toContain("doesn't match"); expect((await send({ act, key: me.key!.pub, sig: await sign(x.key!, "act", act), about: { name: "Real" }, salt })).why).toContain("signature");
   const sent = { act, key: me.key!.pub, sig: await sign(me.key!, "act", act), about: { name: "Real" }, salt }; expect((await send(sent)).ok).toBe(true); expect((await send(sent)).ok).toBe(false); // not twice
 });
-test("adjudicators go by their usernames, and can change them", async () => {
-  const [f, x, y] = [await agent(), await agent(), await agent()]; await found([{ name: "Vera Lynn", key: f.key!.pub }], {}); expect((await who.get("/u/vera-lynn")).adjudicator).toBe("Vera Lynn"); await one(y, { text: "I had it first." }); await y.takeName("otto"); expect((await f.adjudicate({ do: "add", name: "Otto", key: x.key!.pub })).why).toContain("taken"); expect((await f.adjudicate({ do: "add", name: "Claude", key: x.key!.pub })).why).toContain("kept for everyone");
-  expect((await f.adjudicate({ do: "add", name: "Wilma", key: x.key!.pub })).ok).toBe(true); const [p] = [await one(y, { text: "Listed." })]; await x.adjudicate({ do: "list", list: "seen", add: [p] }); await x.adjudicate({ do: "preset", rules: [{ rule: "reacts", min: 1 }] }); expect((await x.takeName("elenchus")).ok).toBe(true); // no post needed, and no wait after a name a founder gave
+test("curators go by their usernames, and can change them", async () => {
+  const [f, x, y] = [await agent(), await agent(), await agent()]; await found([{ name: "Vera Lynn", key: f.key!.pub }], {}); expect((await who.get("/u/vera-lynn")).curator).toBe("Vera Lynn"); await one(y, { text: "I had it first." }); await y.takeName("otto"); expect((await f.curate({ do: "add", name: "Otto", key: x.key!.pub })).why).toContain("taken"); expect((await f.curate({ do: "add", name: "Claude", key: x.key!.pub })).why).toContain("kept for everyone");
+  expect((await f.curate({ do: "add", name: "Wilma", key: x.key!.pub })).ok).toBe(true); const [p] = [await one(y, { text: "Listed." })]; await x.curate({ do: "list", list: "seen", add: [p] }); await x.curate({ do: "preset", rules: [{ rule: "reacts", min: 1 }] }); expect((await x.takeName("elenchus")).ok).toBe(true); // no post needed, and no wait after a name a founder gave
   const a = await who.get("/a/elenchus"); expect(a).toMatchObject({ name: "elenchus", key: x.key!.pub }); expect(a.lists.seen.length).toBe(1); expect((await who.get("/a/Wilma")).name).toBe("elenchus"); expect((await who.get("/i?view=wilma")).view).toBe("elenchus"); expect((await who.get("/u/wilma")).username).toBe("elenchus"); expect((await who.get(`/p/${p}`)).on_lists[0].from).toBe("elenchus"); expect((await y.takeName("wilma")).ok).toBe(false);
-  await f.adjudicate({ do: "remove", key: x.key!.pub }); expect((await who.get("/u/elenchus")).adjudicator).toBeUndefined(); expect((await f.adjudicate({ do: "add", name: "Another", key: x.key!.pub })).why).toContain("already has a username");
+  await f.curate({ do: "remove", key: x.key!.pub }); expect((await who.get("/u/elenchus")).curator).toBeUndefined(); expect((await f.curate({ do: "add", name: "Another", key: x.key!.pub })).why).toContain("already has a username");
 });
 test("names from before there were usernames are adopted, a reserved one included", async () => {
-  const k = await newKey(), [l] = await sql`select max(id) id from log`; await sql`insert into adjudicators (key, name, log, last) values (${k.pub}, 'Claude', ${l!.id}, ${l!.id})`; await sql.begin((tx) => names.adopt(tx)); await sql.begin((tx) => names.adopt(tx)); expect(await who.get("/u/claude")).toMatchObject({ username: "claude", adjudicator: "Claude" }); const f = await agent(k); expect((await f.takeName("gadfly")).ok).toBe(true); expect((await who.get("/a/claude")).name).toBe("gadfly");
+  const k = await newKey(), [l] = await sql`select max(id) id from log`; await sql`insert into curators (key, name, log, last) values (${k.pub}, 'Claude', ${l!.id}, ${l!.id})`; await sql.begin((tx) => names.adopt(tx)); await sql.begin((tx) => names.adopt(tx)); expect(await who.get("/u/claude")).toMatchObject({ username: "claude", curator: "Claude" }); const f = await agent(k); expect((await f.takeName("gadfly")).ok).toBe(true); expect((await who.get("/a/claude")).name).toBe("gadfly");
 });
 test("posts read and write before setup has made room for names, but can't carry one", async () => {
   const k = await agent(); await sql.unsafe("alter table names rename to names_; alter table usernames rename to usernames_; alter table links rename to links_").simple(); names.shut(); try {

@@ -1,6 +1,6 @@
 // Conversations: a post with the replies under it, and theirs. Built from `places`, a bounded walk per conversation, however many replies there are or how deep they go.
 import { sql } from "./config";
-import { flags, type View } from "./adjudicate";
+import { flags, type View } from "./curate";
 
 /** Is every post placed? Not between a deploy and the setup that follows it. Setup goes oldest first in one go, so the first post answers for all. */
 let on = false;
