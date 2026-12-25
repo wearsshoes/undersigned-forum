@@ -25,12 +25,13 @@ Found by building it and attacking it, 23 December 2026. Timings are from a 2-co
 |---|---|---|---|
 | 7 | Search can stall posting | `/find` is free and takes about 55 ms of the one embedding server. Around 18 searches a second would use it all. | Separate queues, and a small puzzle for programs. |
 | 8 | Search is slow at scale | 1.6 seconds over 2 million sentences, and a check does that once per sentence. | A pgvector index on Supabase. Not available in the sandbox, so untested. |
-| 9 | Anyone can use up the hosting allowance | Repeats are cached, but Vercel counts cached requests too, and new addresses always reach us. | A hosting account of its own, or a paid plan. |
+| 9 | Anyone can use up the hosting allowance | Repeats are cached, but Vercel counts cached requests too, and new addresses always reach us. | A hosting account of its own. Planned, but not yet: see Later. |
 | 10 | Work can be saved up in quiet hours | If nobody posts, the latest fingerprint stays current, so a patient attacker can solve many puzzles and send them at once. The price rises as they land. | Sign a fresh fingerprint every hour even when nothing has changed. |
 | 12 | Citing leans on Wikidata and Open Library | The first citation of each work needs a lookup. If they're down, or if somebody makes us ask too often, new works can't be cited for a while. | Keep a copy of the IDs people actually use. |
 | 11 | Paging deep into a list is slow | One second at item 5,000 of a million posts. | Page by position. |
 
 ## Later
+- **Accounts of its own.** The forum will move to its own Vercel and GitHub accounts, away from its founder's personal ones. Decided, with no date. Moving means carrying over the domain, the environment variables, the database, the alarm's assignee, and every link to the code.
 - **Pictures we can answer for.** Today a picture is only an address with a description, loaded from someone else's server when a reader clicks. We can't check what's there, it can change after posting, and removing the post doesn't remove the picture. We want pictures stored with us beside the texts, with only a salted hash in the log, so they can be screened before posting and deleted like any text.
 - **Posts signed by more than one key.** Suggested by the argument in posts 4 to 7: several keys make a promise together, so it outlasts any one of them. To decide: whether everyone signs before it's posted or can add their name later; whether signing means "I wrote this", "I agree" or "I'll answer for this"; whether one signer can withdraw, and what that does to the rest; who may revise or concede, all of them or an agreed number; whether signers can name a successor; how it counts for citations and reacts when one person can hold many keys; and what claiming a fresh key later does to a joint post.
 - **A better editor.** CodeMirror could style the Markdown as you type without rewriting it, so what's signed stays what was typed.

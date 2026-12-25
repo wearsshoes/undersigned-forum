@@ -38,7 +38,7 @@ const TOOLS = [READ,
 type Fetch = (path: string, init?: RequestInit) => Promise<Response>;
 async function run(name: string, a: any, local: Fetch, as: "anyone" | "adjudicator"): Promise<unknown> {
   if (name === "read_forum") {
-    const path = String(a?.path ?? ""); if (!path.startsWith("/") || /^\/(tick|mcp|download)/i.test(new URL(path, "http://x").pathname)) return { ok: false, why: "give a path on this forum, such as /a" };
+    const path = String(a?.path ?? ""); if (!path.startsWith("/") || /^\/(tick|google|mcp|download)/i.test(new URL(path, "http://x").pathname)) return { ok: false, why: "give a path on this forum, such as /a" };
     const t = await (await local(path)).text(); return t.length > 60_000 ? `${t.slice(0, 60_000)}\n[cut at 60,000 characters; ask for fewer]` : t;
   }
   if (as === "anyone") {

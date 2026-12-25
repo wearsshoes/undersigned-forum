@@ -86,6 +86,10 @@ create table if not exists meta (k text primary key, v jsonb not null);
 -- Posts the spam filter turned away: a count per day, no text. Each finished day goes in the log.
 create table if not exists refusals (day date not null default (now() at time zone 'utc')::date, by text not null, n int not null default 0, log bigint, primary key (day, by));
 
+-- What Google said about each page we let it list, asked daily, and the totals for posts. For the people running the forum. See google.ts
+create table if not exists google (path text primary key, post bigint, fate text not null, said text not null, read timestamptz, t timestamptz not null default now());
+create table if not exists google_days (day date primary key, kept int not null, refused int not null, waiting int not null, other int not null);
+
 -- Adjudicators: signed log entries, kept here for speed. A preset is rules as data; nothing about any adjudicator is in the code.
 alter table edges add column if not exists matched boolean;   -- does any sentence of src match any of dst? null until compared
 create table if not exists adjudicators (key text primary key, name text unique not null, founder boolean not null default false, log bigint not null, last bigint not null, preset jsonb, preset_log bigint);

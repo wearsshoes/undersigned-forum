@@ -614,6 +614,10 @@ app.get("/tick", async (c) => { c.set("own", true);
   const w = await import("./worker"), jobs = await w.tick(45_000), size = (await w.tidy())?.size ?? null; await (await import("./health")).beat(); return c.json({ ok: true, started, jobs, checkpoint: size });
 });
 
+/** Also on a schedule: ask Google what it kept. web/app/api/google gives it five minutes. */
+app.get("/google", async (c) => { c.set("own", true); return cfg.cron && c.req.header("authorization") === `Bearer ${cfg.cron}` ? c.json(await (await import("./google")).look(230_000)) : c.json({ ok: false }, 401); });
+app.get("/google/report", async (c) => { c.set("own", true); return cfg.cron && c.req.header("authorization") === `Bearer ${cfg.cron}` ? c.json(await (await import("./google")).report()) : c.json({ ok: false }, 401); });
+
 // ---------- the operator ----------
 app.post("/op", async (c) => {
   const q = (await c.req.json().catch(() => null)) as any, op = q?.op;

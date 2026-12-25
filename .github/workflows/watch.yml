@@ -4,7 +4,7 @@ name: Watch
 on:
   schedule: [{ cron: "7,22,37,52 * * * *" }]
   workflow_dispatch: { inputs: { test: { description: "Raise a test alarm. The next look closes it", type: boolean, default: false } } }
-  push: { paths: [tools/watch.mjs, .github/workflows/watch.yml] }
+  push: { branches: [main], paths: [tools/watch.mjs, .github/workflows/watch.yml] } # not other branches, whose changes aren't live yet
 permissions: { contents: read, issues: write }
 concurrency: { group: watch }
 jobs:
