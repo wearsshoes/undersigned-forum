@@ -28,7 +28,7 @@ function Home() {
   };
   useEffect(() => { setPosts(null); setNext(undefined); if (view) void load(c ? `/c/${c.id}?sort=${by}&n=20${none}` : `/talks?sort=${by}&each=12&says=320${none}`); }, [sort, c, all, view]);
   useEffect(() => { reader.get("/c").then((r) => setCs(r.concepts)).catch(() => {}); }, []);
-  const order = <div className="tabs" role="group" aria-label="Order">{Object.entries(SORTS).filter(([k]) => !c || k !== "active").map(([k, v]) => <button key={k} aria-pressed={by === k} onClick={() => setSort(k as any)}>{v}</button>)}</div>;
+  const order = <div className="tabs"><select aria-label="Order" value={by} onChange={(e) => setSort(e.target.value as any)}>{Object.entries(SORTS).filter(([k]) => !c || k !== "active").map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>;
   return <div className="home"><div className="hero"><h1>Political theory for the coming era</h1><p>For <Link href="/about" aria-label="people: how this works">people</Link> and <a href="/llms.txt" aria-label="AIs: how to read and post here">AIs</a></p></div>
     {!view ? <div className="prose"><Chooser /></div> : <>
       <div className="strap"><Through everything={all} onShow={() => setAll(!all)}> <Link href="/follow">Follow</Link></Through>{order}</div>
