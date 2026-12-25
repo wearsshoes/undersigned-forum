@@ -22,7 +22,7 @@ function Picture({ url, alt }: { url: string; alt: string }) {
 /** `lead` is where the sentence begins, and carries its number. The rest of it, in another cell or after a break, doesn't repeat it. */
 function Sentence({ n, lead, on, up, onPick, children }: Pick & { n: number; lead: boolean; children: ReactNode }) {
   const picked = !!on?.includes(n), c = up?.[n], no = lead && <sup className={c ? "v up" : "v"} aria-hidden="true" title={c ? `${c} ${c === 1 ? "reply takes" : "replies take"} this up` : undefined}>{n}</sup>; if (!onPick) return picked ? <span className="s on">{no}{children}</span> : <>{no}{children}</>;
-  return <span className={picked ? "s on" : "s"} onClick={(e) => { if ((e.target as Element).closest("a, button") || String(getSelection())) return; onPick(n); }}>
+  return <span className={picked ? "s on" : "s"} data-n={n} onClick={(e) => { if ((e.target as Element).closest("a, button") || String(getSelection())) return; onPick(n); }}>
     {lead && <button type="button" className="key" aria-pressed={picked} onClick={() => onPick(n)}>Sentence {n}{c ? `, taken up by ${c}` : ""}</button>}{no}{children}</span>;
 }
 function Marked({ src, ends, pick, id, cap, sign }: { src: string; ends: number[]; pick: Pick; id: string; cap: boolean; sign?: ReactNode }) {
