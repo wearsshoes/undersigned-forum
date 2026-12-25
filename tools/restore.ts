@@ -4,7 +4,7 @@
 //   --rehearse tries it out without the keys. The result reads fine but can't be carried on.
 // Everything is checked before it's kept: each text against its post, and the whole against the fingerprint the forum signed.
 // What a public copy can't bring back: the text of hidden posts, unsigned reacts, which posts a view receipt was for, and the usage counts.
-import { b64u, bodyHash, canonical, hex, leafHash, SPLITTER, unb64u, unhex, utf8, verify, type Body } from "@forum/core";
+import { b64u, bodyHash, canonical, hex, leafHash, unb64u, unhex, utf8, verify, type Body, type Splitter } from "@forum/core";
 import { logKey, sql } from "../api/src/config"; import { addLeaves, LOG, range, VIEWS } from "../api/src/log"; import { schema } from "../api/src/schema"; import { read } from "../api/src/text"; import { recount } from "../api/src/app"; import { adopt, open, plain, settle } from "../api/src/names"; import { fold, nameHash } from "@forum/core"; import { work } from "../api/src/works";
 const rehearse = process.argv.includes("--rehearse"), from = process.argv.slice(2).find((x) => !x.startsWith("--"))?.replace(/\/$/, ""); const stop = (why: string): never => { console.error(why); process.exit(1); };
 if (!from) stop("usage: DATABASE_URL=postgres://... bun tools/restore.ts https://the-forum-or-a-witness");
@@ -22,7 +22,7 @@ const names = new Map<number, { name: string; salt: Uint8Array }>(); { const has
 const nameless: number[] = [], unnamed = new Set<number>(); const lost: number[] = [], gone = new Set<number>(), removedBy = new Map<number, number>(), works = new Set<string>();
 for (const e of entries) { const x = JSON.parse(e); if (x.kind === "redact") { gone.add(x.op.target); removedBy.set(x.op.target, x.id); } if (x.kind === "restore") { gone.delete(x.op.target); removedBy.delete(x.op.target); } }
 await sql.begin(async (tx) => {
-  let markdown = false; await open(tx); const E = entries.map((e) => JSON.parse(e)); for (const x of E) if (x.kind === "unname") unnamed.add(x.op.target);
+  let cuts: Splitter = "s1"; await open(tx); const E = entries.map((e) => JSON.parse(e)); for (const x of E) if (x.kind === "unname") unnamed.add(x.op.target);
   /** The name that came with an entry, checked, or null if it was taken away or this copy never had it. */
   const nameOf = async (id: number, hash: string) => { const n = names.get(id); if (!n) { if (!unnamed.has(id) && !gone.has(id)) nameless.push(id); return null; } if (unnamed.has(id) || gone.has(id) || nameHash(n.salt, n.name) !== hash) throw new Error(`the name on entry ${id} ${unnamed.has(id) || gone.has(id) ? "should be gone" : "was altered"}`); await tx`insert into names (id, name, salt) values (${id}, ${n.name}, ${Buffer.from(n.salt)})`; return n.name; };
   const leaves = entries.map((e) => leafHash(utf8(e)));
@@ -33,12 +33,12 @@ await sql.begin(async (tx) => {
   await tx`insert into checkpoints ${(tx as any)({ size: cp.size, root: cp.root, rsize: cp.rsize, rroot: cp.rroot, t: cp.t, sig: cp.sig })}`;
   const by = new Map<string, { id: number; thread: number }>(), thread = new Map<number, number>();
   for (const x of E) {
-    if (x.kind === "genesis") { markdown = x.splitter === SPLITTER; for (const f of x.founders ?? []) await tx`insert into adjudicators (key, name, founder, log, last) values (${f.key}, ${f.name}, true, ${x.id}, ${x.id})`; await adopt(tx); }
+    if (x.kind === "genesis") { cuts = x.splitter ?? "s1"; for (const f of x.founders ?? []) await tx`insert into adjudicators (key, name, founder, log, last) values (${f.key}, ${f.name}, true, ${x.id}, ${x.id})`; await adopt(tx); }
     if (x.kind === "username") { const n = await nameOf(x.id, x.username.name); if (n) await settle(tx, x.username.key, n, x.id, x.t, true); }
     if (x.kind === "link") await tx`insert into links (main, alias, log) values (${x.link.main}, ${x.link.alias}, ${x.id})`;
-    if (x.kind === "rules") markdown = true;
+    if (x.kind === "rules") cuts = x.op.splitter;
     if (x.kind === "post") {
-      const p = x.post, t = texts.get(x.id), rules = markdown ? "s2" : "s1", b = t && (JSON.parse(t.body) as Body); if (b && (gone.has(x.id) || bodyHash(t!.salt, b) !== p.body)) throw new Error(`the text of post ${x.id} ${gone.has(x.id) ? "should be gone" : "was altered"}`); if (!b && !gone.has(x.id)) lost.push(x.id);
+      const p = x.post, t = texts.get(x.id), rules = cuts, b = t && (JSON.parse(t.body) as Body); if (b && (gone.has(x.id) || bodyHash(t!.salt, b) !== p.body)) throw new Error(`the text of post ${x.id} ${gone.has(x.id) ? "should be gone" : "was altered"}`); if (!b && !gone.has(x.id)) lost.push(x.id);
       const prev = p.continues === undefined ? undefined : typeof p.continues === "string" ? by.get(`${p.key} ${p.continues}`)! : { id: p.continues, thread: thread.get(p.continues)! }; by.set(`${p.key} ${p.body}`, { id: x.id, thread: prev?.thread ?? x.id }); thread.set(x.id, prev?.thread ?? x.id);
       if (b) await tx`insert into bodies (id, salt, body) values (${x.id}, ${Buffer.from(t!.salt)}, ${canonical(b)})`;
       await tx`insert into posts (id, key, t, hash, parent, ps, continues, thread, replaces, seal, ends, splitter, state, redaction) values (${x.id}, ${p.key}, ${x.t}, ${p.body}, ${p.parent ?? null}, ${p.ps ?? null}, ${prev?.id ?? null}, ${prev?.thread ?? x.id}, ${p.replaces ?? null}, ${p.seal ?? null}, ${b ? read(b.text, rules).map((u) => u.end) : []}, ${rules}, ${b ? "public" : "redacted"}, ${removedBy.get(x.id) ?? null})`;

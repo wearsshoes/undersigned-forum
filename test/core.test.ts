@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { bodyHash, canonical, consistencyProof, hex, inclusionProof, leafHash, newKey, nodeHash, random, rootOf, sign, split, squash, utf8, verify, verifyConsistency, verifyInclusion, type Range } from "@forum/core";
+import { reread, units } from "@forum/core/markdown";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 const leaves = Array.from({ length: 70 }, (_, i) => leafHash(utf8("entry " + i)));
@@ -32,4 +33,35 @@ test("splitter cases", () => {
   expect(n("First, e.g. taxes. Then \"why?\" he asked. End.")).toEqual(["First, e.g. taxes.", "Then \"why?\" he asked.", "End."]);
   expect(n("One paragraph\n\nAnother paragraph")).toEqual(["One paragraph", "Another paragraph"]);
   expect(n("你好。世界。")).toEqual(["你好。", "世界。"]);
+});
+test("sentences end where they do in the language they're in", () => {
+  const cases: [string, string, string[]][] = [
+    ["ar","من وافق على ذلك؟ لا أحد. لكنه يلزمهم جميعا.",["من وافق على ذلك؟","لا أحد.","لكنه يلزمهم جميعا."]],
+    ["ar doubt","قال إنه حر (؟) ثم سكت. انتهى.",["قال إنه حر (؟) ثم سكت.","انتهى."]],
+    ["ar quote","قال: «من يحكم؟» ثم سكت. انتهى.",["قال: «من يحكم؟»","ثم سكت.","انتهى."]],
+    ["ar ؟!","حقا؟! نعم.",["حقا؟!","نعم."]],["ar !؟","حقا!؟ نعم.",["حقا!؟","نعم."]],
+    ["fa","چه کسی موافقت کرد؟ هیچ کس. «چرا؟» پرسید.",["چه کسی موافقت کرد؟","هیچ کس.","«چرا؟»","پرسید."]],
+    ["ur","کس نے اتفاق کیا؟ کسی نے نہیں۔ لیکن یہ سب پر لازم ہے۔",["کس نے اتفاق کیا؟","کسی نے نہیں۔","لیکن یہ سب پر لازم ہے۔"]],
+    ["ur initials","ایم۔کیو۔ایم ایک جماعت ہے۔ یہ پرانی ہے۔",["ایم۔کیو۔ایم ایک جماعت ہے۔","یہ پرانی ہے۔"]],
+    ["hi","किसने सहमति दी? किसी ने नहीं। लेकिन यह सबको बाँधता है।",["किसने सहमति दी?","किसी ने नहीं।","लेकिन यह सबको बाँधता है।"]],
+    ["hi tight","किसी ने नहीं।लेकिन यह बाँधता है।",["किसी ने नहीं।","लेकिन यह बाँधता है।"]],
+    ["bn","কেউ রাজি হয়নি। তবু সবাই বাধ্য।",["কেউ রাজি হয়নি।","তবু সবাই বাধ্য।"]],
+    ["he","מי הסכים לזה? אף אחד. אבל זה מחייב.",["מי הסכים לזה?","אף אחד.","אבל זה מחייב."]],
+    ["hy","Ոչ ոք չհամաձայնեց։ Բայց դա պարտադիր է։",["Ոչ ոք չհամաձայնեց։","Բայց դա պարտադիր է։"]],
+    ["am","ማንም አልተስማማም። ግን ግዴታ ነው።",["ማንም አልተስማማም።","ግን ግዴታ ነው።"]],
+    ["my","ဘယ်သူမှ သဘောမတူဘူး။ ဒါပေမဲ့ လိုက်နာရတယ်။",["ဘယ်သူမှ သဘောမတူဘူး။","ဒါပေမဲ့ လိုက်နာရတယ်။"]],
+    ["zh","谁同意了？没有人。他说：“不。”然后走了。",["谁同意了？","没有人。","他说：“不。”","然后走了。"]],
+    ["zh open","他说。“不。”",["他说。","“不。”"]],
+    ["fr","« Qui a dit oui ? » Personne. Il a dit : « Non. » Fin.",["« Qui a dit oui ? »","Personne.","Il a dit : « Non. »","Fin."]],
+    ["de","Er sagte: „Nein.“ Sie ging. »Warum?« Keiner weiß es.",["Er sagte: „Nein.“","Sie ging.","»Warum?«","Keiner weiß es."]],
+    ["de open","Er ging. »Nein«, sagte sie.",["Er ging.","»Nein«, sagte sie."]],
+    ["en","Mr. Hobbes says so. “Why?” he asked. Then, e.g. taxes (really?) fell. End.",["Mr. Hobbes says so.","“Why?” he asked.","Then, e.g. taxes (really?) fell.","End."]],
+    ["md","**من يقرر؟** لا أحد. انظر [هل وافقوا؟](https://x.org/a) نعم.",["من يقرر؟","لا أحد.","انظر هل وافقوا؟","نعم."]],
+  ];
+  for (const [name, text, want] of cases) expect([name, units(text).map((u) => u.text)]).toEqual([name, want]);
+});
+test("older rules still cut as they did, and a served post is read by the ones that cut it", () => {
+  const t = "من وافق؟ لا أحد. **نعم.** «Oui.» Non.", cuts = (by: "s2" | "s3") => { let o = 0; return units(t, by).map((u) => { const x = t.slice(o, u.end); o = u.end; return x; }); };
+  expect(split("من وافق؟ لا أحد. Yes.")).toEqual(["من وافق؟ لا أحد. ", "Yes."]); expect(cuts("s2")).toHaveLength(3); expect(cuts("s3")).toHaveLength(5);
+  for (const by of ["s2", "s3"] as const) expect(reread(cuts(by))).toEqual(units(t, by));
 });

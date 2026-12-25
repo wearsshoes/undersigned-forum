@@ -82,17 +82,27 @@ export const signable = (kind: string, x: unknown) => utf8(`forum-${kind}-v1\n${
 
 /**
  * Sentence splitter. Citations refer to its numbering, so it can never change silently:
- * a new version needs a new name, and old posts keep the offsets they were stored with.
+ * a new version needs a new name, and old posts keep the rules they were numbered by.
  */
-export const SPLITTER = "s2"; // s1 is `split`, for plain text. s2 is in markdown.ts, and uses s1 inside each paragraph
+export const SPLITTER = "s3"; // s1 is for plain text. s2 is Markdown (see markdown.ts), with s1 inside each paragraph. s3 is s2 with stops and quotation marks from more languages
+export type Splitter = "s1" | "s2" | "s3";
 const ABBR = /(?:\b(?:Mr|Mrs|Ms|Dr|St|Prof|Gen|Hon|Rev|Sr|Jr|vs|etc|viz|cf|al|ch|chap|vol|no|pp?|art|sec|ed|i\.e|e\.g|U\.S|U\.K)|\b[A-Z])\.$/i;
-export function split(text: string): string[] {
+const S1 = /([.!?…]+["'”’)\]]*)(\s+)|([。！？]+[」』”’）]*\s*)|(\n\s*\n\s*)/g;
+/** Stops that only end a sentence before a space, because they turn up inside words too: Urdu writes initials with ۔. Then the Armenian and Khmer ones. */
+const SPACED = ".!?…‼⁇⁈⁉‽⸮۔։។៕";
+/** Stops that end a sentence whatever follows: Chinese and Japanese, the Arabic question mark, the danda of Hindi, Bengali and others, Burmese, Ethiopic. */
+const ALONE = "。！？؟।॥။።፧፨";
+/** Marks that close along with the sentence. A « or “ straight after a stop is closing, in German or Danish. A space and then » is closing in French, but opening in German unless another space follows. */
+const S3 = new RegExp(`([${SPACED}]+(?:["'”’“»«)\\]]|[ \\u00a0\\u202f]»(?=\\s|$))*)(\\s+)|([${SPACED}]*[${ALONE}][${SPACED}${ALONE}]*(?:[」』”’）)\\]»]|["'](?=\\s|$))*\\s*)|(\\n\\s*\\n\\s*)`, "g");
+export const STOPS: Record<Splitter, string> = { s1: ".!?…", s2: ".!?…", s3: SPACED + ALONE };
+export function split(text: string, by: Splitter = "s1"): string[] {
   const out: string[] = []; let start = 0;
-  const re = /([.!?…]+["'”’)\]]*)(\s+)|([。！？]+[」』”’）]*\s*)|(\n\s*\n\s*)/g; let m: RegExpExecArray | null;
+  const s3 = by === "s3", re = new RegExp(s3 ? S3 : S1), on = s3 ? /[a-z,;،؛]/ : /[a-z,;]/; let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     const end = m.index + m[0].length, upto = text.slice(start, m.index + (m[1]?.length ?? 0));
     const next = text[end];
-    if (m[1] && !/\n\s*\n/.test(m[2]!) && (ABBR.test(upto) || (next && /[a-z,;]/.test(next)))) continue;
+    if (m[1] && !/\n\s*\n/.test(m[2]!) && (ABBR.test(upto) || (next && on.test(next)))) continue;
+    if (s3 && m[3] && /[(（]/.test(text[m.index - 1] ?? "") && /[)）]/.test(m[3])) continue; // a doubt in brackets, (؟), isn't the end of anything
     if (text.slice(start, end).trim()) { out.push(text.slice(start, end)); start = end; }
   }
   if (text.slice(start).trim()) out.push(text.slice(start));

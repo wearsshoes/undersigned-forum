@@ -1,32 +1,32 @@
 // Posts are Markdown: emphasis, links, lists, block quotes, code, footnotes and images. Tables aren't read, and HTML is shown as the characters it's made of.
-// This file is the "s2" splitter. It decides where sentences end, so the parser's version is pinned: changing either means a new splitter and a new entry in the log.
+// This file is the "s2" and "s3" splitters, which differ only in split(). It decides where sentences end, so the parser's version is pinned: changing either means a new splitter and a new entry in the log.
 import type { Definition, Html, Image, Link, Nodes, Paragraph, Root, Text } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown"; import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
 import { gfmFootnote } from "micromark-extension-gfm-footnote"; import { decodeString } from "micromark-util-decode-string";
-import { split, squash } from "./index";
+import { split, SPLITTER, squash, STOPS, type Splitter } from "./index";
 
 export const parse = (src: string): Root => fromMarkdown(src, { extensions: [gfmFootnote()], mdastExtensions: [gfmFootnoteFromMarkdown()] });
 const from = (n: Nodes) => n.position!.start.offset!, to = (n: Nodes) => n.position!.end.offset!, kids = (n: Nodes) => ("children" in n ? (n.children as Nodes[]) : []);
 const said = (n: Nodes): string => ("value" in n ? n.value : n.type === "image" ? n.alt ?? "" : kids(n).map(said).join(""));
 
 /** The paragraph with everything that isn't prose painted over, character for character, so a full stop in an address doesn't end a sentence. */
-function mask(p: Paragraph, src: string, quoted: boolean): string {
+function mask(p: Paragraph, src: string, quoted: boolean, by: Splitter): string {
   const a = from(p), out = [...Array(to(p) - a)].map((_, i) => src[a + i]!), fill = (x: number, y: number, c: string) => { for (let i = x; i < y; i++) out[i - a] = c; };
   const walk = (n: Nodes) => {
     if (n.type === "text") { for (let i = from(n); i < to(n) - 1; i++) if (src[i] === "\\" && /[!-/:-@[-`{-~]/.test(src[i + 1]!)) { fill(i, i + 2, "x"); i++; } }
     else if (n.type === "emphasis" || n.type === "strong") { const k = kids(n); k.forEach(walk); if (k.length) { fill(from(n), from(k[0]!), out[from(k[0]!) - a]!); fill(to(k.at(-1)!), to(n), "”"); } }
     else if (n.type === "footnoteReference") fill(from(n), to(n), "”");
-    else if (n.type !== "break") { fill(from(n), to(n), "x"); const last = n.type === "link" ? said(n).at(-1) ?? "" : ""; if (/[.!?…]/.test(last)) out[to(n) - 1 - a] = last; }
+    else if (n.type !== "break") { fill(from(n), to(n), "x"); const last = n.type === "link" ? said(n).at(-1) ?? "" : ""; if (last && STOPS[by].includes(last)) out[to(n) - 1 - a] = last; }
   };
   p.children.forEach(walk); const s = out.join("");
   return quoted ? s.replace(/\n(?:[ \t]*>)+[ \t]?/g, (m) => "\n" + " ".repeat(m.length - 1)) : s;
 }
 /** Where each sentence ends. The pieces between always add up to exactly the text. */
-function starts(root: Root, src: string) {
+function starts(root: Root, src: string, by: Splitter) {
   const at: { start: number; quoted: boolean }[] = [];
   const walk = (n: Nodes, start: number, quoted: boolean): void => {
     if (n.type === "paragraph") {
-      const parts: string[] = []; for (const x of split(mask(n, src, quoted))) if (parts.length && /^\s*\d{1,3}[.)]\s*$/.test(parts.at(-1)!)) parts[parts.length - 1] += x; else parts.push(x);
+      const parts: string[] = []; for (const x of split(mask(n, src, quoted, by), by)) if (parts.length && /^\s*\d{1,3}[.)]\s*$/.test(parts.at(-1)!)) parts[parts.length - 1] += x; else parts.push(x);
       let o = from(n); parts.forEach((x, i) => { at.push({ start: i ? o : start, quoted }); o += x.length; });
     } else if (n.type === "heading" || n.type === "code" || n.type === "html" || n.type === "definition") at.push({ start, quoted });
     else kids(n).forEach((k, i) => walk(k, i ? from(k) : start, quoted || n.type === "blockquote"));
@@ -47,9 +47,9 @@ export const sentenceAt = (offset: number, ends: number[]) => { const i = ends.f
 
 /** `end` is an offset in the source, `text` is what a reader sees, `quoted` means it's in a block quote, so it's somebody else's sentence. */
 export interface Unit { end: number; text: string; quoted: boolean }
-export function units(src: string): Unit[] {
+export function units(src: string, by: Splitter = SPLITTER): Unit[] {
   if (!src.trim()) return [];
-  const root = parse(src), at = starts(root, src), ends = at.map((_, i) => at[i + 1]?.start ?? src.length), words = at.map(() => "");
+  const root = parse(src), at = starts(root, src, by), ends = at.map((_, i) => at[i + 1]?.start ?? src.length), words = at.map(() => "");
   const add = (n: Nodes, t: string) => { words[sentenceAt(from(n), ends) - 1] += t; };
   const walk = (n: Nodes): void => {
     if (n.type === "text") for (const x of deal(n, src, ends)) words[x.n - 1] += x.text;
@@ -58,6 +58,12 @@ export function units(src: string): Unit[] {
     else kids(n).forEach(walk);
   };
   walk(root); return at.map((x, i) => ({ end: ends[i]!, text: squash(words[i]!), quoted: x.quoted }));
+}
+
+/** A served post's sentences. It doesn't say which rules cut it, so take the ones that give the same cuts. */
+export function reread(s: string[]): Unit[] {
+  const src = s.join(""), now = units(src); let o = 0; const same = (us: Unit[]) => { o = 0; return us.length === s.length && us.every((u, i) => u.end === (o += s[i]!.length)); };
+  if (same(now)) return now; const old = units(src, "s2"); return same(old) ? old : now;
 }
 
 /** Where a link may go: the open web, or another post here. Anything else is shown as typed. */

@@ -30,7 +30,7 @@ create table if not exists posts (
   bits bit(768), replies int not null default 0, cited int not null default 0,
   redaction bigint,                    -- log entry that removed it
   r real not null default random());   -- breaks ties, and gives a random order an index can serve
-alter table posts add column if not exists splitter text not null default 's1'; -- which rules cut its sentences: s1 plain text, s2 Markdown
+alter table posts add column if not exists splitter text not null default 's1'; -- which rules cut its sentences: s1 plain text, s2 Markdown, s3 Markdown in more languages
 alter table posts add column if not exists pen text;                       -- hash of the pen name it was signed with, if any. The name itself is in names
 create index if not exists posts_key on posts (key, id desc);
 create index if not exists posts_cited on posts (cited desc, r, id);

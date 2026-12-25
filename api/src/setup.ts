@@ -7,7 +7,7 @@ import { cfg, logKey, opKey, sql } from "./config";
 import { append } from "./log";
 import { settings } from "./metrics";
 import { adopt, open, RESERVED } from "./names";
-import { markdown } from "./text";
+import { rules } from "./text";
 import { schema } from "./schema";
 /** Test logs we've said goodbye to, by the fingerprint of their first entry. Only a log on this list is ever wiped. */
 const RETIRED = ["318763a7f5647e3be15d980c03a632cc6ecb00e28fe76e251d40dc04ee6ed99c"];
@@ -30,8 +30,8 @@ export async function setup(founders: { name: string; key: string }[]) {
   // Posts from before places existed, oldest first because each hangs from an older one. The lock keeps new ones out until it's done.
   if ((await sql`select 1 from posts p where not exists (select 1 from places where post=p.id) limit 1`).length) await sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(4711)`; await tx`select place_all()`; });
   if ((await sql`select 1 from log limit 1`).length) {
-    // A log that began before Markdown: put the new rules on the record. They hold from the next entry on, and earlier posts keep their sentences.
-    if (!(await markdown())) await sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(4711)`; if (await markdown(tx)) return; const op = { at: new Date().toISOString(), type: "rules", splitter: SPLITTER, markup: "markdown" }; await append(tx, "rules", { op, sig: await sign(opKey, "op", op) }); });
+    // A log that began under older rules: put the new ones on the record. They hold from the next entry on, and earlier posts keep their sentences.
+    if ((await rules()) !== SPLITTER) await sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(4711)`; if ((await rules(tx)) === SPLITTER) return; const op = { at: new Date().toISOString(), type: "rules", splitter: SPLITTER, markup: "markdown" }; await append(tx, "rules", { op, sig: await sign(opKey, "op", op) }); });
     await sql.begin((tx) => adopt(tx)); await reserve(); return false;
   }
   if (!founders.length) throw new Error("name the founding adjudicators in FOUNDERS before the first run");

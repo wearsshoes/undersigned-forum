@@ -255,7 +255,7 @@ test("anyone can read over MCP, and submit what they've signed, but not adjudica
 test("an older log takes on the Markdown rules once", async () => {
   const { setup } = await import("../api/src/setup"), n = (await sql`select count(*)::int n from log`)[0]!.n, old = await who.get(`/p/${id}`);
   for (const _ of [1, 2]) { expect(await setup([{ name: "Zed", key: a.key!.pub }])).toBe(false); expect((await sql`select count(*)::int n from log`)[0]!.n).toBe(n + 2); } // the new rules, and the list of reserved usernames
-  expect(JSON.parse((await sql`select entry from log where kind='rules' order by id desc limit 1`)[0]!.entry).op).toMatchObject({ type: "rules", splitter: "s2", markup: "markdown" });
+  expect(JSON.parse((await sql`select entry from log where kind='rules' order by id desc limit 1`)[0]!.entry).op).toMatchObject({ type: "rules", splitter: "s3", markup: "markdown" });
   const now = await who.get(`/p/${id}`); expect(now.s).toEqual(old.s); expect(now.markup).toBeUndefined();
 });
 test("posts are Markdown from the rules entry on", async () => {

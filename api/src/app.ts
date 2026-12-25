@@ -9,7 +9,7 @@ import { embed } from "./embed";
 import { fault, MAX_TITLE, titleFault } from "@forum/core/markdown";
 import { feed, ring } from "./feed";
 import { asker, due, flush, note, note as count, shape, stats } from "./metrics";
-import { cut, first, heard, markdown, opening, opens, own, pointAt, read, spoken, titled } from "./text";
+import { cut, first, heard, rules, opening, opens, own, pointAt, read, spoken, titled } from "./text";
 import { applyAct, choices, flags, judge, viewOf, type View } from "./adjudicate";
 import { badSigned, faces, holder, keepPen, link, NOTYET as NAMELESS, open as named, profile, refusal, signature, take, unname } from "./names";
 import { screen } from "./spam";
@@ -103,7 +103,7 @@ async function serve(p: Post) {
   const parts = Number(x.parts), { claimed_username, ...signed } = await signature(p as any, x.claimed);
   return {
     id: p.id, fp: await fpOf(p.id), t: p.t, by: p.key, ...signed, author: b.body.author ?? UNDECLARED, claimed_by: x.claimed ?? undefined, claimed_username, title: b.body.title, lang: b.body.lang, s: numbered(cut(b.body.text, p.ends)),
-    markup: p.splitter === "s2" ? "markdown" : undefined, parent: p.parent ?? undefined, parent_s: p.ps ?? undefined,
+    markup: p.splitter !== "s1" ? "markdown" : undefined, parent: p.parent ?? undefined, parent_s: p.ps ?? undefined,
     cites: cites.length ? cites.map((c) => ({ to: /^\d+$/.test(c.to) ? Number(c.to) : c.to, s: c.s ?? undefined, title: c.title ?? undefined, author: c.author ?? undefined, quote: c.quote })) : undefined,
     thread: parts > 1 ? { root: p.thread, part: Number(x.part), of: parts, next: x.next ? Number(x.next) : undefined } : undefined,
     replaces: p.replaces ?? undefined, replaced_by: x.newer ? Number(x.newer) : undefined, versions: versions.length ? versions.map((v) => ({ id: v.id, t: v.t, replies: v.replies, removed: v.state === "redacted" || undefined })) : undefined, ...concessions(x.conceded_by), concedes: x.concedes ?? undefined, point: b.body.point ? pointAt(heard(JSON.stringify(b.body), p as any), b.body.text, b.body.point) || undefined : undefined,
@@ -346,7 +346,7 @@ app.post("/check", async (c) => {
   const q = (await c.req.json().catch(() => null)) as any;
   if (!isKey(q?.key) || typeof q.text !== "string") return reject(c, "send {key, text, work}", 400);
   if (q.text.length > cfg.maxChars) return reject(c, `that's ${q.text.length} characters; the limit is ${cfg.maxChars}`);
-  const md = await markdown(), sents = read(q.text, md ? "s2" : "s1"), mine = sents.flatMap((u, i) => (own(u) ? [{ n: i + 1, text: u.text }] : [])); if (!mine.length) return reject(c, "there's nothing of your own in it"); const bad = md && fault(q.text); if (bad) return reject(c, bad);
+  const by = await rules(), md = by !== "s1", sents = read(q.text, by), mine = sents.flatMap((u, i) => (own(u) ? [{ n: i + 1, text: u.text }] : [])); if (!mine.length) return reject(c, "there's nothing of your own in it"); const bad = md && fault(q.text); if (bad) return reject(c, bad);
   const paid = await puzzle.pay(q.work, q.key, q.text, sents.length, "check"); if ("why" in paid) return refuse(c, paid.why, { work: paid.work });
   const e = await embed(mine.map((u) => u.text));
   const near = [];
@@ -378,7 +378,7 @@ async function examine(tx: Tx, s: Sub, before?: { id: number; key: string; hash:
   for (const k of Object.keys(b)) need(["title", "text", "cites", "seen", "point", "author", "lang"].includes(k), `unknown field body.${k}`);
   need(squash(b.text).length >= 2, "the post is empty"); need(b.text.length <= cfg.maxChars, `that's ${b.text.length} characters; the limit is ${cfg.maxChars}. Split it into a thread with POST /t`);
   need(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u202a-\u202e\u2066-\u2069]/.test(b.text), "control and text-direction characters aren't allowed");
-  const md = await markdown(tx), bad = md && fault(b.text), us = read(b.text, md ? "s2" : "s1"); need(!bad, bad || ""); need(us.some((u) => /[\p{L}\p{N}]/u.test(u.text)), "the post is empty");
+  const by = await rules(tx), bad = by !== "s1" && fault(b.text), us = read(b.text, by); need(!bad, bad || ""); need(us.some((u) => /[\p{L}\p{N}]/u.test(u.text)), "the post is empty");
   const off = b.title === undefined ? undefined : typeof b.title === "string" ? titleFault(b.title) : "title must be text"; need(!off, off || "");
   need(b.point === undefined || (typeof b.point === "string" && squash(b.point).length >= 2 && b.point.length <= 600 && pointAt(us, b.text, b.point)), "point must be words from one sentence of your own text, not a quotation");
   const tongue = b.lang === undefined ? null : badLang(b.lang); need(!tongue, tongue || "");
@@ -432,7 +432,7 @@ async function examine(tx: Tx, s: Sub, before?: { id: number; key: string; hash:
     add({ dst: x.to, kind: "cite", s: x.s ?? null, quote: x.quote });
   }
 
-  return { e, b, salt, parent, prev, edges, add, ends: us.map((u) => u.end), splitter: md ? "s2" : "s1" };
+  return { e, b, salt, parent, prev, edges, add, ends: us.map((u) => u.end), splitter: by };
 }
 async function accept(tx: Tx, s: Sub, before?: { id: number; key: string; hash: string; thread: number }) {
   const { e, b, salt, parent, prev, edges, add, ends, splitter } = await examine(tx, s, before);
@@ -456,7 +456,7 @@ async function accept(tx: Tx, s: Sub, before?: { id: number; key: string; hash: 
 async function publish(c: Ctx, subs: Sub[], q: any) {
   const key = subs[0]?.post?.key; if (!isKey(key)) return reject(c, "send {post, sig, salt, body, work}", 400);
   if (subs.some((s) => s.post?.key !== key)) return reject(c, "one key per thread");
-  const rules = (await markdown()) ? "s2" : "s1", total = subs.reduce((n, s) => n + (typeof s.body?.text === "string" ? read(s.body.text.slice(0, cfg.maxChars + 1), rules).length : 0), 0);
+  const by = await rules(), total = subs.reduce((n, s) => n + (typeof s.body?.text === "string" ? read(s.body.text.slice(0, cfg.maxChars + 1), by).length : 0), 0);
   const quota = async (tx: Tx) => { const [r] = await tx`select count(*)::int n from posts where key=${key} and t > now() - interval '1 hour'`; need(r!.n + subs.length <= cfg.perHour, `that's more than ${cfg.perHour} posts an hour from one key`, 429); };
   const lost = (why: string) => note("post refused", why.replace(/["“][^"”]*["”]/g, "…").replace(/unknown field.*/, "unknown field").split(/[:.]\s/)[0]!.replace(/\d+/g, "#").split(/\s+/).slice(0, 7).join(" ")); // our words only, never the sender's
   try { // find every mistake before asking for work, so nobody works on something that can't be posted
