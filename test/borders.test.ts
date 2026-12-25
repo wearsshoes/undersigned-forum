@@ -15,3 +15,6 @@ test("matching knows nothing of the forum, and core nothing of either", async ()
 test("the engine doesn't reach into the site", async () => {
   for (const { f, text } of await files("api")) expect([f, imports(text).filter((x) => /\/web\/|^next|^react/.test(x))]).toEqual([f, []]);
 });
+test("the engine never starts a log or wipes one: tools/found.ts does, by hand", async () => {
+  for (const { f, text } of [...(await files("api")), ...(await files("core")), ...(await files("match"))]) { expect([f, /"genesis"|drop table/.test(text)]).toEqual([f, false]); expect([f, imports(text).filter((x) => /tools\//.test(x))]).toEqual([f, []]); }
+});

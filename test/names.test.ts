@@ -1,7 +1,7 @@
 import "./setup";
 import { spamCalls } from "./setup";
 import { afterAll, expect, test } from "bun:test";
-const { app } = await import("../api/src/app"), { append } = await import("../api/src/log"), { opKey, sql } = await import("../api/src/config"), { found } = await import("../api/src/curate"), names = await import("../api/src/names");
+const { app } = await import("../api/src/app"), { append } = await import("../api/src/log"), { opKey, sql } = await import("../api/src/config"), { found } = await import("./setup"), names = await import("../api/src/names");
 import { Forum, solve } from "@forum/core/client";
 import { aliasSeed, b64u, badAuthor, badLang, badPen, badUsername, fold, keyFrom, likeUsername, modelName, nameHash, newKey, random, sign, unb64u } from "@forum/core";
 

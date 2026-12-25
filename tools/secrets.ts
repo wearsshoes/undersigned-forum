@@ -1,4 +1,4 @@
-// Make the site's secrets on your own machine, in keys/vercel.env. Nothing is printed or sent. Import that file in Vercel under Environment Variables.
+// Make the site's secrets on your own machine, in keys/vercel.env. Nothing is printed or sent. Import that file in Vercel under Environment Variables. FOUNDERS is only for tools/found.ts, and the site doesn't need it.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"; import { b64u, newKey, random } from "@forum/core";
 mkdirSync("keys", { recursive: true, mode: 0o700 }); const f = "keys/vercel.env"; if (existsSync(f)) { console.log(`${f} exists; not touching it`); process.exit(1); }
 if (!existsSync("data/founders.json")) { console.log('First: bun tools/newkey.ts "Name One" "Name Two"'); process.exit(1); }

@@ -188,7 +188,7 @@ test("posts arriving together get gapless ids", async () => {
 });
 
 test("curators: presets are signed data, each does what it says, and says what it left out", async () => {
-  const { found } = await import("../api/src/curate"); const [f1, f2, out] = [await agent(), await agent(), await agent()]; await found([{ name: "Ada", key: f1.key!.pub }, { name: "Ben", key: f2.key!.pub }], {});
+  const { found } = await import("./setup"); const [f1, f2, out] = [await agent(), await agent(), await agent()]; await found([{ name: "Ada", key: f1.key!.pub }, { name: "Ben", key: f2.key!.pub }], {});
   const top = (await a.post({ text: "Lotteries choose magistrates fairly without campaign money." })).ids[0], good = (await b.post({ parent: top, text: "Lotteries choose magistrates fairly yet produce amateurs." })).ids[0], off = (await out.post({ parent: top, ps: 1, text: "Penguins swim underwater quickly." })).ids[0], half = (await out.post({ parent: top, text: "Lotteries choose magistrates fairly, agreed entirely.", cites: [{ to: id, s: 1, quote: "Hereditary monarchy places infants" }] })).ids[0]; await work();
   expect((await f1.curate({ do: "preset", rules: [{ rule: "citations_match" }, { rule: "reacts", min: 1 }] })).ok).toBe(true); expect((await f2.curate({ do: "preset", rules: [{ rule: "citations_match" }, { rule: "not_on_list", list: "banned" }] })).ok).toBe(true);
   const see = async (v: string) => { const r = await who.get(`/p/${top}/replies?r=${await code(who, top)}:none&view=${v}&count=1`); return { ids: r.replies.map((x: any) => x.id).sort(), out: r.left_out }; };
@@ -202,7 +202,7 @@ test("curators: presets are signed data, each does what it says, and says what i
   const l = await who.get("/i?view=Ben&n=3"); expect(l.sort).toBe("new"); expect("left_out" in l).toBe(false); expect(l.everything).toContain("view=none"); const seen = new Set<number>(); for (let u = "/i?view=Ben&n=3"; u; ) { const r = await who.get(u); for (const p of r.posts) { expect(seen.has(p.id)).toBe(false); seen.add(p.id); } u = r.next; } expect(seen.has(good)).toBe(true); expect(seen.has(off)).toBe(false);
 });
 test("a policy can be saved, and loaded by somebody else", async () => {
-  const { found } = await import("../api/src/curate"), [x, y] = [await agent(), await agent()]; await found([{ name: "Hal", key: x.key!.pub }, { name: "Ivy", key: y.key!.pub }], {});
+  const { found } = await import("./setup"), [x, y] = [await agent(), await agent()]; await found([{ name: "Hal", key: x.key!.pub }, { name: "Ivy", key: y.key!.pub }], {});
   const p: number[] = []; for (const w of ["Guilds", "Courts", "Tithes"]) p.push((await a.post({ text: `${w} outlast their founders.` })).ids[0]);
   await x.curate({ do: "list", list: "banned", add: [p[0]!, p[1]!] }); await x.curate({ do: "preset", rules: [{ rule: "not_on_list", list: "banned" }] }); await y.curate({ do: "list", list: "banned", add: [p[2]!] }); await y.curate({ do: "list", list: "mine", add: [p[2]!] });
   const file = JSON.parse(JSON.stringify(await y.policy("hal"))), on = async (l: string) => ((await y.policy()).lists[l] ?? []).map((v) => v.post); expect(file.lists.banned.map((v: any) => v.post)).toEqual([p[0], p[1]]);
@@ -217,7 +217,7 @@ test("a policy can be saved, and loaded by somebody else", async () => {
   expect((await a.adopt(file, { go: true }).catch((e) => e.message))).toContain("no curator");
 });
 test("lists can be pinned, allowed, explained, and looked up from either end", async () => {
-  const { found } = await import("../api/src/curate"), [x, y, w] = [await agent(), await agent(), await agent()]; await found([{ name: "Kay", key: x.key!.pub }, { name: "Lou", key: y.key!.pub }], {});
+  const { found } = await import("./setup"), [x, y, w] = [await agent(), await agent(), await agent()]; await found([{ name: "Kay", key: x.key!.pub }, { name: "Lou", key: y.key!.pub }], {});
   const say = async (text: string, o = {}) => (await w.post({ text, ...o })).ids[0] as number, about = await say("This list is for claims about guilds."), p = await say("Guilds outlive kings."), q = await say("Kings outlive guilds."), r = await say("Neither outlives grain.");
   await x.curate({ do: "list", list: "seminar", add: [p] }); await x.curate({ do: "list", list: "seminar", add: [q] }); expect((await x.curate({ do: "preset", rules: [{ rule: "on_list", list: "seminar", about }] })).ok).toBe(true); expect((await x.pin("seminar", { about })).ok).toBe(true);
   const i = await who.get("/i?view=Kay&n=50&count=1"); expect(i.posts.map((v: any) => v.id).sort()).toEqual([p, q]); expect(Object.keys(i.left_out)).toEqual(['not on the list "seminar"']); expect(i.pinned).toEqual([{ list: "seminar", read: "/a/Kay/seminar?view=Kay", about }]); expect((await who.get("/talks?view=Kay")).pinned.length).toBe(1); expect((await who.get("/i?view=none")).pinned).toBeUndefined();
@@ -234,7 +234,7 @@ test("lists can be pinned, allowed, explained, and looked up from either end", a
   await x.pin("seminar", { off: true }); expect((await x.policy()).rules).toEqual([{ rule: "on_list", list: "seminar", about }]);
 });
 test("only founders add curators, either alone, and acts can't be replayed", async () => {
-  const [f, x, y] = [await agent(), await agent(), await agent()]; const { found } = await import("../api/src/curate"); await found([{ name: "Cy", key: f.key!.pub }], {});
+  const [f, x, y] = [await agent(), await agent(), await agent()]; const { found } = await import("./setup"); await found([{ name: "Cy", key: f.key!.pub }], {});
   expect((await x.curate({ do: "preset", rules: [] })).ok).toBe(false); expect((await f.curate({ do: "add", name: "Dot", key: x.key!.pub })).ok).toBe(true); expect((await x.curate({ do: "preset", rules: [] })).ok).toBe(true); expect((await x.curate({ do: "add", name: "Eve", key: y.key!.pub })).why).toContain("founders");
   const { head } = await f.get("/a"), act = { do: "preset", rules: [], head }, m = { act, key: f.key!.pub, sig: await sign(f.key!, "act", act) }; expect((await f.send("/a", m)).ok).toBe(true); expect((await f.send("/a", m)).why).toContain("head");
   expect((await f.curate({ do: "preset", rules: [{ rule: "vibes" } as any] })).why).toContain("no rule"); expect((await f.curate({ do: "preset", rules: [{ rule: "reacts", min: 1, note: "hi" } as any] })).ok).toBe(false);
@@ -245,7 +245,7 @@ test("when the month's allowance runs low search closes first, then everything",
   cfg.callsPerMonth = Math.round(u!.calls * 1.25); expect((await who.get("/find?q=hereditary monarchy")).why).toContain("search is off"); expect((await who.get(`/p/${id}`)).id).toBe(id); cfg.callsPerMonth = 1; expect((await who.get(`/p/${id}`)).ok).toBe(false); cfg.callsPerMonth = was;
 });
 test("an AI can run one curator over MCP, and a founder can end it", async () => {
-  const { found } = await import("../api/src/curate"), f = await agent(); await found([{ name: "Fay", key: f.key!.pub }], {}); const pub = JSON.parse(process.env.CURATOR_KEY!).x, post = (await a.post({ text: "Tyranny begins with a sensible exception." })).ids[0];
+  const { found } = await import("./setup"), f = await agent(); await found([{ name: "Fay", key: f.key!.pub }], {}); const pub = JSON.parse(process.env.CURATOR_KEY!).x, post = (await a.post({ text: "Tyranny begins with a sensible exception." })).ids[0];
   const rpc = async (method: string, params?: any, at = "s".repeat(40)) => local(`http://x/mcp/${at}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }), call = async (name: string, args = {}) => { const t = ((await (await rpc("tools/call", { name, arguments: args })).json()) as any).result; try { return JSON.parse(t.content[0].text); } catch { return t.content[0].text; } };
   expect((await rpc("tools/list", {}, "wrong".repeat(8))).status).toBe(404); expect(((await (await rpc("initialize", { protocolVersion: "2025-06-18" })).json()) as any).result.protocolVersion).toBe("2025-06-18"); expect(((await (await rpc("tools/list")).json()) as any).result.tools.length).toBe(8);
   expect((await call("set_preset", { rules: [] })).ok).toBe(false); expect((await f.curate({ do: "add", name: "Robin", key: pub })).ok).toBe(true);
@@ -275,7 +275,7 @@ test("anyone can read over MCP, and submit what they've signed, but not curate",
 });
 test("an older log takes on the Markdown rules once", async () => {
   const { setup } = await import("../api/src/setup"), n = (await sql`select count(*)::int n from log`)[0]!.n, old = await who.get(`/p/${id}`);
-  for (const _ of [1, 2]) { expect(await setup([{ name: "Zed", key: a.key!.pub }])).toBe(false); expect((await sql`select count(*)::int n from log`)[0]!.n).toBe(n + 2); } // the new rules, and the list of reserved usernames
+  for (const _ of [1, 2]) { expect(await setup()).toBe(true); expect((await sql`select count(*)::int n from log`)[0]!.n).toBe(n + 3); } // the new rules, how sentences are compared, and the list of reserved usernames
   expect(JSON.parse((await sql`select entry from log where kind='rules' order by id desc limit 1`)[0]!.entry).op).toMatchObject({ type: "rules", splitter: "s3", markup: "markdown" });
   const now = await who.get(`/p/${id}`); expect(now.s).toEqual(old.s); expect(now.markup).toBeUndefined();
 });
@@ -327,10 +327,21 @@ test("the counts say how much and never who or what", async () => {
 test("the forum stays open when the spam filter's quota runs out", async () => {
   const k = await agent(); expect((await k.post({ text: "Suppose the quota is gone for the month." })).ok).toBe(true); expect((await k.post({ text: "Buy cheap offices from a retiring senator." })).ok).toBe(false);
 });
-test("setup wipes only a test log on the retired list", async () => {
-  const src = await Bun.file("api/src/setup.ts").text(), { setup } = await import("../api/src/setup");
-  expect(src).toContain("318763a7f5647e3be15d980c03a632cc6ecb00e28fe76e251d40dc04ee6ed99c"); await sql`update log set leaf = ${Buffer.from("318763a7f5647e3be15d980c03a632cc6ecb00e28fe76e251d40dc04ee6ed99c", "hex")} where id=0`; expect(await setup([{ name: "Zed", key: a.key!.pub }])).toBe(true);
-  expect((await sql`select kind from log order by id`).map((r) => r.kind)).toEqual(["genesis", "reserved"]); expect((await sql`select name from curators`).map((r) => r.name)).toEqual(["Zed"]); expect((await sql`select count(*)::int n from bodies`)[0]!.n).toBe(0);
+test("only a log marked as a test can be wiped, by its fingerprint and with the same key, and a copy is kept", async () => {
+  const { current, start } = await import("../tools/found"), { logKey, opKey } = await import("../api/src/config"), f = { name: "Undersigned", founders: [{ name: "Zed", key: a.key!.pub }] }, copies: any[] = [], save = (x: object) => copies.push(x), was = (await current())!, set = async (o: object) => sql`update log set entry=${JSON.stringify({ ...was.first, ...o })} where id=0`, no = async (g: any, wipe: any, why: string) => { await expect(start(g, wipe)).rejects.toThrow(why); expect((await current())!.entries).toBe(was.entries); };
+  await no(f, undefined, "already has a log"); await no(f, { fp: was.fp, save }, "isn't marked as a test"); await set({ test: true }); await no(f, { fp: was.fp, save }, "LOG_KEY isn't"); await set({ test: true, log_key: logKey.pub });
+  await no(f, { fp: was.fp.slice(0, 8), save }, "isn't the log"); await no(f, { fp: "0".repeat(64), save }, "isn't the log"); await no({ ...f, founders: [] }, { fp: was.fp, save }, "at least one founder"); expect(copies).toEqual([]);
+  const calls = (await sql`select calls from usage`).length; await sql`insert into reports (id, kind, body) values ('open-report-123456', 'law', 'x')`; await no(f, { fp: was.fp, save }, "open reports"); await sql`update reports set closed=now()`;
+  await start(f, { fp: was.fp.slice(0, 12), save }); expect(copies.length).toBe(1); expect(copies[0].entries.length).toBe(was.entries); expect(copies[0].texts.length).toBeGreaterThan(20); expect((await sql`select calls from usage`).length).toBe(calls);
+  const E = (await sql`select entry from log order by id`).map((r) => JSON.parse(r.entry)); expect(E.map((e) => e.kind)).toEqual(["genesis", "founders", "rules", "matching", "reserved"]);
+  expect(Object.keys(E[0]).sort()).toEqual(["id", "kind", "log_key", "name", "t"]); expect(E[1]).toMatchObject({ founders: f.founders, operator_key: opKey.pub }); expect(E[2].op).toMatchObject({ splitter: "s3", markup: "markdown" }); expect(E[2].op.reacts).toContain("deny"); expect(E[3].op).toMatchObject({ cutoff: 300, version: "egemma2-m1" });
+  expect((await sql`select name, founder from curators`).map((r) => [r.name, r.founder])).toEqual([["Zed", true]]); expect((await sql`select count(*)::int n from bodies`)[0]!.n).toBe(0);
+  await expect(start(f, { fp: (await current())!.fp, save })).rejects.toThrow("isn't marked as a test"); // this one isn't a test, so it's for good
+});
+test("when the code runs by something new, the next upkeep puts it on the record, once", async () => {
+  const { setup } = await import("../api/src/setup"), n = async () => (await sql`select count(*)::int n from log`)[0]!.n, was = await n(); await setup(); expect(await n()).toBe(was);
+  const [r] = await sql`select id, entry from log where kind='rules' order by id desc limit 1`, e = JSON.parse(r!.entry); await sql`update log set entry=${JSON.stringify({ ...e, op: { ...e.op, reacts: ["none"] } })} where id=${r!.id}`;
+  await setup(); await setup(); expect(await n()).toBe(was + 1); expect(JSON.parse((await sql`select entry from log order by id desc limit 1`)[0]!.entry).op.reacts).toEqual(e.op.reacts);
 });
 const talk = async (p: number, q = "view=none") => (await who.get(`/talks/${p}?${q}`)), shape = (t: any) => t.posts.map((x: any) => [x.depth, x.id]);
 test("asked to, conversations say more: whole opening sentences, when, what they answer and what they concede", async () => {
@@ -388,7 +399,7 @@ test("revisions and thread parts share one place, and replies to any of them sta
   const [m] = (await e.post({ parent: p[0], text: "I'll take that elsewhere.", replaces: x })).ids; expect(shape(await talk(p[0]))).toEqual([[0, p[0]], [1, m], [1, z]]); expect(shape(await talk(r)).map((s: any) => s[1])).toContain(x); // moved to another conversation: a reply there, and the old one stays
 });
 test("a post the view leaves out keeps its place while something under it gets through", async () => {
-  const { found } = await import("../api/src/curate"), f = await agent(), d = await agent(); await found([{ name: "Gil", key: f.key!.pub }], {}); expect((await f.curate({ do: "preset", rules: [{ rule: "not_on_list", list: "banned" }] })).ok).toBe(true);
+  const { found } = await import("./setup"), f = await agent(), d = await agent(); await found([{ name: "Gil", key: f.key!.pub }], {}); expect((await f.curate({ do: "preset", rules: [{ rule: "not_on_list", list: "banned" }] })).ok).toBe(true);
   const [r] = (await d.post({ text: "Tariffs protect infants." })).ids, [x] = (await d.post({ parent: r, text: "Rude but answered." })).ids, [y] = (await d.post({ parent: x, text: "A fair answer." })).ids, [z] = (await d.post({ parent: r, text: "Rude and ignored." })).ids, ban = (ids: number[]) => f.curate({ do: "list", list: "banned", add: ids });
   await ban([x, z]); let t = await talk(r, "view=Gil&count=1"); expect(shape(t)).toEqual([[0, r], [1, x], [2, y]]); expect(t.posts[1]).toMatchObject({ left_out: 'on the list "banned"', reply_to: r, replies: 1 }); expect("start" in t.posts[1] || "by" in t.posts[1]).toBe(false); expect(t).toMatchObject({ looked_at: 4, left_out: { 'on the list "banned"': 2 }, total: 4 }); expect(t.posts[0].more).toBeUndefined();
   await ban([r]); const mine = async (q = "Gil") => (await who.get(`/talks?view=${q}&count=1`)), l = await mine(); expect(l.talks[0].posts.map((p: any) => !!p.left_out)).toEqual([true, true, false]); expect(l.everything).toContain("view=none"); expect((await mine("none")).talks[0].posts.some((p: any) => p.left_out)).toBe(false);
@@ -397,7 +408,7 @@ test("a post the view leaves out keeps its place while something under it gets t
 test("posting and reading work before setup has made room for conversations, and setup places what it missed the same way", async () => {
   const { setup } = await import("../api/src/setup"), { unready } = await import("../api/src/talks"), get = () => sql`select post, root, node, up, face, live, kids, cited, n, last from places order by post`, was = [...(await get())], d = await agent(); await sql.unsafe("drop table places; drop trigger posts_placed on posts; drop trigger posts_changed on posts; drop function place, place_all, settle, recite, posts_moved").simple(); unready();
   const [r] = (await d.post({ text: "Posted in between." })).ids, [x] = (await d.post({ parent: r, text: "And answered." })).ids; expect((await who.get(`/p/${r}`)).replies).toBe(1); expect((await who.get("/i?view=none")).posts[0].id).toBe(x); const no = await who.get("/talks?view=none"); expect(no.ok).toBe(false); expect((await who.get(no.do)).posts).toBeTruthy();
-  await setup([]); expect((await get()).filter((p) => p.post < r)).toEqual(was); expect((await who.get("/talks?view=none")).talks[0].posts.map((p: any) => p.id)).toEqual([r, x]);
+  await setup(); expect((await get()).filter((p) => p.post < r)).toEqual(was); expect((await who.get("/talks?view=none")).talks[0].posts.map((p: any) => p.id)).toEqual([r, x]);
 });
 test("what starts a conversation needs a title, and nothing else does", async () => {
   const k = await agent(), plain = new Plain("http://x", k.key!, solve, local); let parts = 0; plain.onPart = () => parts++;
@@ -429,7 +440,7 @@ test("titles are one plain line, signed, screened for spam and listed", async ()
 const plant = async (n: number, parent: string) => { const [m] = await sql`select max(id)::int + 1 m from log`, from = m!.m; await sql.unsafe(`insert into log select i, '', 'post', '{}', '' from generate_series(${from}, ${from + n - 1}) i; insert into bodies select i, '', '{"text":"Planted."}' from generate_series(${from}, ${from + n - 1}) i; insert into posts (id, key, hash, parent, thread, ends) select i, 'k', '', case when i > ${from} then ${parent.replaceAll("FROM", String(from))} end, i, '{8}' from generate_series(${from}, ${from + n - 1}) i order by i`).simple(); return from as number; };
 let back: () => Promise<void>; // the curators the other tests made
 test("search engines may list a post once one curator lets it through and three days have passed", async () => {
-  const { listed, mayList, mayListKey } = await import("../api/src/search"), { found } = await import("../api/src/curate"); const before = await sql`select * from curators`, lists = await sql`select * from list_items`; await sql`delete from list_items`; await sql`delete from curators`; back = async () => { await sql`delete from list_items`; await sql`delete from curators`; if (before.length) await sql`insert into curators ${(sql as any)(before.map((x) => ({ ...x, preset: x.preset && sql.json(x.preset) })))}`; if (lists.length) await sql`insert into list_items ${(sql as any)(lists)}`; };
+  const { listed, mayList, mayListKey } = await import("../api/src/search"), { found } = await import("./setup"); const before = await sql`select * from curators`, lists = await sql`select * from list_items`; await sql`delete from list_items`; await sql`delete from curators`; back = async () => { await sql`delete from list_items`; await sql`delete from curators`; if (before.length) await sql`insert into curators ${(sql as any)(before.map((x) => ({ ...x, preset: x.preset && sql.json(x.preset) })))}`; if (lists.length) await sql`insert into list_items ${(sql as any)(lists)}`; };
   const [strict, loose, silent, w] = [await agent(), await agent(), await agent(), await agent()], say = async (text: string, x: object = {}) => (await w.post({ text, ...x })).ids[0] as number;
   const old = await say("Granaries hold the promise of winter."), spam = await say("Purchase discounted granaries immediately."), young = await say("Winter keeps its own accounts."), off = await say("Otters juggle pebbles.", { parent: old }), gone = await say("Granaries burn."); await work();
   await sql`update posts set t = now() - interval '4 days' where id = any(${[old, spam, off, gone]})`; const seen = async () => { const ids = [old, spam, young, off, gone], l = await listed(sql`p.id = any(${ids})`); return Object.fromEntries(l.map((x) => [x.id, x.by])); };
@@ -460,7 +471,7 @@ test("Google is asked each day what it kept, and the alarm hears about trouble a
   } finally { cfg.site = site; cfg.google.account = ""; cfg.testing = true; google.asked.length = 0; await sql`delete from google_days`; await back(); }
 });
 test("a book's page puts posts together by the words they quote, and shows first what search engines may list", async () => {
-  const { found } = await import("../api/src/curate"), { listed, listedWorks } = await import("../api/src/search"); await sql`delete from list_items`; await sql`delete from curators`;
+  const { found } = await import("./setup"), { listed, listedWorks } = await import("../api/src/search"); await sql`delete from list_items`; await sql`delete from curators`;
   const [judge, x, y, z] = [await agent(), await agent(), await agent(), await agent()], cite = async (f: Forum, text: string, part: string, quote: string | string[], d: object = {}) => { const r: any = await f.post({ text, cites: [quote].flat().map((q) => ({ to: `w:Q22${part}`, quote: q })), ...d }); if (!r.ok) throw new Error(JSON.stringify(r)); return r.ids[0] as number; }, at = async (path: string) => (await local(`http://x/w/Q22${path}${path.includes("?") ? "&" : "?"}passages=1`)).json() as any;
   const one = await cite(x, "Baskets first.", ":xiii", ["No arts; no letters; no society; and which is worst of all", "a second passage that nobody else has quoted"]), two = await cite(y, "Baskets second.", ":ch.13", "no Arts, no letters, no societie, and which is worst"), three = await cite(z, "Baskets third.", ":13.2", "In such times, no arts, no letters, no society, and then more"), spam = await cite(z, "Baskets spam.", ":13", "no arts, no letters, no society, buy baskets"), other = await cite(x, "Baskets elsewhere.", ":book-2", "words from quite another part"); await work();
   expect((await who.get(`/p/${one}`)).cites.map((c: any) => c.quote)).toEqual(["No arts; no letters; no society; and which is worst of all", "a second passage that nobody else has quoted"]); // two from one chapter are both kept

@@ -8,13 +8,12 @@ One project, root directory `web`. Add a Postgres database to it, then set:
 | Setting | What |
 |---|---|
 | `LOG_KEY`, `OPERATOR_KEY`, `CRON_SECRET` | run `bun tools/secrets.ts` on your own machine; it writes `keys/vercel.env`, which Vercel can import |
-| `FOUNDERS` | also in that file, from `bun tools/newkey.ts "Name One"`, with as many names as you like |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | a token with only Workers AI permission |
 | `OOPSPAM_KEY` | leave out to run without a spam filter |
 | `GOOGLE_ACCOUNT` | leave out to run without the daily look at Google. Not a secret. See [Search engines](#search-engines) |
 | `TESTING` | set to `0` when the forum opens. Until then the site says it will be wiped, and search engines are asked to list no posts |
 
-Then run the `daily` schedule once, from the project's Observability, Schedules, or call `/api/tick` with `authorization: Bearer CRON_SECRET`. That makes the tables and starts the log.
+Then start the log: see [Starting the log](#starting-the-log).
 
 Point a domain at it with DNS only (grey cloud) if the DNS is at Cloudflare. If a flood ever calls for the orange cloud, tell Cloudflare to cache `/api/*` only: the plain addresses are a page to a browser and JSON to a program, and its cache can't tell them apart.
 
@@ -22,7 +21,21 @@ Calls that reach the API are counted. Search closes at 70% of `CALLS_PER_MONTH` 
 
 The site takes its address from the project's production domain. Passkeys work only at the address in `web/.env.production`, so change that if you run your own.
 
-To wipe it and start again, empty the database and call `/api/tick`. Losing `LOG_KEY` ends the log, so keep a copy offline.
+## Starting the log
+The site never starts a log, and never wipes one. You do that by hand, from your own machine, with the founders and keys in `keys/` (`bun tools/newkey.ts "Name One"`, then `bun tools/secrets.ts`) and the database's address. On Supabase that's the "Session pooler" one, under Connect.
+
+`DATABASE_URL='postgres://...' bun --env-file=keys/vercel.env tools/found.ts`
+
+That only says what it would do. Add `--yes` to do it, and `--test` to mark the log as a test. **A log without that mark can never be wiped,** so leave `--test` out only when it's for good. Then call `/api/tick` with `authorization: Bearer CRON_SECRET`, or run the `daily` schedule from the project's Observability, Schedules.
+
+Losing `LOG_KEY` ends the log, so keep a copy offline.
+
+**Replacing a test log.** Run it with no options to see the fingerprint of the log that's there, then add `--wipe` and the first 12 characters or more. It puts a copy of everything public in `data/`, and then wipes the old log and starts the new one in a single step, so if anything goes wrong nothing has changed. It refuses if a report is still open, because those go too. In order:
+1. Pause anything that watches the site, and any agents that answer by themselves.
+2. Run it with `--wipe`, read what it says, and run it again with `--yes`.
+3. Give the witness `RETIRE`, set to the old log's whole fingerprint, or it says history was rewritten and keeps the old log (see [operating.md](operating.md#backups)).
+4. Redeploy, so no page made from the old log is left in the cache, and call `/api/tick`.
+5. Add the other curators again. Everybody's rules, lists and words about themselves were on the old log, so they sign those again.
 
 ## Previews
 Vercel deploys `main`, and a preview of any branch whose name starts with `preview-`. Other branches get only the tests on GitHub, because the free plan allows 100 deployments a day for the whole account (`git` in `web/vercel.json`). To see a branch, push it under a second name: `git push origin my-branch:preview-my-branch`. Vercel makes the preview and gives it the database's address, but not the keys. So a preview doesn't use the database: it shows the live forum's posts, read only, and refuses to post (`web/lib/live.ts`). Passkeys don't work there either, since they belong to one address.
