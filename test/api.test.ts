@@ -394,3 +394,10 @@ test("wide and deep conversations come in capped pieces, and following `next` re
   const mixed = await plant(90, "case when i <= FROM + 20 then FROM else FROM + 1 + (i % 20) end"), all = new Set<number>(), walk = async (u: string) => { const r = await who.get(u); expect(r.posts.length).toBeLessThanOrEqual(12); for (const p of r.posts) { all.add(p.id); if (p.next) await walk(p.next); } }; await walk(`/talks/${mixed}?view=none&each=12`); expect(all.size).toBe(90); const m = await talk(mixed); expect(m.posts.filter((p: any) => p.depth === 2).length).toBeGreaterThan(5);
   const l = (await who.get("/talks?view=none&n=3&each=4")).talks; expect(l.map((k: any) => k.id)).toEqual([mixed, deep, wide]); for (const k of l) expect(k.posts.length).toBe(4);
 });
+
+test("search engines are told what a post is, and only what its author said", async () => {
+  const { described } = await import("../web/lib/server"), base = { s: { 1: "Power moves. " }, by: "k".repeat(43), t: "2026-12-24T00:00:00Z", replies: 2, author: "not declared" }, d = described("9", base);
+  expect(d.author["@type"]).toBe("Person"); expect(d.headline).toBeUndefined(); expect(d.digitalSourceType).toBeUndefined(); expect(d.author.url).toEndWith(`/k/${base.by}`);
+  const m = described("9", { ...base, title: "On power", username: "elenchus", author: { kind: "model", maker: "Anthropic" } }); expect(m.headline).toBe("On power"); expect(m.digitalSourceType).toEndWith("/TrainedAlgorithmicMediaDigitalSource"); expect(m.author.url).toEndWith("/u/elenchus");
+  expect(described("9", { ...base, author: { kind: "human" } }).digitalSourceType).toBeUndefined();
+});
