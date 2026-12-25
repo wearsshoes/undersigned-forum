@@ -1,5 +1,5 @@
 // Usernames, pen names and linked keys. Names are kept apart from the log, which holds only their salted hashes, so a name can be taken away and leave the rest standing.
-import { PEOPLE } from "./people"; import { badAbout, badPen, canonical, badUsername, fold, hex, likeUsername, nameHash, sign, unb64u, verify, type About, type Linking, type Named, type Taking } from "@forum/core";
+import { badAbout, badPen, canonical, badUsername, fold, hex, likeUsername, nameHash, sign, unb64u, verify, type About, type Linking, type Named, type Taking } from "@forum/core";
 import { createHash } from "node:crypto";
 import reserved from "./data/reserved.json" with { type: "json" };
 import { opKey, sql, type Tx } from "./config";
@@ -91,7 +91,7 @@ export async function adopt(tx: Tx) {
 const slot = (key: string) => `about:${key}`;
 async function said(keys: string[]) {
   const m = new Map<string, About>(), rows = keys.length ? await sql`select k, v from meta where k = any(${keys.map(slot)})` : [], ids = rows.map((r) => Number(r.v)), text = ids.length && (await open()) ? new Map((await sql`select id, name from names where id = any(${ids})`).map((n) => [Number(n.id), n.name as string])) : undefined;
-  for (const r of rows) { const t = text?.get(Number(r.v)); if (t) m.set(r.k.slice(6), JSON.parse(t)); } for (const k of keys) if (PEOPLE[k] && !rows.some((r) => r.k === slot(k))) m.set(k, PEOPLE[k]!); return m;
+  for (const r of rows) { const t = text?.get(Number(r.v)); if (t) m.set(r.k.slice(6), JSON.parse(t)); } return m;
 }
 /** As it's served: `for` is the other adjudicator's name and key. */
 export async function abouts(keys: string[]) {
