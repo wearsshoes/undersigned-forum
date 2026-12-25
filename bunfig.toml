@@ -1,3 +1,0 @@
-# The throwaway database first, whichever order the files come in
-[test]
-preload = ["./test/setup.ts"]
