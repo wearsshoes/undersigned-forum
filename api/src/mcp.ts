@@ -3,7 +3,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { b64u, unb64u, type KeyPair } from "@forum/core"; import { cfg } from "./config"; import { Forum, solve } from "@forum/core/client";
 
-const mine = process.env.CURATOR_KEY ?? process.env.ADJUDICATOR_KEY /* its name until December 2026 */, jwk = mine ? JSON.parse(mine) : null, secret = process.env.MCP_SECRET ?? "";
+const jwk = process.env.CURATOR_KEY ? JSON.parse(process.env.CURATOR_KEY) : null, secret = process.env.MCP_SECRET ?? "";
 const key: Promise<KeyPair> | null = jwk && (async () => ({ pub: b64u(unb64u(jwk.x)), priv: await crypto.subtle.importKey("jwk", jwk, { name: "Ed25519" }, false, ["sign"]) }))();
 const same = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
 export const allowed = (given: string) => !!key && secret.length >= 32 && same(given, secret);

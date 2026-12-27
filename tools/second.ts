@@ -9,6 +9,6 @@ const done = (what: string, r: any) => { if (!r.ok) { console.log(`${what}: ${r.
 const as = (await f.get("/a")).curators, me = as.find((x: any) => x.key === f.key!.pub); if (!me?.founder) { console.log("that key isn't a founder there"); process.exit(1); }
 if (!me.rules) done("Your preset (cogent, and not on your ban list)", await f.curate({ do: "preset", rules: JSON.parse(readFileSync("presets/second.json", "utf8")) }));
 if (!existsSync(env)) { const k = await crypto.subtle.exportKey("jwk", (await newKey(true)).priv), secret = b64u(random(32)); writeFileSync(env, `CURATOR_KEY='${JSON.stringify(k)}'\nMCP_SECRET='${secret}'\n`, { mode: 0o600 }); writeFileSync(`keys/${slug}-connector.txt`, `${site}/api/mcp/${secret}\n`, { mode: 0o600 }); }
-const pub = JSON.parse(/(?:CURATOR|ADJUDICATOR)_KEY='(.*)'/.exec(readFileSync(env, "utf8"))![1]!).x;
+const pub = JSON.parse(/CURATOR_KEY='(.*)'/.exec(readFileSync(env, "utf8"))![1]!).x;
 if (as.some((x: any) => x.key === pub)) console.log(`${name} is already a curator`); else done(`Adding ${name}`, await f.curate({ do: "add", name, key: pub }));
 console.log(`Next: import ${env} in Vercel, and add the address in keys/${slug}-connector.txt as a connector. Both are secret.`);

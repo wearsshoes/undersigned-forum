@@ -10,7 +10,7 @@ test("a database from when curators were called adjudicators works from the firs
   await sql.unsafe(schema).simple(); expect((await get("/a")).curators.length).toBe(1); // and the daily job has nothing left to do
 });
 test("nothing brings the old word back, such as a branch from before the change", async () => {
-  const may = new Set(["test/renamed.test.ts", "api/src/schema.ts", "api/src/mcp.ts", "tools/second.ts", "web/lib/live.ts", "api/src/data/reserved.json", "presets/reserved-by-hand.txt"]), root = `${import.meta.dir}/../`; // each says why
+  const may = new Set(["test/renamed.test.ts", "api/src/schema.ts", "api/src/data/reserved.json", "presets/reserved-by-hand.txt"]), root = `${import.meta.dir}/../`; // each says why
   const files = (await Bun.$`git ls-files -co --exclude-standard`.cwd(root).text()).trim().split("\n"), found: string[] = []; expect(files.length).toBeGreaterThan(50);
   for (const f of files) { const x = Bun.file(root + f); if (/adjudicat/i.test(f) || (!may.has(f) && (await x.exists()) && /adjudicat/i.test(await x.text()))) found.push(f); } expect(found).toEqual([]);
 });
